@@ -1,0 +1,92 @@
+# Environnement d'intégration (dossier d'architecture §8) : images construites, jeu de démonstration.
+# Ne publie pas les ports du développement. Démarrage :
+#   docker compose -f infra/docker-compose.integration.yml up -d --wait
+name: sigp-integration
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: sigp
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_dev
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d sigp']
+      interval: 3s
+      retries: 40
+
+  flyway:
+    image: flyway/flyway:11
+    depends_on:
+      postgres: { condition: service_healthy }
+    command: >-
+      -url=jdbc:postgresql://postgres:5432/sigp -user=postgres -password=postgres_dev
+      -locations=filesystem:/flyway/sql,filesystem:/flyway/dev -connectRetries=20 migrate
+    volumes:
+      - ../db/migrations:/flyway/sql:ro
+      - ./flyway/dev:/flyway/dev:ro
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.3
+    command: start-dev --import-realm --http-port=8080
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin_dev
+      KC_HOSTNAME: http://keycloak:8080
+      KC_HEALTH_ENABLED: 'true'
+      KC_HOSTNAME_STRICT: 'false'
+    volumes: [./keycloak/realm-sigp.json:/opt/keycloak/data/import/realm-sigp.json:ro]
+    healthcheck:
+      test: ['CMD-SHELL', 'bash -c "echo > /dev/tcp/127.0.0.1/8080"']
+      interval: 5s
+      retries: 40
+      start_period: 20s
+
+  valkey:
+    image: valkey/valkey:8-alpine
+
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    image: sigp-api:integration
+    environment:
+      PORT: 3300
+      DATABASE_URL: postgres://sigp_api:sigp_api_dev@postgres:5432/sigp
+      VALKEY_URL: redis://valkey:6379
+      OIDC_EMETTEUR: http://keycloak:8080/realms/sigp
+      OIDC_CLIENT_ID: sigp-web
+      OIDC_CLIENT_SECRET: sigp-web-dev-secret
+      OIDC_URI_RAPPEL: http://localhost:8088/auth/rappel
+      WEB_ORIGIN: http://localhost:8088
+    depends_on:
+      postgres: { condition: service_healthy }
+      flyway: { condition: service_completed_successfully }
+      valkey: { condition: service_started }
+      keycloak: { condition: service_healthy }
+    restart: on-failure
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3300/sante').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      retries: 24
+      start_period: 20s
+
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+    image: sigp-web:integration
+    ports: ['8088:80']
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O - http://127.0.0.1/sante | grep -q ok']
+      interval: 5s
+      retries: 12
+      start_period: 5s

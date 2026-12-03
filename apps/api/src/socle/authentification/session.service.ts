@@ -1,0 +1,72 @@
+import { randomUUID } from 'node:crypto';
+
+import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
+import { Redis } from 'ioredis';
+
+import { JETON_CONFIGURATION, type Configuration } from '../configuration.js';
+
+const DUREE_SESSION_SECONDES = 30 * 60;
+const DUREE_DEFI_SECONDES = 5 * 60;
+
+interface Session {
+  identifiant: string;
+}
+
+/**
+ * Sessions du BFF dans Valkey (ADR-005, D-15) : le navigateur ne détient qu'un cookie opaque.
+ * Le défi PKCE est conservé le temps du aller-retour vers le fournisseur d'identité.
+ */
+@Injectable()
+export class SessionService implements OnModuleDestroy {
+  private readonly redis: Redis;
+
+  constructor(@Inject(JETON_CONFIGURATION) configuration: Configuration) {
+    this.redis = new Redis(configuration.valkey, { maxRetriesPerRequest: 2 });
+  }
+
+  async memoriserDefi(state: string, verificateur: string): Promise<void> {
+    await this.redis.set(`defi:${state}`, verificateur, 'EX', DUREE_DEFI_SECONDES);
+  }
+
+  /** Consomme le défi (usage unique). */
+  async consommerDefi(state: string): Promise<string | null> {
+    const cle = `defi:${state}`;
+    const valeur = await this.redis.get(cle);
+    if (valeur) await this.redis.del(cle);
+    return valeur;
+  }
+
+  async ouvrir(identifiant: string): Promise<string> {
+    const id = randomUUID();
+    await this.redis.set(
+      `session:${id}`,
+      JSON.stringify({ identifiant } satisfies Session),
+      'EX',
+      DUREE_SESSION_SECONDES,
+    );
+    return id;
+  }
+
+  /** Prolonge la session à chaque requête (expiration glissante). */
+  async lire(id: string): Promise<Session | null> {
+    const cle = `session:${id}`;
+    const valeur = await this.redis.get(cle);
+    if (!valeur) return null;
+    await this.redis.expire(cle, DUREE_SESSION_SECONDES);
+    return JSON.parse(valeur) as Session;
+  }
+
+  async fermer(id: string): Promise<void> {
+    await this.redis.del(`session:${id}`);
+  }
+
+  /** Vrai une seule fois pour cette clé, pendant la durée indiquée. Sert à ne tracer qu'une connexion par jeton. */
+  async reserver(cle: string, dureeSecondes: number): Promise<boolean> {
+    const resultat = await this.redis.set(`trace:${cle}`, '1', 'EX', dureeSecondes, 'NX');
+    return resultat === 'OK';
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.redis.quit();
+  }
+}

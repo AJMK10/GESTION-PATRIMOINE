@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "sigp",
+      "credentials": [{ "accessKey": "sigp", "secretKey": "sigp_s3_dev" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

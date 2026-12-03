@@ -1,0 +1,1379 @@
+import { useCallback, useEffect, useState } from 'react';
+
+import {
+  appeler,
+  ErreurApi,
+  type Agent,
+  type CampagneInventaire,
+  type Localisation,
+  type PageAgent,
+  type PageCampagneInventaire,
+  type PageLocalisation,
+  type PageZoneInventaire,
+  type TacheAsynchrone,
+  type ZoneInventaire,
+} from './api.js';
+import { BoutonIcone, dateEffetAujourdhui } from './icones.js';
+import { Modal } from './modal.js';
+import { ZonesCampagne } from './zones-campagne.js';
+import { AlerteFlash } from './flash.js';
+import { useActualisation } from './use-actualisation.js';
+
+function datePlusJours(jours: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + jours);
+  return d.toISOString().slice(0, 10);
+}
+
+function prochaineEtapeDemo(c: CampagneInventaire): string {
+  switch (c.statut) {
+    case 'PREPARATION':
+      return (c.nombreZones ?? 0) === 0 ? '1. Découper en zones' : '2. Ouvrir la campagne';
+    case 'OUVERTE':
+    case 'EN_COURS':
+      return '3. Scanner / valider les zones';
+    case 'COMPTAGE_TERMINE':
+      return '4. Lancer le rapprochement';
+    case 'RAPPROCHEMENT':
+      return '5. Justifier écarts → clôturer';
+    case 'VALIDEE':
+      return '6. Signatures commission → clôture';
+    case 'CLOTUREE':
+      return 'Terminé — enchaîner Sortie si besoin';
+    default:
+      return c.statut;
+  }
+}
+
+type ResumeRapprochement = {
+  code: string;
+  libelle: string;
+  tacheId?: string;
+  statutTache?: string;
+  resume: Record<string, number>;
+};
+
+type ResumeEcart = {
+  code: string;
+  libelle: string;
+  ecartId: string;
+  traites: number;
+  restants: number;
+  totalAvant: number;
+  decision: string;
+};
+
+type AccuseScan = {
+  lotId: string;
+  rejoue: boolean;
+  resultats: { elementId: string; type: string; statut: string; message?: string }[];
+};
+
+type BienAttendu = {
+  bienId: string;
+  codeBien: string;
+  identifiantEtiquette?: string | null;
+  libelle: string;
+  statut: string;
+  localisationId?: string | null;
+};
+
+type SessionScan = {
+  campagne: CampagneInventaire;
+  zones: ZoneInventaire[];
+  zoneId: string;
+  codeScanne: string;
+  envoi: boolean;
+  chargementPaquet: boolean;
+  biensAttendus: BienAttendu[];
+  codesDejaConstates: Set<string>;
+  dernier: AccuseScan | null;
+  historique: { code: string; statut: string; message: string }[];
+};
+
+type Proprietes = {
+  entiteId: string;
+  peutCreer: boolean;
+  peutOuvrir: boolean;
+  peutRapprocher?: boolean;
+  peutTraiterEcarts?: boolean;
+  peutValider?: boolean;
+  peutSaisirConstats?: boolean;
+  peutValiderZones?: boolean;
+  filtresInitiaux?: Record<string, string>;
+  onNaviguer?: (vue: string, filtres?: Record<string, string>) => void;
+};
+
+/** Campagnes d'inventaire (US-070 → US-079) — suite boucle comptable. */
+export function Campagnes({
+  entiteId,
+  peutCreer,
+  peutOuvrir,
+  peutRapprocher = false,
+  peutTraiterEcarts = false,
+  peutValider = false,
+  peutSaisirConstats = false,
+  peutValiderZones = false,
+  filtresInitiaux,
+  onNaviguer,
+}: Proprietes) {
+  const [campagnes, setCampagnes] = useState<CampagneInventaire[]>([]);
+  const [message, setMessage] = useState<string | null>(null);
+  const [modalOuvert, setModalOuvert] = useState(false);
+  const [avancement, setAvancement] = useState<{
+    code: string;
+    libelle: string;
+    attendus: number;
+    constates: number;
+    pourcentage: number;
+    horsFichier: number;
+    totalRecus: number;
+    parZone: {
+      code?: string;
+      libelle?: string;
+      pourcentage?: number;
+      attendus?: number;
+      constates?: number;
+    }[];
+    constats: {
+      id: string;
+      code: string;
+      observation?: string;
+      zoneCode?: string;
+      lie: boolean;
+      horodatage: string;
+    }[];
+  } | null>(null);
+  const [chargementAvancement, setChargementAvancement] = useState(false);
+  const [rapprochementNotif, setRapprochementNotif] = useState<ResumeRapprochement | null>(null);
+  const [ecartNotif, setEcartNotif] = useState<ResumeEcart | null>(null);
+  const [sites, setSites] = useState<Localisation[]>([]);
+  const [siteId, setSiteId] = useState('');
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [libelle, setLibelle] = useState('Inventaire démo site');
+  const [debut, setDebut] = useState(dateEffetAujourdhui());
+  const [fin, setFin] = useState(datePlusJours(14));
+  const [campagneZones, setCampagneZones] = useState<CampagneInventaire | null>(null);
+  const [scan, setScan] = useState<SessionScan | null>(null);
+  const [campagneCibleId, setCampagneCibleId] = useState<string | null>(filtresInitiaux?.campagneId ?? null);
+
+  const charger = useCallback(async () => {
+    const page = await appeler<PageCampagneInventaire>('/api/v1/campagnes-inventaire?taille=50', {
+      entiteId,
+    });
+    setCampagnes((page.donnees as CampagneInventaire[] | undefined) ?? []);
+  }, [entiteId]);
+
+  useEffect(() => {
+    void charger().catch((e: unknown) => {
+      setMessage(e instanceof ErreurApi ? e.message : 'Chargement impossible.');
+    });
+    void appeler<PageLocalisation>('/api/v1/referentiels/localisations?taille=50&niveau=SITE&statut=ACTIF', {
+      entiteId,
+    })
+      .then((page) => {
+        const liste = (page.donnees as Localisation[] | undefined) ?? [];
+        setSites(liste);
+        if (liste[0]) setSiteId(liste[0].id);
+      })
+      .catch(() => undefined);
+    void appeler<PageAgent>('/api/v1/referentiels/agents?taille=50&statut=ACTIF', { entiteId })
+      .then((page) => setAgents((page.donnees as Agent[] | undefined) ?? []))
+      .catch(() => undefined);
+  }, [charger, entiteId]);
+
+  useActualisation(charger);
+
+  useEffect(() => {
+    if (filtresInitiaux?.campagneId) setCampagneCibleId(filtresInitiaux.campagneId);
+  }, [filtresInitiaux?.campagneId]);
+
+  useEffect(() => {
+    if (!campagneCibleId || campagnes.length === 0) return;
+    const cible = campagnes.find((c) => c.id === campagneCibleId || c.code === campagneCibleId);
+    if (!cible) return;
+    document.getElementById(`campagne-${cible.id}`)?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'center',
+    });
+  }, [campagneCibleId, campagnes]);
+
+  function ouvrirModalCreation() {
+    setLibelle('Inventaire démo site');
+    setDebut(dateEffetAujourdhui());
+    setFin(datePlusJours(14));
+    setModalOuvert(true);
+  }
+
+  async function creer() {
+    setMessage(null);
+    if (!siteId) {
+      setMessage('Aucun site disponible pour le périmètre.');
+      return;
+    }
+    const commission = agents.slice(0, 2);
+    if (commission.length === 0) {
+      setMessage('Aucun agent actif pour constituer la commission.');
+      return;
+    }
+    const suffixe = Date.now().toString().slice(-6);
+    try {
+      const campagne = await appeler<CampagneInventaire>('/api/v1/campagnes-inventaire', {
+        entiteId,
+        method: 'POST',
+        corps: {
+          code: `INV-${suffixe}`,
+          libelle,
+          typeCampagne: 'PARTIEL',
+          perimetre: { siteIds: [siteId] },
+          modeComptage: 'SIMPLE',
+          politiqueMouvements: 'AVERTIR',
+          dateDebutPrevue: debut,
+          dateFinPrevue: fin,
+          membresCommission: commission.map((a, i) => ({
+            agentId: a.id,
+            role: i === 0 ? 'PRESIDENT' : 'MEMBRE',
+          })),
+        },
+      });
+      await charger();
+      setModalOuvert(false);
+      setCampagneCibleId(campagne.id);
+      setCampagneZones(campagne);
+      setMessage(
+        `Campagne ${campagne.code} créée. Étape suivante : découpez le terrain (génération auto recommandée).`,
+      );
+    } catch (erreur: unknown) {
+      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Création refusée.');
+    }
+  }
+
+  async function ouvrir(c: CampagneInventaire) {
+    setMessage(null);
+    try {
+      const tache = await appeler<TacheAsynchrone>(`/api/v1/campagnes-inventaire/${c.id}/ouverture`, {
+        entiteId,
+        method: 'POST',
+        ifMatch: `"${c.version}"`,
+        corps: {},
+      });
+      setCampagneCibleId(c.id);
+      setMessage(`Ouverture lancée${tache.message ? ` — ${tache.message}` : ''}. Actualisation automatique…`);
+      // L’ouverture est asynchrone : on attend le passage OUVERTE puis on propose le scan.
+      for (let i = 0; i < 8; i += 1) {
+        await new Promise((r) => setTimeout(r, 800));
+        await charger();
+        const page = await appeler<PageCampagneInventaire>('/api/v1/campagnes-inventaire?taille=50', {
+          entiteId,
+        });
+        const liste = (page.donnees as CampagneInventaire[] | undefined) ?? [];
+        setCampagnes(liste);
+        const maj = liste.find((x) => x.id === c.id);
+        if (maj && ['OUVERTE', 'EN_COURS'].includes(maj.statut)) {
+          setMessage(`Campagne ${maj.code} ouverte. Étape suivante : scanner les étiquettes.`);
+          if (peutSaisirConstats) void ouvrirScan(maj);
+          return;
+        }
+      }
+      setMessage(
+        `Ouverture en cours pour ${c.code}. Rafraîchissez si le statut n’est pas encore « Ouverte ».`,
+      );
+    } catch (erreur: unknown) {
+      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Ouverture refusée.');
+    }
+  }
+
+  async function chargerPaquetZone(
+    campagneId: string,
+    zoneId: string,
+  ): Promise<{ biens: BienAttendu[]; codesConstates: Set<string> }> {
+    const [paquet, pageConstats] = await Promise.all([
+      appeler<{ biensAttendus?: BienAttendu[] }>(
+        `/api/v1/zones-inventaire/${zoneId}/paquet-synchronisation`,
+        { entiteId },
+      ),
+      appeler<{
+        donnees?: { identifiantEtiquetteScanne?: string | null; bienId?: string | null }[];
+      }>(`/api/v1/campagnes-inventaire/${campagneId}/constats?taille=200`, { entiteId }),
+    ]);
+    const codes = new Set<string>();
+    for (const c of pageConstats.donnees ?? []) {
+      if (c.identifiantEtiquetteScanne?.trim()) {
+        codes.add(c.identifiantEtiquetteScanne.trim().toLowerCase());
+      }
+      if (c.bienId) codes.add(c.bienId.toLowerCase());
+    }
+    return { biens: paquet.biensAttendus ?? [], codesConstates: codes };
+  }
+
+  async function ouvrirScan(c: CampagneInventaire) {
+    setMessage(null);
+    try {
+      const page = await appeler<PageZoneInventaire>(`/api/v1/campagnes-inventaire/${c.id}/zones`, {
+        entiteId,
+      });
+      const zones = (page.donnees as ZoneInventaire[] | undefined) ?? [];
+      if (zones.length === 0) {
+        setMessage('Aucune zone : découpez d’abord le terrain avant de scanner.');
+        setCampagneZones(c);
+        return;
+      }
+      const zoneId = zones[0]!.id;
+      setScan({
+        campagne: c,
+        zones,
+        zoneId,
+        codeScanne: '',
+        envoi: false,
+        chargementPaquet: true,
+        biensAttendus: [],
+        codesDejaConstates: new Set(),
+        dernier: null,
+        historique: [],
+      });
+      const { biens, codesConstates } = await chargerPaquetZone(c.id, zoneId);
+      setScan((s) =>
+        s
+          ? {
+              ...s,
+              chargementPaquet: false,
+              biensAttendus: biens,
+              codesDejaConstates: codesConstates,
+            }
+          : s,
+      );
+    } catch (erreur: unknown) {
+      setScan(null);
+      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Chargement des zones impossible.');
+    }
+  }
+
+  async function changerZoneScan(zoneId: string) {
+    if (!scan) return;
+    setScan((s) =>
+      s
+        ? {
+            ...s,
+            zoneId,
+            codeScanne: '',
+            chargementPaquet: true,
+            biensAttendus: [],
+          }
+        : s,
+    );
+    try {
+      const { biens, codesConstates } = await chargerPaquetZone(scan.campagne.id, zoneId);
+      setScan((s) =>
+        s
+          ? {
+              ...s,
+              chargementPaquet: false,
+              biensAttendus: biens,
+              codesDejaConstates: codesConstates,
+            }
+          : s,
+      );
+    } catch (erreur: unknown) {
+      setScan((s) => (s ? { ...s, chargementPaquet: false } : s));
+      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Paquet zone indisponible.');
+    }
+  }
+
+  function bienDejaConstate(b: BienAttendu, codes: Set<string>): boolean {
+    const etiq = b.identifiantEtiquette?.trim().toLowerCase();
+    if (etiq && codes.has(etiq)) return true;
+    if (codes.has(b.bienId.toLowerCase())) return true;
+    if (codes.has(b.codeBien.toLowerCase())) return true;
+    return false;
+  }
+
+  async function envoyerConstat() {
+    if (!scan) return;
+    const code = scan.codeScanne.trim();
+    if (!code) {
+      setMessage('Saisissez le code lu sur l’étiquette du bien.');
+      return;
+    }
+    const zone = scan.zones.find((z) => z.id === scan.zoneId);
+    const bienChoisi = scan.biensAttendus.find(
+      (b) =>
+        b.identifiantEtiquette?.trim().toLowerCase() === code.toLowerCase() ||
+        b.codeBien.toLowerCase() === code.toLowerCase(),
+    );
+    const localisationId = bienChoisi?.localisationId ?? zone?.localisationIds?.[0] ?? undefined;
+    if (!localisationId) {
+      setMessage(
+        'Impossible de déterminer le local : sélectionnez un bien du fichier ou une zone avec locaux.',
+      );
+      return;
+    }
+    const lotId = crypto.randomUUID();
+    setScan((s) => (s ? { ...s, envoi: true } : s));
+    setMessage(null);
+    try {
+      const accuse = await appeler<AccuseScan>(
+        `/api/v1/zones-inventaire/${scan.zoneId}/constats:synchroniser`,
+        {
+          entiteId,
+          method: 'POST',
+          cleIdempotence: lotId,
+          corps: {
+            lotId,
+            terminalId: 'SIGP-WEB',
+            numeroComptage: 1,
+            constats: [
+              {
+                id: crypto.randomUUID(),
+                zoneId: scan.zoneId,
+                localisationId,
+                numeroComptage: 1,
+                horodatage: new Date().toISOString(),
+                identifiantEtiquetteScanne: code,
+                ...(bienChoisi ? { bienId: bienChoisi.bienId } : {}),
+              },
+            ],
+          },
+        },
+      );
+      const premier = accuse.resultats.find((r) => r.type === 'CONSTAT') ?? accuse.resultats[0];
+      const ligne = {
+        code,
+        statut: premier?.statut ?? 'ACCEPTE',
+        message: premier?.message ?? (accuse.rejoue ? 'Déjà reçu' : 'Constat accepté'),
+      };
+      const page = await appeler<PageZoneInventaire>(
+        `/api/v1/campagnes-inventaire/${scan.campagne.id}/zones`,
+        { entiteId },
+      );
+      const zones = (page.donnees as ZoneInventaire[] | undefined) ?? scan.zones;
+      const { biens, codesConstates } = await chargerPaquetZone(scan.campagne.id, scan.zoneId);
+      setScan((s) =>
+        s
+          ? {
+              ...s,
+              envoi: false,
+              codeScanne: '',
+              dernier: accuse,
+              zones,
+              biensAttendus: biens,
+              codesDejaConstates: codesConstates,
+              historique: [ligne, ...s.historique].slice(0, 40),
+            }
+          : s,
+      );
+      await charger();
+    } catch (erreur: unknown) {
+      setScan((s) => (s ? { ...s, envoi: false } : s));
+      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Synchronisation refusée.');
+    }
+  }
+
+  async function validerZoneScan() {
+    if (!scan || !peutValiderZones) return;
+    const zone = scan.zones.find((z) => z.id === scan.zoneId);
+    if (!zone) return;
+    setMessage(null);
+    try {
+      await appeler(`/api/v1/zones-inventaire/${zone.id}/validation`, {
+        entiteId,
+        method: 'POST',
+        ifMatch: `"${zone.version}"`,
+        corps: {},
+      });
+      const page = await appeler<PageZoneInventaire>(
+        `/api/v1/campagnes-inventaire/${scan.campagne.id}/zones`,
+        { entiteId },
+      );
+      const zones = (page.donnees as ZoneInventaire[] | undefined) ?? [];
+      setScan((s) => (s ? { ...s, zones } : s));
+      await charger();
+      setMessage(`Zone ${zone.code} validée.`);
+    } catch (erreur: unknown) {
+      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Validation de zone refusée.');
+    }
+  }
+
+  async function rapprocher(c: CampagneInventaire) {
+    setMessage(null);
+    if (c.statut !== 'COMPTAGE_TERMINE' && c.statut !== 'RAPPROCHEMENT') {
+      setMessage(
+        `Rapprochement impossible : inventaire non terminé (statut ${c.statut}). Validez d’abord toutes les zones, puis lancez le rapprochement manuellement.`,
+      );
+      return;
+    }
+    try {
+      const tache = await appeler<TacheAsynchrone>(`/api/v1/campagnes-inventaire/${c.id}/rapprochement`, {
+        entiteId,
+        method: 'POST',
+        ifMatch: `"${c.version}"`,
+        corps: {},
+      });
+      const resultat = (tache.resultat ?? {}) as { resume?: Record<string, number> };
+      let resume = resultat.resume ?? {};
+      if (Object.keys(resume).length === 0) {
+        try {
+          const page = await appeler<{
+            donnees?: { resultat: string }[];
+          }>(`/api/v1/campagnes-inventaire/${c.id}/resultats?taille=200`, { entiteId });
+          resume = {};
+          for (const ligne of page.donnees ?? []) {
+            resume[ligne.resultat] = (resume[ligne.resultat] ?? 0) + 1;
+          }
+        } catch {
+          /* résumé optionnel */
+        }
+      }
+      await charger();
+      setRapprochementNotif({
+        code: c.code,
+        libelle: c.libelle,
+        tacheId: tache.id,
+        statutTache: tache.statut,
+        resume,
+      });
+    } catch (erreur: unknown) {
+      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Rapprochement refusé.');
+    }
+  }
+
+  function libelleResultat(code: string): string {
+    const map: Record<string, string> = {
+      CONFORME: 'Conformes',
+      MANQUANT: 'Manquants',
+      DEPLACE: 'Déplacés',
+      EXCEDENTAIRE: 'Excédentaires',
+      CHANGEMENT_ETAT: 'Changement d’état',
+      DOUBLON_ETIQUETTE: 'Doublons étiquette',
+    };
+    return map[code] ?? code;
+  }
+
+  function classeResultat(code: string): string {
+    if (code === 'CONFORME') return 'badge-ok';
+    if (code === 'MANQUANT' || code === 'DOUBLON_ETIQUETTE') return 'badge-danger';
+    if (code === 'DEPLACE' || code === 'CHANGEMENT_ETAT') return 'badge-warn';
+    return 'badge-info';
+  }
+
+  async function voirAvancement(c: CampagneInventaire) {
+    setMessage(null);
+    setChargementAvancement(true);
+    setAvancement({
+      code: c.code,
+      libelle: c.libelle,
+      attendus: 0,
+      constates: 0,
+      pourcentage: 0,
+      horsFichier: 0,
+      totalRecus: 0,
+      parZone: [],
+      constats: [],
+    });
+    try {
+      const [a, pageConstats] = await Promise.all([
+        appeler<{
+          attendus: number;
+          constates: number;
+          pourcentage?: number;
+          horsFichier?: number;
+          totalRecus?: number;
+          parZone: {
+            code?: string;
+            libelle?: string;
+            pourcentage?: number;
+            attendus?: number;
+            constates?: number;
+          }[];
+        }>(`/api/v1/campagnes-inventaire/${c.id}/avancement`, { entiteId }),
+        appeler<{
+          donnees?: {
+            id: string;
+            identifiantEtiquetteScanne?: string | null;
+            observation?: string;
+            zoneCode?: string;
+            bienId?: string | null;
+            horodatage: string;
+          }[];
+          total?: number;
+        }>(`/api/v1/campagnes-inventaire/${c.id}/constats?taille=100`, { entiteId }),
+      ]);
+      setAvancement({
+        code: c.code,
+        libelle: c.libelle,
+        attendus: a.attendus,
+        constates: a.constates,
+        pourcentage: a.pourcentage ?? 0,
+        horsFichier: a.horsFichier ?? 0,
+        totalRecus: a.totalRecus ?? pageConstats.total ?? 0,
+        parZone: a.parZone ?? [],
+        constats: (pageConstats.donnees ?? []).map((x) => ({
+          id: x.id,
+          code: x.identifiantEtiquetteScanne ?? x.bienId ?? '—',
+          observation: x.observation,
+          zoneCode: x.zoneCode,
+          lie: Boolean(x.bienId),
+          horodatage: x.horodatage,
+        })),
+      });
+    } catch (erreur: unknown) {
+      setAvancement(null);
+      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Avancement indisponible.');
+    } finally {
+      setChargementAvancement(false);
+    }
+  }
+
+  async function valider(c: CampagneInventaire) {
+    setMessage(null);
+    try {
+      await appeler(`/api/v1/campagnes-inventaire/${c.id}/validation`, {
+        entiteId,
+        method: 'POST',
+        ifMatch: `"${c.version}"`,
+        corps: {},
+      });
+      await charger();
+      setMessage(`Campagne ${c.code} validée — signatures commission si requises, sinon clôturée.`);
+    } catch (erreur: unknown) {
+      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Validation refusée.');
+    }
+  }
+
+  async function signerCommission(c: CampagneInventaire) {
+    setMessage(null);
+    try {
+      const maj = await appeler<CampagneInventaire>(
+        `/api/v1/campagnes-inventaire/${c.id}/commission/signatures`,
+        { entiteId, method: 'POST', corps: {} },
+      );
+      await charger();
+      setMessage(
+        maj.statut === 'CLOTUREE'
+          ? `Campagne ${c.code} clôturée (dernière signature).`
+          : `Signature enregistrée — statut ${maj.statut}.`,
+      );
+    } catch (erreur: unknown) {
+      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Signature refusée.');
+    }
+  }
+
+  function badgeStatut(statut: string): string {
+    switch (statut) {
+      case 'CLOTUREE':
+        return 'badge-ok';
+      case 'PREPARATION':
+        return 'badge-violet';
+      case 'OUVERTE':
+      case 'EN_COURS':
+        return 'badge-info';
+      case 'COMPTAGE_TERMINE':
+      case 'RAPPROCHEMENT':
+        return 'badge-warn';
+      default:
+        return '';
+    }
+  }
+
+  function libelleStatut(statut: string): string {
+    const map: Record<string, string> = {
+      PREPARATION: 'Préparation',
+      OUVERTE: 'Ouverte',
+      EN_COURS: 'En cours',
+      COMPTAGE_TERMINE: 'Comptage terminé',
+      RAPPROCHEMENT: 'Rapprochement',
+      VALIDEE: 'Validée',
+      CLOTUREE: 'Clôturée',
+    };
+    return map[statut] ?? statut;
+  }
+
+  async function justifierEcarts(c: CampagneInventaire) {
+    setMessage(null);
+    try {
+      const page = await appeler<{
+        donnees?: { id: string; version: number; statut: string; typeEcart?: string }[];
+      }>(`/api/v1/campagnes-inventaire/${c.id}/ecarts?taille=50&statut=A_TRAITER`, { entiteId });
+      const ecarts = page.donnees ?? [];
+      if (ecarts.length === 0) {
+        setEcartNotif({
+          code: c.code,
+          libelle: c.libelle,
+          ecartId: '',
+          traites: 0,
+          restants: 0,
+          totalAvant: 0,
+          decision: 'AUCUN',
+        });
+        return;
+      }
+      const premier = ecarts[0]!;
+      await appeler(`/api/v1/ecarts-inventaire/${premier.id}/decision`, {
+        entiteId,
+        method: 'POST',
+        ifMatch: `"${premier.version}"`,
+        corps: { type: 'JUSTIFIER_SANS_REGULARISATION', motif: 'Écart justifié depuis l’écran campagnes' },
+      });
+      setEcartNotif({
+        code: c.code,
+        libelle: c.libelle,
+        ecartId: premier.id,
+        traites: 1,
+        restants: Math.max(0, ecarts.length - 1),
+        totalAvant: ecarts.length,
+        decision: 'JUSTIFIER_SANS_REGULARISATION',
+      });
+    } catch (erreur: unknown) {
+      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Décision refusée.');
+    }
+  }
+
+  return (
+    <div className="contenu">
+      <div className="ak-card">
+        <div className="ak-card-header">
+          <div>
+            <h1>Campagnes d’inventaire</h1>
+            <p>
+              Parcours démo : créer → zones → ouvrir → scanner → valider zones → rapprocher → clôturer (US-070
+              à US-079).
+            </p>
+          </div>
+          {peutCreer ? (
+            <BoutonIcone
+              action="ajouter"
+              avecLibelle
+              libelle="Nouvelle campagne"
+              onClick={ouvrirModalCreation}
+            />
+          ) : (
+            <p className="etat" style={{ margin: 0, maxWidth: '16rem', textAlign: 'right' }}>
+              Votre profil n’a pas la permission <code>campagne:creer</code>.
+            </p>
+          )}
+        </div>
+        <div className="ak-card-body">
+          <AlerteFlash message={message} />
+          {onNaviguer && (
+            <p className="etat" style={{ marginBottom: '1rem' }}>
+              Aval :{' '}
+              <button
+                type="button"
+                className="bouton bouton-secondaire"
+                onClick={() => onNaviguer('declarations-perte')}
+              >
+                Perte / vol
+              </button>{' '}
+              <button
+                type="button"
+                className="bouton bouton-secondaire"
+                onClick={() => onNaviguer('dossiers-sortie')}
+              >
+                Réforme
+              </button>{' '}
+              <button
+                type="button"
+                className="bouton bouton-secondaire"
+                onClick={() => onNaviguer('sorties')}
+              >
+                Sorties
+              </button>{' '}
+              <button
+                type="button"
+                className="bouton bouton-secondaire"
+                onClick={() => onNaviguer('rapports', { code: 'E09' })}
+              >
+                État E09 écarts
+              </button>
+            </p>
+          )}
+          {campagnes.length === 0 ? (
+            <div className="empty-state">
+              <strong>Aucune campagne active</strong>
+              <span>
+                Créez une campagne partielle sur le site KOPA, générez les zones (locaux), puis ouvrez et
+                scannez les biens EN_SERVICE.
+              </span>
+              {peutCreer && (
+                <BoutonIcone
+                  action="ajouter"
+                  avecLibelle
+                  libelle="Créer la campagne démo"
+                  onClick={ouvrirModalCreation}
+                />
+              )}
+            </div>
+          ) : (
+            <div className="table-wrap">
+              <table className="tableau tableau-hover org-table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Libellé</th>
+                    <th>Type</th>
+                    <th>Statut</th>
+                    <th>Prochaine étape</th>
+                    <th>Début</th>
+                    <th>Fin</th>
+                    <th>Zones</th>
+                    <th className="col-actions">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {campagnes.map((c) => (
+                    <tr
+                      key={c.id}
+                      id={`campagne-${c.id}`}
+                      className={
+                        campagneCibleId === c.id || campagneCibleId === c.code ? 'selectionnee' : undefined
+                      }
+                      onClick={() => setCampagneCibleId(c.id)}
+                    >
+                      <td>
+                        <code>{c.code}</code>
+                      </td>
+                      <td>
+                        <strong className="org-libelle">{c.libelle}</strong>
+                      </td>
+                      <td>{c.typeCampagne}</td>
+                      <td>
+                        <span className={`badge ${badgeStatut(c.statut)}`}>{libelleStatut(c.statut)}</span>
+                      </td>
+                      <td>
+                        <span className="etat">{prochaineEtapeDemo(c)}</span>
+                      </td>
+                      <td>{c.dateDebutPrevue}</td>
+                      <td>{c.dateFinPrevue}</td>
+                      <td>{c.nombreZones ?? 0}</td>
+                      <td className="col-actions" onClick={(e) => e.stopPropagation()}>
+                        <div className="org-actions" role="group" aria-label={`Actions ${c.code}`}>
+                          <BoutonIcone
+                            action="modifier"
+                            title="Zones / découpage"
+                            onClick={() => setCampagneZones(c)}
+                          />
+                          {peutOuvrir && c.statut === 'PREPARATION' && (c.nombreZones ?? 0) > 0 && (
+                            <BoutonIcone action="ouvrir" title="Ouvrir" onClick={() => void ouvrir(c)} />
+                          )}
+                          {peutSaisirConstats && ['OUVERTE', 'EN_COURS'].includes(c.statut) && (
+                            <BoutonIcone
+                              action="scanner"
+                              title="Scanner / saisir étiquettes"
+                              onClick={() => void ouvrirScan(c)}
+                            />
+                          )}
+                          {['OUVERTE', 'EN_COURS', 'COMPTAGE_TERMINE', 'RAPPROCHEMENT'].includes(
+                            c.statut,
+                          ) && (
+                            <BoutonIcone
+                              action="voir"
+                              title="Avancement"
+                              onClick={() => void voirAvancement(c)}
+                            />
+                          )}
+                          {peutRapprocher && c.statut === 'COMPTAGE_TERMINE' && (
+                            <BoutonIcone
+                              action="rapprocher"
+                              title="Lancer le rapprochement"
+                              onClick={() => void rapprocher(c)}
+                            />
+                          )}
+                          {peutRapprocher && c.statut === 'RAPPROCHEMENT' && (
+                            <BoutonIcone
+                              action="rapprocher"
+                              title="Relancer le rapprochement"
+                              onClick={() => void rapprocher(c)}
+                            />
+                          )}
+                          {peutTraiterEcarts && c.statut === 'RAPPROCHEMENT' && (
+                            <BoutonIcone
+                              action="modifier"
+                              title="Justifier un écart"
+                              onClick={() => void justifierEcarts(c)}
+                            />
+                          )}
+                          {peutValider && c.statut === 'RAPPROCHEMENT' && (
+                            <BoutonIcone
+                              action="valider"
+                              title="Valider / clôturer"
+                              onClick={() => void valider(c)}
+                            />
+                          )}
+                          {peutValider && c.statut === 'VALIDEE' && (
+                            <BoutonIcone
+                              action="valider"
+                              title="Signer la commission"
+                              avecLibelle
+                              libelle="Signer"
+                              onClick={() => void signerCommission(c)}
+                            />
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <Modal
+        ouvert={modalOuvert}
+        onFermer={() => setModalOuvert(false)}
+        titre="Nouvelle campagne"
+        sousTitre="Site du périmètre · commission auto · puis découpage zones"
+      >
+        <form
+          className="formulaire"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void creer();
+          }}
+        >
+          <label>
+            Libellé
+            <input value={libelle} onChange={(e) => setLibelle(e.target.value)} required />
+          </label>
+          <label>
+            Site (périmètre)
+            <select value={siteId} onChange={(e) => setSiteId(e.target.value)} required>
+              {sites.length === 0 ? (
+                <option value="">Aucun site</option>
+              ) : (
+                sites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.code} — {s.libelle}
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+          <label>
+            Début prévu
+            <input type="date" value={debut} onChange={(e) => setDebut(e.target.value)} required />
+          </label>
+          <label>
+            Fin prévue
+            <input type="date" value={fin} onChange={(e) => setFin(e.target.value)} required />
+          </label>
+          <button type="submit" className="bouton" disabled={!siteId}>
+            Créer la campagne
+          </button>
+        </form>
+      </Modal>
+
+      <Modal
+        ouvert={campagneZones != null}
+        onFermer={() => setCampagneZones(null)}
+        titre="Découpage en zones"
+        sousTitre={campagneZones ? `${campagneZones.code} — ${campagneZones.libelle}` : undefined}
+        largeur="lg"
+      >
+        {campagneZones && (
+          <ZonesCampagne
+            entiteId={entiteId}
+            campagne={campagneZones}
+            peutCreer={peutCreer}
+            onFermer={() => setCampagneZones(null)}
+            onChange={() => {
+              void charger();
+              void appeler<CampagneInventaire>(`/api/v1/campagnes-inventaire/${campagneZones.id}`, {
+                entiteId,
+              })
+                .then((c) => setCampagneZones(c))
+                .catch(() => undefined);
+            }}
+          />
+        )}
+      </Modal>
+
+      <Modal
+        ouvert={ecartNotif != null}
+        onFermer={() => setEcartNotif(null)}
+        titre={ecartNotif?.decision === 'AUCUN' ? 'Aucun écart à traiter' : 'Écart justifié'}
+        sousTitre={ecartNotif ? `${ecartNotif.code} — ${ecartNotif.libelle}` : undefined}
+      >
+        {ecartNotif && (
+          <div className="avancement-panel">
+            {ecartNotif.decision === 'AUCUN' ? (
+              <div className="notif-info">
+                <strong>File d’écarts vide</strong>
+                <span>Tous les écarts de cette campagne sont déjà traités ou absents.</span>
+              </div>
+            ) : (
+              <>
+                <div className="notif-succes">
+                  <strong>Décision enregistrée</strong>
+                  <span>
+                    Écart <code>{ecartNotif.ecartId.slice(0, 8)}…</code> justifié sans régularisation.
+                  </span>
+                </div>
+                <ul className="indicateurs avancement-kpis">
+                  <li>
+                    <span>Traité(s)</span>
+                    <strong>{ecartNotif.traites}</strong>
+                  </li>
+                  <li>
+                    <span>Restant(s)</span>
+                    <strong>{ecartNotif.restants}</strong>
+                  </li>
+                  <li>
+                    <span>Total avant</span>
+                    <strong>{ecartNotif.totalAvant}</strong>
+                  </li>
+                </ul>
+                {ecartNotif.restants > 0 && (
+                  <p className="etat">
+                    Cliquez à nouveau sur « Justifier un écart » pour traiter le suivant.
+                  </p>
+                )}
+              </>
+            )}
+            <button type="button" className="bouton" onClick={() => setEcartNotif(null)}>
+              Fermer
+            </button>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        ouvert={rapprochementNotif != null}
+        onFermer={() => setRapprochementNotif(null)}
+        titre="Rapprochement terminé"
+        sousTitre={
+          rapprochementNotif ? `${rapprochementNotif.code} — ${rapprochementNotif.libelle}` : undefined
+        }
+      >
+        {rapprochementNotif && (
+          <div className="avancement-panel">
+            <div className="notif-succes">
+              <strong>Rapprochement lancé avec succès</strong>
+              <span>
+                La campagne est passée en statut <em>Rapprochement</em>
+                {rapprochementNotif.statutTache ? ` · tâche ${rapprochementNotif.statutTache}` : ''}.
+              </span>
+            </div>
+
+            {Object.keys(rapprochementNotif.resume).length === 0 ? (
+              <p className="etat">Aucun résultat détaillé pour le moment.</p>
+            ) : (
+              <ul className="indicateurs avancement-kpis">
+                {Object.entries(rapprochementNotif.resume).map(([code, n]) => (
+                  <li key={code}>
+                    <span className={`badge ${classeResultat(code)}`}>{libelleResultat(code)}</span>
+                    <strong>{n}</strong>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <button type="button" className="bouton" onClick={() => setRapprochementNotif(null)}>
+              Fermer
+            </button>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        ouvert={scan != null}
+        onFermer={() => setScan(null)}
+        titre="Scan des étiquettes"
+        sousTitre={scan ? `${scan.campagne.code} — ${scan.campagne.libelle}` : undefined}
+        largeur="lg"
+      >
+        {scan && (
+          <div className="avancement-panel">
+            <p className="aide">
+              Liste issue du <strong>fichier d’inventaire</strong> de la zone (paquet de synchronisation).
+              Saisissez le code étiquette lu sur le bien, ou cliquez une ligne non encore constatée.
+            </p>
+            <div className="formulaire">
+              <label>
+                Zone
+                <select value={scan.zoneId} onChange={(e) => void changerZoneScan(e.target.value)}>
+                  {scan.zones.map((z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.code} — {z.libelle} ({z.statut})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Code étiquette scanné
+                <input
+                  value={scan.codeScanne}
+                  onChange={(e) => setScan((s) => (s ? { ...s, codeScanne: e.target.value } : s))}
+                  placeholder="Code lu sur l’étiquette"
+                  autoFocus
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void envoyerConstat();
+                    }
+                  }}
+                />
+              </label>
+              <div className="actions-ligne" style={{ gap: '0.75rem', marginTop: '0.75rem' }}>
+                <button
+                  type="button"
+                  className="bouton"
+                  disabled={scan.envoi || !scan.codeScanne.trim()}
+                  onClick={() => void envoyerConstat()}
+                >
+                  {scan.envoi ? 'Envoi…' : 'Enregistrer le constat'}
+                </button>
+                {peutValiderZones && (
+                  <button
+                    type="button"
+                    className="bouton secondaire"
+                    disabled={
+                      !['EN_COMPTAGE', 'COMPTEE'].includes(
+                        scan.zones.find((z) => z.id === scan.zoneId)?.statut ?? '',
+                      )
+                    }
+                    onClick={() => void validerZoneScan()}
+                  >
+                    Valider la zone
+                  </button>
+                )}
+                <button type="button" className="bouton secondaire" onClick={() => setScan(null)}>
+                  Fermer
+                </button>
+              </div>
+            </div>
+
+            <h3 className="avancement-zones-titre">
+              Biens attendus
+              {!scan.chargementPaquet && (
+                <span className="etat">
+                  {' '}
+                  · {scan.biensAttendus.filter((b) => bienDejaConstate(b, scan.codesDejaConstates)).length}/
+                  {scan.biensAttendus.length} constaté(s)
+                </span>
+              )}
+            </h3>
+            {scan.chargementPaquet ? (
+              <p className="etat">Chargement du fichier de zone…</p>
+            ) : scan.biensAttendus.length === 0 ? (
+              <p className="etat">Aucun bien attendu dans cette zone.</p>
+            ) : (
+              <div className="table-wrap">
+                <table className="tableau tableau-hover">
+                  <thead>
+                    <tr>
+                      <th>Étiquette</th>
+                      <th>Code bien</th>
+                      <th>Libellé</th>
+                      <th>Statut</th>
+                      <th>Comptage</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {scan.biensAttendus.map((b) => {
+                      const fait = bienDejaConstate(b, scan.codesDejaConstates);
+                      const code = b.identifiantEtiquette?.trim() || b.codeBien;
+                      return (
+                        <tr
+                          key={b.bienId}
+                          style={{ cursor: fait ? 'default' : 'pointer', opacity: fait ? 0.65 : 1 }}
+                          onClick={() => {
+                            if (!fait) {
+                              setScan((s) => (s ? { ...s, codeScanne: code } : s));
+                            }
+                          }}
+                          title={fait ? 'Déjà constaté' : 'Sélectionner pour constater'}
+                        >
+                          <td>
+                            <code>{code}</code>
+                          </td>
+                          <td>
+                            <code>{b.codeBien}</code>
+                          </td>
+                          <td>{b.libelle}</td>
+                          <td>{b.statut}</td>
+                          <td>
+                            <span className={`badge ${fait ? 'badge-ok' : 'badge-warn'}`}>
+                              {fait ? 'Constaté' : 'À compter'}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {scan.dernier && (
+              <div
+                className={scan.dernier.rejoue ? 'notif-info' : 'notif-succes'}
+                style={{ marginTop: '1rem' }}
+              >
+                <strong>{scan.dernier.rejoue ? 'Lot déjà synchronisé' : 'Constat enregistré'}</strong>
+                <span>
+                  {scan.dernier.resultats
+                    .map((r) => `${r.type} · ${r.statut}${r.message ? ` — ${r.message}` : ''}`)
+                    .join(' · ') || 'Aucun résultat'}
+                </span>
+              </div>
+            )}
+
+            {scan.historique.length > 0 && (
+              <>
+                <h3 className="avancement-zones-titre">Constats de la session</h3>
+                <div className="table-wrap">
+                  <table className="tableau">
+                    <thead>
+                      <tr>
+                        <th>Code</th>
+                        <th>Statut sync</th>
+                        <th>Détail</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {scan.historique.map((h, i) => (
+                        <tr key={`${h.code}-${i}`}>
+                          <td>
+                            <code>{h.code}</code>
+                          </td>
+                          <td>
+                            <span
+                              className={`badge ${
+                                h.statut === 'ACCEPTE'
+                                  ? 'badge-ok'
+                                  : h.statut === 'REJETE'
+                                    ? 'badge-danger'
+                                    : 'badge-warn'
+                              }`}
+                            >
+                              {h.statut}
+                            </span>
+                          </td>
+                          <td>{h.message}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        ouvert={avancement != null}
+        onFermer={() => setAvancement(null)}
+        titre="Avancement de la campagne"
+        sousTitre={avancement ? `${avancement.code} — ${avancement.libelle}` : undefined}
+      >
+        {chargementAvancement || !avancement ? (
+          <p className="etat">Chargement de l’avancement…</p>
+        ) : (
+          <div className="avancement-panel">
+            <div className="avancement-resume">
+              <div className="avancement-pct">{Math.round(avancement.pourcentage)}%</div>
+              <div
+                className="avancement-barre"
+                role="progressbar"
+                aria-valuenow={avancement.pourcentage}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <span style={{ width: `${Math.min(100, Math.max(0, avancement.pourcentage))}%` }} />
+              </div>
+              <p className="etat">
+                {avancement.constates} constaté(s) sur {avancement.attendus} attendu(s)
+              </p>
+            </div>
+
+            <ul className="indicateurs avancement-kpis">
+              <li>
+                <span>Attendus</span>
+                <strong>{avancement.attendus}</strong>
+              </li>
+              <li>
+                <span>Constatés (liés)</span>
+                <strong>{avancement.constates}</strong>
+              </li>
+              <li>
+                <span>Hors fichier</span>
+                <strong>{avancement.horsFichier}</strong>
+              </li>
+              <li>
+                <span>Reçus total</span>
+                <strong>{avancement.totalRecus}</strong>
+              </li>
+            </ul>
+            <p className="aide">
+              La jauge compte les biens <strong>reconnus</strong> (Présent). Un « hors fichier » est soit
+              rattaché automatiquement s’il existe déjà au patrimoine, soit crée une{' '}
+              <strong>fiche provisoire</strong> à régulariser après le rapprochement manuel (écart
+              Excédentaire).
+            </p>
+
+            <h3 className="avancement-zones-titre">Par zone</h3>
+            {avancement.parZone.length === 0 ? (
+              <p className="etat">Aucune zone renseignée.</p>
+            ) : (
+              <ul className="avancement-zones">
+                {avancement.parZone.map((z, i) => {
+                  const pct = z.pourcentage ?? 0;
+                  return (
+                    <li key={`${z.code ?? 'zone'}-${i}`}>
+                      <div className="avancement-zone-head">
+                        <strong>{z.code ?? `Zone ${i + 1}`}</strong>
+                        <span>
+                          {z.constates ?? 0}/{z.attendus ?? 0} · {Math.round(pct)}%
+                        </span>
+                      </div>
+                      {z.libelle && <span className="etat">{z.libelle}</span>}
+                      <div className="avancement-barre avancement-barre-sm">
+                        <span style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            <h3 className="avancement-zones-titre">Éléments reçus du mobile</h3>
+            {avancement.constats.length === 0 ? (
+              <p className="etat">Aucun constat reçu pour cette campagne.</p>
+            ) : (
+              <div className="table-wrap">
+                <table className="tableau">
+                  <thead>
+                    <tr>
+                      <th>Code scanné</th>
+                      <th>Zone</th>
+                      <th>Statut</th>
+                      <th>Horodatage</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {avancement.constats.map((x) => (
+                      <tr key={x.id}>
+                        <td>
+                          <code>{x.code}</code>
+                        </td>
+                        <td>{x.zoneCode ?? '—'}</td>
+                        <td>
+                          <span className={x.lie ? 'badge badge-ok' : 'badge badge-warn'}>
+                            {x.observation ?? (x.lie ? 'Présent' : 'Hors fichier')}
+                          </span>
+                        </td>
+                        <td>{x.horodatage.slice(0, 19).replace('T', ' ')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}

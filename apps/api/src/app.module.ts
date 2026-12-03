@@ -1,0 +1,30 @@
+import { Module } from '@nestjs/common';
+
+import { AcquisitionModule } from './acquisition/acquisition.module.js';
+import { ComptabiliteModule } from './comptabilite/comptabilite.module.js';
+import { ExploitationModule } from './exploitation/exploitation.module.js';
+import { InventaireModule } from './inventaire/inventaire.module.js';
+import { MaintenanceModule } from './maintenance/maintenance.module.js';
+import { MouvementModule } from './mouvement/mouvement.module.js';
+import { PatrimoineModule } from './patrimoine/patrimoine.module.js';
+import { ReferentielModule } from './referentiel/referentiel.module.js';
+import { ReportingModule } from './reporting/reporting.module.js';
+import { SocleModule } from './socle/socle.module.js';
+import { SortieModule } from './sortie/sortie.module.js';
+
+@Module({
+  imports: [
+    SocleModule,
+    ReferentielModule,
+    AcquisitionModule,
+    PatrimoineModule,
+    MouvementModule,
+    ComptabiliteModule,
+    InventaireModule,
+    SortieModule,
+    ReportingModule,
+    MaintenanceModule,
+    ExploitationModule,
+  ],
+})
+export class AppModule {}

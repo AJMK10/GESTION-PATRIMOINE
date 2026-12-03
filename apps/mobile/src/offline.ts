@@ -1,0 +1,169 @@
+const DB = 'sigp-mobile';
+const VERSION = 2;
+
+export type BienOffline = {
+  bienId: string;
+  codeBien: string;
+  libelle: string;
+  identifiantEtiquette?: string;
+  localisationId?: string | null;
+  zoneId?: string;
+  statut?: string;
+};
+
+export type ConstatLocal = {
+  id: string;
+  zoneId: string;
+  localisationId: string;
+  bienId?: string;
+  identifiantEtiquetteScanne?: string;
+  observation?: string;
+  horodatage: string;
+  numeroComptage: number;
+  photoDataUrl?: string;
+  sync: 'pending' | 'sent' | 'failed';
+  essaisSync?: number;
+  dernierErreur?: string;
+};
+
+export type PaquetLocal = {
+  zoneId: string;
+  campagneId: string;
+  versionPaquet: number;
+  expireLe: string;
+  biens: BienOffline[];
+  entiteId: string;
+  telechargeLe?: string;
+};
+
+function ouvrir(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB, VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('paquet')) db.createObjectStore('paquet');
+      if (!db.objectStoreNames.contains('constats')) db.createObjectStore('constats', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function sauverPaquet(paquet: PaquetLocal): Promise<void> {
+  const db = await ouvrir();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('paquet', 'readwrite');
+    tx.objectStore('paquet').put({ ...paquet, telechargeLe: new Date().toISOString() }, 'courant');
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function lirePaquet(): Promise<PaquetLocal | null> {
+  const db = await ouvrir();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('paquet', 'readonly');
+    const req = tx.objectStore('paquet').get('courant');
+    req.onsuccess = () => resolve((req.result as PaquetLocal | undefined) ?? null);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+/** True si le paquet expire dans moins de `jours` (défaut 5 jours CDC ENF-MOB-01). */
+export function paquetExpireBientot(paquet: PaquetLocal, jours = 5): boolean {
+  const exp = Date.parse(paquet.expireLe);
+  if (Number.isNaN(exp)) return true;
+  return exp - Date.now() < jours * 24 * 3600 * 1000;
+}
+
+export function paquetExpire(paquet: PaquetLocal): boolean {
+  const exp = Date.parse(paquet.expireLe);
+  if (Number.isNaN(exp)) return true;
+  return exp < Date.now();
+}
+
+export async function ajouterConstat(c: ConstatLocal): Promise<void> {
+  const db = await ouvrir();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('constats', 'readwrite');
+    tx.objectStore('constats').put({ ...c, essaisSync: c.essaisSync ?? 0 });
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function listerConstats(filtre?: {
+  sync?: ConstatLocal['sync'] | ConstatLocal['sync'][];
+}): Promise<ConstatLocal[]> {
+  const db = await ouvrir();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('constats', 'readonly');
+    const req = tx.objectStore('constats').getAll();
+    req.onsuccess = () => {
+      let rows = (req.result as ConstatLocal[]) ?? [];
+      if (filtre?.sync) {
+        const wanted = Array.isArray(filtre.sync) ? filtre.sync : [filtre.sync];
+        rows = rows.filter((r) => wanted.includes(r.sync));
+      }
+      resolve(rows.sort((a, b) => a.horodatage.localeCompare(b.horodatage)));
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function compterEnAttente(): Promise<number> {
+  const rows = await listerConstats({ sync: ['pending', 'failed'] });
+  return rows.length;
+}
+
+export async function marquerEnvoyes(ids: string[]): Promise<void> {
+  const db = await ouvrir();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('constats', 'readwrite');
+    const store = tx.objectStore('constats');
+    for (const id of ids) {
+      const get = store.get(id);
+      get.onsuccess = () => {
+        const row = get.result as ConstatLocal | undefined;
+        if (row) store.put({ ...row, sync: 'sent', dernierErreur: undefined });
+      };
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function marquerEchec(ids: string[], erreur: string): Promise<void> {
+  const db = await ouvrir();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('constats', 'readwrite');
+    const store = tx.objectStore('constats');
+    for (const id of ids) {
+      const get = store.get(id);
+      get.onsuccess = () => {
+        const row = get.result as ConstatLocal | undefined;
+        if (row) {
+          store.put({
+            ...row,
+            sync: 'failed',
+            essaisSync: (row.essaisSync ?? 0) + 1,
+            dernierErreur: erreur.slice(0, 300),
+          });
+        }
+      };
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export function chercherBien(biens: BienOffline[], scan: string): BienOffline | undefined {
+  const s = scan.trim().toLowerCase();
+  return biens.find(
+    (b) =>
+      b.codeBien.toLowerCase() === s ||
+      (b.identifiantEtiquette && b.identifiantEtiquette.toLowerCase() === s) ||
+      b.bienId.toLowerCase() === s,
+  );
+}

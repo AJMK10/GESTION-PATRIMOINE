@@ -1,0 +1,7 @@
+extends:
+  - recommended
+apis:
+  sigp@v1:
+    root: ./openapi.yaml
+    x-openapi-ts:
+      output: ./src/schema.d.ts

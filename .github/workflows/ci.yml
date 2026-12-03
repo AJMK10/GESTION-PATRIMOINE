@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  controle:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_DB: sigp
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sigp" --health-interval 5s --health-retries 20
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports: ['6379:6379']
+    steps:
+      - uses: actions/checkout@v4
+
+      # Démarre pendant l'installation : le royaume est importé avant les tests du socle.
+      - name: Fournisseur d'identité
+        run: |
+          docker run -d --name keycloak --network host \
+            -v "$PWD/infra/keycloak/realm-sigp.json:/opt/keycloak/data/import/realm-sigp.json:ro" \
+            -e KC_BOOTSTRAP_ADMIN_USERNAME=admin \
+            -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin_dev \
+            -e KC_HOSTNAME=http://localhost:8080 \
+            -e KC_HEALTH_ENABLED=true \
+            quay.io/keycloak/keycloak:26.3 \
+            start-dev --import-realm --http-port=8080
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - run: pnpm run lint
+      - run: pnpm run typecheck
+      - run: pnpm run contrat:lint
+      - run: python tools/tracabilite/generer_matrice.py && git diff --exit-code docs/00-pilotage/matrice-tracabilite.md
+      - run: python tools/rbac/verifier_concordance.py
+
+      - name: Attendre le fournisseur d'identité
+        run: |
+          for _ in $(seq 1 40); do
+            curl -fsS http://localhost:8080/realms/sigp/.well-known/openid-configuration && exit 0
+            sleep 5
+          done
+          docker logs keycloak
+          exit 1
+
+      # Les migrations sont la définition du schéma : elles doivent passer sur une base vide,
+      # puis, avec le jeu de démonstration, servir aux tests du socle.
+      - name: Migrations
+        run: |
+          docker run --rm --network host postgres:16-alpine \
+            psql "postgresql://postgres:postgres@localhost:5432/postgres" -c "CREATE DATABASE sigp_schema"
+          docker run --rm --network host \
+            -v "$PWD/db/migrations:/flyway/sql" \
+            flyway/flyway:11 \
+            -url=jdbc:postgresql://localhost:5432/sigp_schema -user=postgres -password=postgres \
+            -connectRetries=20 migrate
+          docker run --rm --network host \
+            -v "$PWD/db/migrations:/flyway/sql" \
+            -v "$PWD/infra/flyway/dev:/flyway/dev" \
+            flyway/flyway:11 \
+            -url=jdbc:postgresql://localhost:5432/sigp -user=postgres -password=postgres \
+            -locations=filesystem:/flyway/sql,filesystem:/flyway/dev \
+            -connectRetries=20 migrate
+
+      - name: Tests
+        run: pnpm run test
+        env:
+          CI: true
+          DATABASE_URL: postgres://sigp_api:sigp_api_dev@localhost:5432/sigp
+          VALKEY_URL: redis://localhost:6379
+          OIDC_EMETTEUR: http://localhost:8080/realms/sigp
+          OIDC_CLIENT_ID: sigp-web
+          OIDC_CLIENT_SECRET: sigp-web-dev-secret
+          OIDC_URI_RAPPEL: http://localhost:5173/auth/rappel

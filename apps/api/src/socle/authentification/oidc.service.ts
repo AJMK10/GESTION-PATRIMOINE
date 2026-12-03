@@ -1,0 +1,59 @@
+import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import * as client from 'openid-client';
+
+import { JETON_CONFIGURATION, type Configuration } from '../configuration.js';
+
+export interface DemandeDeConnexion {
+  url: URL;
+  state: string;
+  verificateur: string;
+}
+
+/** Client OIDC confidentiel du BFF (ADR-005) : Authorization Code + PKCE, jetons jamais exposés au navigateur. */
+@Injectable()
+export class OidcService implements OnModuleInit {
+  private configuration!: client.Configuration;
+
+  constructor(@Inject(JETON_CONFIGURATION) private readonly configurationSigp: Configuration) {}
+
+  async onModuleInit(): Promise<void> {
+    // HTTP uniquement en développement : le fournisseur d'identité de production est en HTTPS (ADR-005).
+    const autoriserHttp = this.configurationSigp.oidc.emetteur.startsWith('http://');
+    this.configuration = await client.discovery(
+      new URL(this.configurationSigp.oidc.emetteur),
+      this.configurationSigp.oidc.clientId,
+      this.configurationSigp.oidc.secret,
+      undefined,
+      autoriserHttp ? { execute: [client.allowInsecureRequests] } : undefined,
+    );
+  }
+
+  async preparerConnexion(options: { forcerFormulaire?: boolean } = {}): Promise<DemandeDeConnexion> {
+    const state = client.randomState();
+    const verificateur = client.randomPKCECodeVerifier();
+    const defi = await client.calculatePKCECodeChallenge(verificateur);
+    const url = client.buildAuthorizationUrl(this.configuration, {
+      redirect_uri: this.configurationSigp.oidc.uriRappel,
+      scope: 'openid',
+      state,
+      code_challenge: defi,
+      code_challenge_method: 'S256',
+      ...(options.forcerFormulaire ? { prompt: 'login' } : {}),
+    });
+    return { url, state, verificateur };
+  }
+
+  /** Échange le code et renvoie l'identifiant de connexion (preferred_username). */
+  async terminerConnexion(urlRappel: URL, verificateur: string, state: string): Promise<string> {
+    const jetons = await client.authorizationCodeGrant(this.configuration, urlRappel, {
+      pkceCodeVerifier: verificateur,
+      expectedState: state,
+    });
+    const claims = jetons.claims();
+    const identifiant = claims?.['preferred_username'];
+    if (typeof identifiant !== 'string') {
+      throw new Error('Jeton sans preferred_username.');
+    }
+    return identifiant;
+  }
+}

@@ -1,0 +1,9 @@
+.git
+node_modules
+**/node_modules
+**/dist
+.turbo
+coverage
+**/*.log
+docs
+*.pdf

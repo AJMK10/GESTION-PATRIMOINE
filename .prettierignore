@@ -1,0 +1,9 @@
+pnpm-lock.yaml
+**/dist
+**/coverage
+docs
+db
+SKILL_SIGP_COMPLET.md
+packages/contracts/openapi.yaml
+packages/contracts/src/schema.d.ts
+infra/keycloak/*.json

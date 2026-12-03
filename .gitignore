@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+.turbo/
+*.log
+.env
+.env.*
+!.env.exemple
+__pycache__/
+
+apps/api/.data/
+apps/api/_tmp-*.mjs

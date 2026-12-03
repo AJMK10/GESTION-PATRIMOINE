@@ -1,0 +1,19 @@
+name: Intégration
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deployer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Construit les images une fois et vérifie que l'environnement d'intégration répond.
+      # La signature des images et la promotion vers un registre attendent l'hébergement (Q-15).
+      - name: Déployer et contrôler la santé
+        run: |
+          docker compose -f infra/docker-compose.integration.yml up -d --wait --build
+          curl -fsS http://localhost:8088/sante
+          docker compose -f infra/docker-compose.integration.yml down -v

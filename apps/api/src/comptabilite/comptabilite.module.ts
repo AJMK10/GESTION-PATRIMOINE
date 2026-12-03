@@ -1,0 +1,65 @@
+import { Module } from '@nestjs/common';
+
+import { SocleModule } from '../socle/socle.module.js';
+import { CoefficientsDegressifsController } from './coefficients-degressifs.controller.js';
+import { CoefficientsDegressifsService } from './coefficients-degressifs.service.js';
+import { DerogatoiresController } from './derogatoires.controller.js';
+import { DerogatoiresService } from './derogatoires.service.js';
+import { EcrituresController } from './ecritures.controller.js';
+import { EcrituresService } from './ecritures.service.js';
+import { ExercicesController } from './exercices.controller.js';
+import { ExercicesService } from './exercices.service.js';
+import { LotsExportController } from './lots-export.controller.js';
+import { LotsExportService } from './lots-export.service.js';
+import { OperationsValorisationController } from './operations-valorisation.controller.js';
+import { OperationsValorisationService } from './operations-valorisation.service.js';
+import { PlansAmortissementController } from './plans-amortissement.controller.js';
+import { PlansAmortissementService } from './plans-amortissement.service.js';
+import { RapprochementsComptablesController } from './rapprochements-comptables.controller.js';
+import { RapprochementsComptablesService } from './rapprochements-comptables.service.js';
+import { SchemasComptablesController } from './schemas-comptables.controller.js';
+import { SchemasComptablesService } from './schemas-comptables.service.js';
+import { TraitementsDotationController } from './traitements-dotation.controller.js';
+import { TraitementsDotationService } from './traitements-dotation.service.js';
+
+/** Comptabilité : exercices / plans / dotations / valorisation / schémas / écritures. */
+@Module({
+  imports: [SocleModule],
+  controllers: [
+    ExercicesController,
+    PlansAmortissementController,
+    TraitementsDotationController,
+    OperationsValorisationController,
+    SchemasComptablesController,
+    CoefficientsDegressifsController,
+    EcrituresController,
+    LotsExportController,
+    RapprochementsComptablesController,
+    DerogatoiresController,
+  ],
+  providers: [
+    ExercicesService,
+    PlansAmortissementService,
+    TraitementsDotationService,
+    OperationsValorisationService,
+    SchemasComptablesService,
+    CoefficientsDegressifsService,
+    EcrituresService,
+    LotsExportService,
+    RapprochementsComptablesService,
+    DerogatoiresService,
+  ],
+  exports: [
+    ExercicesService,
+    PlansAmortissementService,
+    TraitementsDotationService,
+    OperationsValorisationService,
+    SchemasComptablesService,
+    CoefficientsDegressifsService,
+    EcrituresService,
+    LotsExportService,
+    RapprochementsComptablesService,
+    DerogatoiresService,
+  ],
+})
+export class ComptabiliteModule {}

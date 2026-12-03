@@ -1,0 +1,25 @@
+{
+  "name": "@sigp/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "generer": "openapi-typescript",
+    "build": "pnpm run generer && tsc -p tsconfig.json && node scripts/copier-schema.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "redocly lint openapi.yaml && spectral lint openapi.yaml --fail-severity=warn"
+  },
+  "devDependencies": {
+    "@redocly/cli": "^1.34.3",
+    "@stoplight/spectral-cli": "^6.15.0",
+    "openapi-typescript": "^7.8.0"
+  }
+}
