@@ -141,7 +141,7 @@ export function OperationsValorisation({
         <div className="ak-card-header">
           <div>
             <h1>Valorisation</h1>
-            <p>Révision de durée (US-054) → plan d’amortissement → états E02/E03.</p>
+            <p>Révisions de durée et réévaluations, répercutées sur le plan d’amortissement.</p>
           </div>
           {peutCreer && (
             <BoutonIcone

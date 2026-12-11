@@ -31,7 +31,18 @@ interface Proprietes {
   filtresInitiaux?: Record<string, string>;
 }
 
-type ModeFormulaire = 'ACHAT' | 'DON' | 'MISE_A_DISPOSITION';
+type ModeFormulaire = 'ACHAT' | 'DON' | 'MISE_A_DISPOSITION' | 'TRANSFERT_ENTRANT';
+
+/** Bordereau inter-entités reçu, à reprendre en transfert entrant (ENT-01, Q-36). */
+type BordereauRecu = {
+  id: string;
+  numero: string | null;
+  entiteCedanteId: string;
+  statut: string;
+  dateEffet: string;
+  dateReception: string | null;
+  nombreBiens: number;
+};
 
 /** Affiche une quantité en entier (2) et non en décimal (2.000). */
 function qte(valeur: string | number | null | undefined): string {
@@ -63,6 +74,7 @@ const LIBELLE_MODE: Record<string, string> = {
   APPORT: 'Apport',
   REGULARISATION: 'Régularisation',
   TRANSFERT: 'Transfert',
+  TRANSFERT_ENTRANT: 'Transfert entrant',
   REPRISE: 'Reprise',
 };
 
@@ -98,6 +110,8 @@ export function PiecesEntree({
   const [methodes, setMethodes] = useState<{ id: string; code: string; libelle: string }[]>([]);
   const [tauxChange, setTauxChange] = useState('');
   const [tauxSuggere, setTauxSuggere] = useState<string | null>(null);
+  const [bordereaux, setBordereaux] = useState<BordereauRecu[]>([]);
+  const [bordereauId, setBordereauId] = useState('');
   const [enCours, setEnCours] = useState(false);
 
   const categoriesFeuille = useMemo(
@@ -148,8 +162,13 @@ export function PiecesEntree({
         '/api/v1/referentiels/listes/METHODE_ESTIMATION?taille=50',
         { entiteId },
       ).catch(() => ({ donnees: [] as { id: string; code: string; libelle: string }[] })),
+      appeler<BordereauRecu[]>('/api/v1/pieces-entree/bordereaux-transfert-recus', { entiteId }).catch(
+        () => [] as BordereauRecu[],
+      ),
     ])
-      .then(([page, cmds, four, cats, locs, meth]) => {
+      .then(([page, cmds, four, cats, locs, meth, recus]) => {
+        setBordereaux(recus);
+        setBordereauId((prev) => (recus.some((b) => b.id === prev) ? prev : (recus[0]?.id ?? '')));
         const listePieces = (page.donnees ?? []) as PieceEntree[];
         setPieces(listePieces);
         const toutesCmd = (cmds.donnees ?? []) as Commande[];
@@ -353,6 +372,34 @@ export function PiecesEntree({
             quantiteRecue: quantiteEntiereSaisie(quantite),
             quantiteConforme: quantiteEntiereSaisie(quantite),
             prixUnitaireHt: ligne.prixUnitaireHt,
+          },
+        ],
+      };
+    } else if (mode === 'TRANSFERT_ENTRANT') {
+      const bordereau = bordereaux.find((b) => b.id === bordereauId);
+      if (!bordereau || !categorieId || !methodeEstimationId) {
+        setMessage(
+          'Bordereau reçu, catégorie et méthode d’estimation sont obligatoires pour un transfert entrant.',
+        );
+        setEnCours(false);
+        return;
+      }
+      corps = {
+        typePiece: 'BORDEREAU_TRANSFERT_ENTRANT',
+        pieceMouvementOrigineId: bordereau.id,
+        dateReception: bordereau.dateReception ?? dateReception,
+        localisationReceptionId: localisationId,
+        devise: 'XOF',
+        ...(referenceActe ? { referenceActe } : {}),
+        methodeEstimationId,
+        dateActe: bordereau.dateEffet,
+        lignes: [
+          {
+            categorieId,
+            libelle,
+            quantiteRecue: quantiteEntiereSaisie(quantite),
+            quantiteConforme: quantiteEntiereSaisie(quantite),
+            prixUnitaireHt: valeur,
           },
         ],
       };
@@ -766,6 +813,7 @@ export function PiecesEntree({
               <option value="ACHAT">Achat (PV de réception sur commande)</option>
               <option value="DON">Don</option>
               <option value="MISE_A_DISPOSITION">Mise à disposition</option>
+              <option value="TRANSFERT_ENTRANT">Transfert entrant (inter-entités du groupe)</option>
             </select>
           </label>
 
@@ -834,16 +882,36 @@ export function PiecesEntree({
             </>
           ) : (
             <>
-              <label>
-                Fournisseur / donateur
-                <select value={fournisseurId} onChange={(e) => setFournisseurId(e.target.value)} required>
-                  {fournisseurs.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.raisonSociale}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {mode === 'TRANSFERT_ENTRANT' ? (
+                <label>
+                  Bordereau de transfert reçu
+                  <select value={bordereauId} onChange={(e) => setBordereauId(e.target.value)} required>
+                    {bordereaux.length === 0 && (
+                      <option value="">Aucun bordereau inter-entités à reprendre</option>
+                    )}
+                    {bordereaux.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.numero ?? b.id.slice(0, 8)} · {b.nombreBiens} bien(s) · expédié le{' '}
+                        {new Date(`${b.dateEffet}T00:00:00`).toLocaleDateString('fr-FR')}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="etat" style={{ display: 'block', marginTop: '0.35rem' }}>
+                    La valeur d’entrée saisie sert à éliminer la marge interne en consolidation de groupe.
+                  </span>
+                </label>
+              ) : (
+                <label>
+                  Fournisseur / donateur
+                  <select value={fournisseurId} onChange={(e) => setFournisseurId(e.target.value)} required>
+                    {fournisseurs.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.raisonSociale}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label>
                 Catégorie
                 <select value={categorieId} onChange={(e) => setCategorieId(e.target.value)} required>
@@ -875,7 +943,7 @@ export function PiecesEntree({
                   maxLength={100}
                 />
               </label>
-              {mode === 'DON' && (
+              {(mode === 'DON' || mode === 'TRANSFERT_ENTRANT') && (
                 <label>
                   Méthode d’estimation
                   <select
@@ -916,7 +984,11 @@ export function PiecesEntree({
               avecLibelle
               libelle={enCours ? 'Enregistrement…' : 'Enregistrer le brouillon'}
               type="submit"
-              disabled={enCours || (mode === 'ACHAT' && ouvertes.length === 0)}
+              disabled={
+                enCours ||
+                (mode === 'ACHAT' && ouvertes.length === 0) ||
+                (mode === 'TRANSFERT_ENTRANT' && bordereaux.length === 0)
+              }
             />
           </div>
         </form>

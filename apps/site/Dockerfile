@@ -1,0 +1,26 @@
+# Image du site vitrine SaaS : fichiers statiques ; seules les routes publiques /api/v1/public/* sont relayées.
+FROM node:24-bookworm-slim AS build
+RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
+WORKDIR /app
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json ./
+COPY apps/site/package.json apps/site/
+RUN pnpm install --frozen-lockfile --filter @sigp/site...
+COPY apps/site apps/site
+# Adresse publique de l'application et identité légale de l'éditeur (pages légales), fixées au build.
+ARG VITE_URL_APPLICATION
+ARG VITE_EDITEUR_FORME_CAPITAL
+ARG VITE_EDITEUR_ADRESSE
+ARG VITE_EDITEUR_RCCM
+ARG VITE_EDITEUR_NCC
+ARG VITE_EDITEUR_TELEPHONE
+ARG VITE_EDITEUR_EMAIL
+ARG VITE_EDITEUR_EMAIL_DONNEES
+ARG VITE_EDITEUR_DIRECTEUR_PUBLICATION
+ARG VITE_EDITEUR_HEBERGEUR
+ARG VITE_EDITEUR_DECLARATION_ARTCI
+RUN pnpm --filter @sigp/site run build
+
+FROM nginx:1.28-alpine
+COPY infra/nginx/site.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/apps/site/dist /usr/share/nginx/html
+EXPOSE 80

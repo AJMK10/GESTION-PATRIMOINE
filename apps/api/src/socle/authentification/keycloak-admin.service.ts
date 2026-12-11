@@ -17,6 +17,8 @@ export class KeycloakAdminService {
     email: string;
     prenom?: string;
     nom?: string;
+    /** false : Keycloak exige la vérification de l'adresse à la première connexion (inscription SaaS). */
+    emailVerifie?: boolean;
   }): Promise<string> {
     const existant = await this.trouverParIdentifiant(params.identifiant);
     if (existant) return existant;
@@ -32,7 +34,7 @@ export class KeycloakAdminService {
         username: params.identifiant,
         email: params.email,
         enabled: true,
-        emailVerified: true,
+        emailVerified: params.emailVerifie ?? true,
         firstName: params.prenom ?? '',
         lastName: params.nom ?? '',
         requiredActions: [],
@@ -78,11 +80,28 @@ export class KeycloakAdminService {
     }
   }
 
+  /** Inscription SaaS : compte créé (ou retrouvé) avec ses noms, puis mot de passe définitif. */
+  async creerCompteAvecMotDePasse(params: {
+    identifiant: string;
+    email: string;
+    prenom: string;
+    nom: string;
+    motDePasse: string;
+  }): Promise<void> {
+    // Adresse non vérifiée : le lien de vérification est envoyé par Keycloak à la 1ʳᵉ connexion.
+    const id = await this.assurerUtilisateur({ ...params, emailVerifie: false });
+    await this.poserMotDePasse(id, params.motDePasse);
+  }
+
   async definirMotDePasse(identifiant: string, motDePasse: string): Promise<void> {
     const id = await this.assurerUtilisateur({
       identifiant,
       email: `${identifiant}@pilote.example`,
     });
+    await this.poserMotDePasse(id, motDePasse);
+  }
+
+  private async poserMotDePasse(id: string, motDePasse: string): Promise<void> {
     const jeton = await this.obtenirJeton();
     const { baseUrl, realm } = this.configuration.keycloakAdmin;
     const reponse = await fetch(`${baseUrl}/admin/realms/${realm}/users/${id}/reset-password`, {
@@ -104,6 +123,40 @@ export class KeycloakAdminService {
         `Impossible d’enregistrer le mot de passe (${reponse.status}). ${detail.slice(0, 200)}`,
       );
     }
+  }
+
+  /** Le compte a-t-il un second facteur TOTP enregistré (SEC-01) ? */
+  async aOtpConfigure(identifiant: string): Promise<boolean> {
+    const id = await this.trouverParIdentifiant(identifiant);
+    if (!id) return false;
+    const jeton = await this.obtenirJeton();
+    const { baseUrl, realm } = this.configuration.keycloakAdmin;
+    const r = await fetch(`${baseUrl}/admin/realms/${realm}/users/${id}/credentials`, {
+      headers: { authorization: `Bearer ${jeton}` },
+    });
+    if (!r.ok) return false;
+    const credentials = (await r.json()) as Array<{ type?: string }>;
+    return credentials.some((c) => c.type === 'otp');
+  }
+
+  /** Impose l'enrôlement TOTP à la prochaine connexion (action requise Keycloak CONFIGURE_TOTP). */
+  async exigerConfigurationOtp(identifiant: string): Promise<void> {
+    const id = await this.trouverParIdentifiant(identifiant);
+    if (!id) return;
+    const jeton = await this.obtenirJeton();
+    const { baseUrl, realm } = this.configuration.keycloakAdmin;
+    const url = `${baseUrl}/admin/realms/${realm}/users/${id}`;
+    const r = await fetch(url, { headers: { authorization: `Bearer ${jeton}` } });
+    if (!r.ok) return;
+    const compte = (await r.json()) as { requiredActions?: string[] };
+    const actions = new Set(compte.requiredActions ?? []);
+    if (actions.has('CONFIGURE_TOTP')) return;
+    actions.add('CONFIGURE_TOTP');
+    await fetch(url, {
+      method: 'PUT',
+      headers: { authorization: `Bearer ${jeton}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ requiredActions: [...actions] }),
+    });
   }
 
   private async trouverParIdentifiant(identifiant: string): Promise<string | null> {

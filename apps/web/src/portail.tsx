@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { appeler, ErreurApi, type BienPortail, type PageBienPortail, type PieceASigner } from './api.js';
+import { ApercuDocument, type DocumentGenere } from './document-imprimable.js';
 import { BoutonIcone } from './icones.js';
 import { Modal } from './modal.js';
 import { AlerteFlash } from './flash.js';
@@ -17,6 +18,7 @@ export function Portail({ entiteId }: Proprietes) {
   const [selection, setSelection] = useState<PieceASigner | null>(null);
   const [motifRefus, setMotifRefus] = useState('');
   const [verifie, setVerifie] = useState(false);
+  const [documentSel, setDocumentSel] = useState<DocumentGenere | null>(null);
   const [incidentBien, setIncidentBien] = useState<BienPortail | null>(null);
   const [libelleIncident, setLibelleIncident] = useState('');
   const [descIncident, setDescIncident] = useState('');
@@ -44,8 +46,28 @@ export function Portail({ entiteId }: Proprietes) {
     void charger();
   }, [charger]);
 
+  /** Ouvre la pièce à signer ; le PV est affiché tel qu'il sera signé (WKF-03). */
+  async function selectionner(p: PieceASigner) {
+    setSelection(p);
+    setMotifRefus('');
+    setVerifie(false);
+    setDocumentSel(null);
+    if (p.pieceType !== 'PIECE_MOUVEMENT') return;
+    try {
+      setDocumentSel(
+        await appeler<DocumentGenere>(`/api/v1/pieces-mouvement/${p.pieceId}/document`, { entiteId }),
+      );
+    } catch (e: unknown) {
+      setMessage(e instanceof ErreurApi ? e.message : 'Document indisponible.');
+    }
+  }
+
   async function signer(decision: 'SIGNER' | 'REFUSER') {
     if (!selection) return;
+    if (decision === 'SIGNER' && selection.pieceType === 'PIECE_MOUVEMENT' && !documentSel) {
+      setMessage('Le document n’est pas encore affiché : patientez puis relisez-le avant de signer.');
+      return;
+    }
     if (decision === 'SIGNER' && !verifie) {
       setMessage('Cochez la case de vérification avant de signer.');
       return;
@@ -78,7 +100,7 @@ export function Portail({ entiteId }: Proprietes) {
           corps: {
             decision,
             mode: 'PORTAIL',
-            empreinteDocument: selection.empreinteDocument,
+            empreinteDocument: documentSel?.empreinte ?? selection.empreinteDocument,
             attestationVerification: decision === 'SIGNER',
             ...(decision === 'REFUSER' ? { motif: motifRefus.trim() } : {}),
           },
@@ -156,12 +178,8 @@ export function Portail({ entiteId }: Proprietes) {
                         <div className="org-actions">
                           <BoutonIcone
                             action="valider"
-                            title="Signer / refuser"
-                            onClick={() => {
-                              setSelection(p);
-                              setMotifRefus('');
-                              setVerifie(false);
-                            }}
+                            libelle="Signer / refuser"
+                            onClick={() => void selectionner(p)}
                           />
                         </div>
                       </td>
@@ -329,6 +347,7 @@ export function Portail({ entiteId }: Proprietes) {
       <Modal
         ouvert={selection != null}
         onFermer={() => setSelection(null)}
+        largeur={documentSel ? 'lg' : 'md'}
         titre="Signature portail"
         sousTitre={
           selection
@@ -340,11 +359,21 @@ export function Portail({ entiteId }: Proprietes) {
           <div className="formulaire">
             <p className="etat">
               {selection.nombreBiens ?? '?'} bien(s) · date {selection.date ?? '—'} · empreinte{' '}
-              <code>{selection.empreinteDocument.slice(0, 12)}…</code>
+              <code>{(documentSel?.empreinte ?? selection.empreinteDocument).slice(0, 12)}…</code>
             </p>
-            <label className="filtre-ligne" style={{ alignItems: 'center', gap: '0.5rem' }}>
-              <input type="checkbox" checked={verifie} onChange={(e) => setVerifie(e.target.checked)} />
-              J’ai vérifié la présence et l’état des biens
+            {documentSel && (
+              <ApercuDocument html={documentSel.html} titre={documentSel.titre} hauteur={460} />
+            )}
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 600 }}>
+              <input
+                type="checkbox"
+                style={{ width: 'auto', flex: 'none' }}
+                checked={verifie}
+                onChange={(e) => setVerifie(e.target.checked)}
+              />
+              {selection.pieceType === 'PIECE_MOUVEMENT'
+                ? 'J’ai lu le document ci-dessus et vérifié la présence et l’état des biens'
+                : 'J’ai vérifié la présence et l’état des biens'}
             </label>
             <label>
               Motif de refus (si refus)

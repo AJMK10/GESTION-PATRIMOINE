@@ -215,7 +215,10 @@ export function PanierMouvements({ entiteId }: Proprietes) {
         <div className="ak-card-header">
           <div>
             <h1>Panier de mouvements</h1>
-            <p>Scan / saisie de codes, aperçu d’éligibilité, conversion en PV (US-045).</p>
+            <p>
+              Scannez ou saisissez des codes, vérifiez leur éligibilité, puis générez le procès-verbal de
+              mouvement.
+            </p>
           </div>
         </div>
         <div className="ak-card-body">

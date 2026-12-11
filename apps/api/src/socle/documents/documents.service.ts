@@ -279,11 +279,15 @@ export class DocumentsService {
            VALUES ($1,$2,$3,$4,'TELEVERSE',$5,$6,'INTERNE',$7,1)`,
           [documentId, entiteId, titre, typeId, depot.objetType, depot.objetId, utilisateurId],
         );
+        // Dev / sans scanner : bypass interdit en production (NODE_ENV=production). version_document
+        // est en insertion seule (RG-DATA-01) : le statut « SAIN » est posé dès l'insertion, jamais par UPDATE.
+        const bypassAntivirus =
+          process.env['SIGP_ANTIVIRUS_BYPASS'] === '1' && process.env['NODE_ENV'] !== 'production';
         await client.query(
           `INSERT INTO document.version_document
              (entite_id, document_id, numero_version, cle_stockage, nom_fichier, type_mime,
               taille_octets, empreinte_sha256, analyse_antivirus, cree_par)
-           VALUES ($1,$2,1,$3,$4,$5,$6,$7,'EN_ATTENTE',$8)`,
+           VALUES ($1,$2,1,$3,$4,$5,$6,$7,$8,$9)`,
           [
             entiteId,
             documentId,
@@ -292,17 +296,10 @@ export class DocumentsService {
             depot.typeMime,
             depot.fichier.length,
             empreinte,
+            bypassAntivirus ? 'SAIN' : 'EN_ATTENTE',
             utilisateurId,
           ],
         );
-        // Dev / sans scanner : bypass interdit en production (NODE_ENV=production).
-        if (process.env['SIGP_ANTIVIRUS_BYPASS'] === '1' && process.env['NODE_ENV'] !== 'production') {
-          await client.query(
-            `UPDATE document.version_document SET analyse_antivirus = 'SAIN'
-             WHERE document_id = $1 AND numero_version = 1`,
-            [documentId],
-          );
-        }
         const document = await this.vue(client, entiteId, documentId);
         await this.journal.insererCreation(
           client,

@@ -4,6 +4,7 @@ import type { PoolClient } from 'pg';
 
 import { type ContexteTrace, JournalService } from '../audit/journal.service.js';
 import { BaseDeDonnees } from '../base-de-donnees.service.js';
+import { filtrerParOffre, type ModulesParEntite } from '../modules-offre.js';
 import { EVENEMENT_ENTITE_RETENUE, OutboxService } from '../outbox/outbox.service.js';
 import { type Acteur, type EntiteDeLActeur, type PermissionBrute } from './acteur.js';
 
@@ -14,6 +15,7 @@ interface LigneIdentite {
   email: string;
   nom_complet: string;
   derniere_entite_id: string | null;
+  mfa_force: boolean;
 }
 
 /**
@@ -38,7 +40,7 @@ export class IdentiteService {
 
       const identite = await client.query<LigneIdentite>(
         `SELECT u.id AS utilisateur_id, u.agent_id, u.identifiant_externe AS identifiant, u.email,
-                a.prenoms || ' ' || a.nom AS nom_complet, u.derniere_entite_id
+                a.prenoms || ' ' || a.nom AS nom_complet, u.derniere_entite_id, u.mfa_force
          FROM identite.utilisateur u
          JOIN referentiel.agent a ON a.id = u.agent_id
          WHERE u.identifiant_externe = $1 AND u.statut = 'ACTIF'`,
@@ -59,9 +61,21 @@ export class IdentiteService {
         `SELECT id, code, raison_sociale FROM referentiel.entite WHERE id = ANY ($1::uuid[]) ORDER BY code`,
         [entiteIds],
       );
-      const permissions = await this.permissions(client, ligne.utilisateur_id);
-      const profils = await client.query<{ code: string }>(
-        `SELECT DISTINCT pr.code
+      // Offre SaaS : les droits des modules non souscrits sont retirés (API et interface).
+      const offres = await client.query<{ id: string; modules: string[] | null }>(
+        `SELECT e.id, o.modules
+         FROM referentiel.entite e
+         LEFT JOIN saas.abonnement a ON a.groupe_id = e.groupe_id
+         LEFT JOIN saas.offre o ON o.code = a.offre_code
+         WHERE e.id = ANY ($1::uuid[])`,
+        [entiteIds],
+      );
+      const modules: ModulesParEntite = new Map(
+        offres.rows.map((r) => [r.id, r.modules ? new Set(r.modules) : null] as const),
+      );
+      const permissions = filtrerParOffre(await this.permissions(client, ligne.utilisateur_id), modules);
+      const profils = await client.query<{ code: string; sensible: boolean }>(
+        `SELECT DISTINCT pr.code, pr.sensible
          FROM identite.attribution_profil ap
          JOIN identite.profil pr ON pr.id = ap.profil_id
          WHERE ap.utilisateur_id = $1 AND ap.statut = 'ACTIVE'
@@ -77,11 +91,13 @@ export class IdentiteService {
         nomComplet: ligne.nom_complet,
         email: ligne.email,
         profils: profils.rows.map((p) => p.code),
+        mfaExigee: ligne.mfa_force || profils.rows.some((p) => p.sensible),
         entites: entites.rows.map((e) => ({ id: e.id, code: e.code, raisonSociale: e.raison_sociale })),
         derniereEntiteId: entiteIds.includes(ligne.derniere_entite_id ?? '')
           ? ligne.derniere_entite_id
           : null,
         permissions,
+        modulesParEntite: Object.fromEntries(offres.rows.map((r) => [r.id, r.modules])),
       };
     });
   }

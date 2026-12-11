@@ -26,7 +26,9 @@ export class JetonService {
 
   constructor(@Inject(JETON_CONFIGURATION) configuration: Configuration) {
     this.emetteur = configuration.oidc.emetteur;
-    this.audience = process.env['OIDC_AUDIENCE']?.trim() || 'account';
+    // Chaîne vide = ne pas exiger `aud` (certains clients Keycloak n'émettent pas d'audience).
+    const aud = process.env['OIDC_AUDIENCE'];
+    this.audience = aud === undefined ? 'account' : aud.trim();
     this.clientId = configuration.oidc.clientId;
     this.cles = createRemoteJWKSet(new URL(`${this.emetteur}/protocol/openid-connect/certs`));
   }
@@ -35,7 +37,7 @@ export class JetonService {
     try {
       const { payload } = await jwtVerify(jeton, this.cles, {
         issuer: this.emetteur,
-        audience: this.audience,
+        ...(this.audience ? { audience: this.audience } : {}),
       });
       if (typeof payload['preferred_username'] !== 'string') return null;
       // Rejeter les jetons émis pour un autre client du même realm (azp / client_id).

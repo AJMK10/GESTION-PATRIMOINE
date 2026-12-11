@@ -16,8 +16,10 @@ import type { PoolClient } from 'pg';
 import { PlansAmortissementService } from '../comptabilite/plans-amortissement.service.js';
 import { type ContexteTrace, JournalService } from '../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
+import { MoteurEcritures } from '../socle/comptabilite/moteur-ecritures.service.js';
 import { NotificationsService } from '../socle/notifications/notifications.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
+import { DocumentsMouvementService } from './documents-mouvement.service.js';
 
 /** UUID déterministe pour l’idempotence des notifications. */
 function uuidEvenement(cle: string): string {
@@ -202,6 +204,8 @@ export class PiecesMouvementService {
     @Inject(NumerotationService) private readonly numeros: NumerotationService,
     @Inject(PlansAmortissementService) private readonly plans: PlansAmortissementService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
+    @Inject(MoteurEcritures) private readonly ecritures: MoteurEcritures,
+    @Inject(DocumentsMouvementService) private readonly documents: DocumentsMouvementService,
   ) {}
 
   /** Pièce non terminée qui engage le bien (PV / bordereau / décharge). */
@@ -905,6 +909,83 @@ export class PiecesMouvementService {
     });
   }
 
+  /**
+   * Signature simple d'un PV (WKF-03, MVT-01) : l'empreinte présentée doit être celle du document
+   * affiché (sauf signature papier numérisée), le signataire en ligne doit être la personne désignée
+   * sur la pièce ; la signature et le contenu signé sont tracés dans document.signature.
+   */
+  private async enregistrerSignature(
+    client: PoolClient,
+    entiteId: string,
+    pieceId: string,
+    typePiece: string,
+    utilisateurId: string,
+    demande: DemandeSignature,
+    contexte: ContexteTrace,
+  ): Promise<string | null> {
+    const contenu = await this.documents.contenuASigner(client, entiteId, pieceId);
+    if (demande.mode !== 'PAPIER_SCANNE' && demande.empreinteDocument.toLowerCase() !== contenu.empreinte) {
+      throw new ErreurMetier(
+        'DOCUMENT_MODIFIE',
+        'Le document a changé depuis son affichage : rouvrez-le et relisez-le avant de signer.',
+        { complements: { empreinteAttendue: contenu.empreinte } },
+      );
+    }
+    if (demande.mode !== 'PAPIER_SCANNE' && demande.attestationVerification !== true) {
+      throw new ErreurMetier('REQUETE_INVALIDE', 'Confirmez avoir lu le document avant de le signer.');
+    }
+    const parties = await client.query<{
+      detenteur_agent_id: string | null;
+      restituant_agent_id: string | null;
+      agent_id: string | null;
+    }>(
+      `SELECT p.detenteur_agent_id, p.restituant_agent_id,
+              (SELECT u.agent_id FROM identite.utilisateur u WHERE u.id = $2) AS agent_id
+       FROM mouvement.piece_mouvement p WHERE p.id = $1`,
+      [pieceId, utilisateurId],
+    );
+    const r = parties.rows[0]!;
+    const attendu = typePiece === 'PV_DECHARGE' ? r.restituant_agent_id : r.detenteur_agent_id;
+    if (demande.mode === 'PORTAIL' && attendu && r.agent_id !== attendu) {
+      throw new ErreurMetier(
+        'SIGNATAIRE_NON_AUTORISE',
+        'Seule la personne désignée sur la pièce peut la signer depuis son portail.',
+      );
+    }
+    const signataireAgentId = attendu ?? r.agent_id;
+    const signePersonnellement = demande.mode === 'PORTAIL' || !attendu || r.agent_id === attendu;
+    await client.query(
+      `INSERT INTO document.signature
+         (entite_id, objet_type, objet_id, signataire_utilisateur_id, signataire_agent_id, qualite,
+          mode_signature, empreinte_signee, preuve, cree_par)
+       VALUES ($1, 'piece_mouvement', $2, $3, $4, $5, $6, $7, $8::jsonb, $9)`,
+      [
+        entiteId,
+        pieceId,
+        signePersonnellement ? utilisateurId : null,
+        signataireAgentId,
+        typePiece === 'PV_DECHARGE'
+          ? 'RESTITUANT'
+          : typePiece === 'BORDEREAU_TRANSFERT'
+            ? 'RECEPTIONNAIRE'
+            : 'DETENTEUR',
+        demande.mode === 'PORTAIL' ? 'SIMPLE_PORTAIL' : demande.mode,
+        contenu.empreinte,
+        JSON.stringify({
+          recueilliPar: utilisateurId,
+          adresseIp: contexte.adresseIp,
+          agentUtilisateur: contexte.agentUtilisateur,
+          empreintePresentee: demande.empreinteDocument.toLowerCase(),
+          attestationLecture: demande.attestationVerification === true,
+          documentSignatureManuscriteId: demande.documentSignatureManuscriteId ?? null,
+          contenu: { gabarit: contenu.gabarit, modele: contenu.modele, donnees: contenu.donnees },
+        }),
+        utilisateurId,
+      ],
+    );
+    return signataireAgentId;
+  }
+
   async signer(
     entiteId: string,
     id: string,
@@ -931,6 +1012,18 @@ export class PiecesMouvementService {
         if (avant.statut !== 'VALIDE') {
           throw new ErreurMetier('TRANSITION_INTERDITE', 'Seule une pièce validée peut être signée.');
         }
+        const signataireAgentId =
+          demande.decision === 'SIGNER'
+            ? await this.enregistrerSignature(
+                client,
+                entiteId,
+                id,
+                avant.type_piece,
+                utilisateurId,
+                demande,
+                contexte,
+              )
+            : null;
         if (demande.decision === 'REFUSER') {
           if (!demande.motif || demande.motif.trim().length < 3) {
             throw new ErreurMetier('REQUETE_INVALIDE', 'Motif obligatoire en cas de refus.');
@@ -953,25 +1046,21 @@ export class PiecesMouvementService {
           await this.appliquerEffetsDecharge(client, entiteId, avant, utilisateurId, contexte);
           await client.query(
             `UPDATE mouvement.piece_mouvement
-             SET statut = 'CLOTURE', signe_le = now(), signataire_agent_id = (
-                   SELECT agent_id FROM identite.utilisateur WHERE id = $2
-                 ),
+             SET statut = 'CLOTURE', signe_le = now(), signataire_agent_id = $4,
                  mode_signature = $3,
                  modifie_par = $2, modifie_le = now(), version = version + 1
              WHERE id = $1`,
-            [id, utilisateurId, demande.mode],
+            [id, utilisateurId, demande.mode, signataireAgentId],
           );
         } else {
           await this.appliquerEffets(client, entiteId, avant, utilisateurId, contexte);
           await client.query(
             `UPDATE mouvement.piece_mouvement
-             SET statut = 'CLOTURE', signe_le = now(), signataire_agent_id = (
-                   SELECT agent_id FROM identite.utilisateur WHERE id = $2
-                 ),
+             SET statut = 'CLOTURE', signe_le = now(), signataire_agent_id = $4,
                  mode_signature = $3,
                  modifie_par = $2, modifie_le = now(), version = version + 1
              WHERE id = $1`,
-            [id, utilisateurId, demande.mode],
+            [id, utilisateurId, demande.mode, signataireAgentId],
           );
         }
         const piece = await this.vue(client, entiteId, id);
@@ -1469,6 +1558,192 @@ export class PiecesMouvementService {
         `Transfert ${typeTransfert}`,
       );
     }
+  }
+
+  /** Bordereau en cours d'acheminement d'un bien « En transit » (pour la réception depuis la fiche). */
+  async bordereauEnTransit(entiteId: string, bienId: string): Promise<{ id: string; version: number }> {
+    return this.base.avecEntites([entiteId], async (client) => {
+      const r = await client.query<{ id: string; version: number }>(
+        `SELECT p.id, p.version
+         FROM mouvement.piece_mouvement p JOIN mouvement.ligne_mouvement l ON l.piece_id = p.id
+         WHERE p.entite_id = $1 AND l.bien_id = $2 AND p.type_piece = 'BORDEREAU_TRANSFERT'
+           AND p.type_transfert IN ('INTER_SITES', 'INTER_ENTITES') AND p.statut IN ('VALIDE', 'EXPEDIE')
+         ORDER BY p.valide_le DESC NULLS LAST LIMIT 1`,
+        [entiteId, bienId],
+      );
+      if (!r.rows[0]) {
+        throw new ErreurMetier(
+          'RESSOURCE_INTROUVABLE',
+          'Aucun transfert en cours d’acheminement pour ce bien.',
+        );
+      }
+      return r.rows[0];
+    });
+  }
+
+  /**
+   * Réception d'un bordereau inter-sites ou inter-entités (MVT-02, T06 / T21 / T22).
+   * Inter-sites : le bien quitte « En transit » et reprend son statut d'avant l'expédition.
+   * Inter-entités : le bien sort de l'actif de l'entité d'origine (TRANSFERT_SORTANT, compte de
+   * liaison 181) ; l'entité destinataire l'inscrit par un bordereau de transfert entrant.
+   */
+  async receptionner(
+    entiteId: string,
+    id: string,
+    versionAttendue: number,
+    utilisateurId: string,
+    dateReception: string | null,
+    contexte: ContexteTrace,
+  ): Promise<PieceMouvement> {
+    return this.base.avecEntites([entiteId], async (client) => {
+      const piece = await this.verrouiller(client, entiteId, id, versionAttendue);
+      const typeTransfert = piece.type_transfert ?? 'CHANGEMENT_LOCAL';
+      if (
+        piece.type_piece !== 'BORDEREAU_TRANSFERT' ||
+        (typeTransfert !== 'INTER_SITES' && typeTransfert !== 'INTER_ENTITES')
+      ) {
+        throw new ErreurMetier(
+          'TRANSITION_INTERDITE',
+          'Seul un transfert inter-sites ou inter-entités se réceptionne.',
+        );
+      }
+      if (piece.statut !== 'VALIDE' && piece.statut !== 'EXPEDIE') {
+        throw new ErreurMetier('TRANSITION_INTERDITE', 'Ce bordereau n’est pas en cours d’acheminement.');
+      }
+      if (piece.initie_par === utilisateurId) {
+        throw new ErreurMetier(
+          'SEPARATION_DES_TACHES',
+          'L’expéditeur ne peut pas réceptionner son propre envoi.',
+          {
+            regle: 'RG-DRT-01',
+          },
+        );
+      }
+      const date = dateReception ?? new Date().toISOString().slice(0, 10);
+      if (date < piece.date_effet.slice(0, 10)) {
+        throw new ErreurMetier('REQUETE_INVALIDE', 'La date de réception précède la date d’expédition.');
+      }
+      await this.assurerPeriodeOuverte(client, entiteId, date);
+      for (const ligne of await this.lignes(client, id)) {
+        const bien = await this.chargerBien(client, entiteId, ligne.bien_id);
+        if (bien.statut !== 'EN_TRANSIT') continue;
+        if (typeTransfert === 'INTER_SITES') {
+          const statut = ligne.statut_bien_avant === 'EN_STOCK' ? 'EN_STOCK' : 'EN_SERVICE';
+          await client.query(
+            `UPDATE patrimoine.bien SET statut = $2, modifie_par = $3, modifie_le = now(), version = version + 1
+             WHERE id = $1`,
+            [bien.id, statut, utilisateurId],
+          );
+          if (ligne.destination_detenteur_agent_id || ligne.destination_detenteur_structure_id) {
+            await client.query(
+              `INSERT INTO mouvement.affectation
+                 (entite_id, bien_id, piece_type, piece_id, type_affectation,
+                  detenteur_agent_id, detenteur_structure_id, structure_id, localisation_id, date_debut, cree_par)
+               VALUES ($1,$2,'BORDEREAU_TRANSFERT',$3,$4,$5,$6,$7,$8,$9::date,$10)`,
+              [
+                entiteId,
+                bien.id,
+                id,
+                bien.type_affectation ?? 'INDIVIDUELLE',
+                ligne.destination_detenteur_agent_id,
+                ligne.destination_detenteur_structure_id,
+                ligne.destination_structure_id,
+                ligne.destination_localisation_id,
+                date,
+                utilisateurId,
+              ],
+            );
+          }
+          await this.journal.insererModification(
+            client,
+            entiteId,
+            utilisateurId,
+            'bien',
+            bien.id,
+            { statut: 'EN_TRANSIT' },
+            { statut },
+            contexte,
+            'Réception du transfert inter-sites',
+          );
+          continue;
+        }
+        // Inter-entités : sortie de l'actif d'origine (T22) et écriture de liaison.
+        const compta = await client.query<{ categorie_id: string; valeur_origine: string; cumul: string }>(
+          `SELECT b.categorie_id, coalesce(b.valeur_origine, 0)::text AS valeur_origine,
+                  coalesce((SELECT p.cumul_initial + coalesce((
+                              SELECT sum(l.dotation) FROM comptabilite.ligne_amortissement l
+                              WHERE l.plan_id = p.id AND l.statut = 'COMPTABILISEE'), 0)
+                            FROM comptabilite.plan_amortissement p
+                            WHERE p.bien_id = b.id AND p.type_plan = 'COMPTABLE' AND p.courant LIMIT 1), 0)::text AS cumul
+           FROM patrimoine.bien b WHERE b.id = $1`,
+          [bien.id],
+        );
+        const brut = Number(compta.rows[0]?.valeur_origine ?? 0);
+        const cumul = Math.min(Number(compta.rows[0]?.cumul ?? 0), brut);
+        await client.query(
+          `UPDATE patrimoine.bien
+           SET statut = 'SORTI', mode_sortie = 'TRANSFERT_SORTANT', date_sortie = $2::date,
+               modifie_par = $3, modifie_le = now(), version = version + 1
+           WHERE id = $1`,
+          [bien.id, date, utilisateurId],
+        );
+        await client.query(
+          `UPDATE comptabilite.plan_amortissement
+           SET statut = 'ARRETE', date_arret = $2::date, courant = false,
+               modifie_par = $3, modifie_le = now(), version = version + 1
+           WHERE bien_id = $1 AND courant AND statut = 'ACTIF'`,
+          [bien.id, date, utilisateurId],
+        );
+        if (brut > 0) {
+          await this.ecritures.generer(client, {
+            entiteId,
+            evenement: 'TRANSFERT_SORTANT',
+            categorieId: compta.rows[0]!.categorie_id,
+            bienId: bien.id,
+            dateComptable: date,
+            sourceType: 'BORDEREAU_TRANSFERT',
+            sourceId: id,
+            libelle: `${bien.code_bien} ${ligne.libelle}`,
+            montants: {
+              VALEUR_ORIGINE: brut.toFixed(2),
+              CUMUL_AMORTISSEMENTS: cumul.toFixed(2),
+              VNC: (brut - cumul).toFixed(2),
+            },
+            utilisateurId,
+          });
+        }
+        await this.journal.insererModification(
+          client,
+          entiteId,
+          utilisateurId,
+          'bien',
+          bien.id,
+          { statut: 'EN_TRANSIT' },
+          { statut: 'SORTI', modeSortie: 'TRANSFERT_SORTANT' },
+          contexte,
+          'Réception du transfert inter-entités (sortie de l’actif d’origine)',
+        );
+      }
+      await client.query(
+        `UPDATE mouvement.piece_mouvement
+         SET statut = 'RECEPTIONNE', receptionne_par = $2, receptionne_le = now(), date_reception = $3::date,
+             modifie_par = $2, modifie_le = now(), version = version + 1
+         WHERE id = $1`,
+        [id, utilisateurId, date],
+      );
+      await this.journal.insererModification(
+        client,
+        entiteId,
+        utilisateurId,
+        'piece_mouvement',
+        id,
+        { statut: piece.statut },
+        { statut: 'RECEPTIONNE', dateReception: date },
+        contexte,
+        'Réception du bordereau de transfert',
+      );
+      return this.vue(client, entiteId, id);
+    });
   }
 
   private async creerPv(

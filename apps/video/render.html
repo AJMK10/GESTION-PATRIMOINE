@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<title>Rendu SIGP</title>
+<style>
+  html, body { margin: 0; background: #000; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1280" height="720"></canvas>
+<script>
+// ===== Palette / constantes =====
+const LARGEUR = 1280, HAUTEUR = 720, FPS = 30, DUREE_S = 72;
+const COULEUR = {
+  encre: '#0b1f3a', bleu: '#2563eb', violet: '#7c3aed', ambre: '#f59e0b',
+  rouge: '#dc2626', blanc: '#ffffff', gris: '#cbd5e1', grisFonce: '#94a3b8',
+};
+
+// ===== Chronologie des scènes (ms) =====
+const TIMELINE = [
+  { id: 'intro',      debut: 0,     fin: 4300 },
+  { id: 'problemes',  debut: 4300,  fin: 9700 },
+  { id: 'transition', debut: 9700,  fin: 13200 },
+  { id: 'feat1', debut: 13200, fin: 21200, titre: 'Créez votre espace en quelques minutes', surtitre: 'Inscription',
+    images: ['01-site-accueil.png', '05-inscription-espace-pret.png'] },
+  { id: 'feat2', debut: 21200, fin: 29200, titre: 'Connexion sécurisée, tableau de bord clair', surtitre: 'Connexion',
+    images: ['06-connexion-keycloak.png', '07-tableau-de-bord-vide.png'] },
+  { id: 'feat3', debut: 29200, fin: 39200, titre: 'Paramétrez localisations, nomenclature et comptabilité', surtitre: 'Référentiel',
+    images: ['13-localisations-arborescence.png', '15-nomenclature-arborescence.png', '16-parametres-comptables-remplis.png'] },
+  { id: 'feat4', debut: 39200, fin: 47200, titre: 'Gérez les comptes et les droits, séparation des tâches garantie', surtitre: 'Utilisateurs',
+    images: ['20-utilisateurs-liste.png', '21-utilisateurs-nouveau-compte.png', '23-utilisateurs-profils-approuves.png'] },
+  { id: 'feat5', debut: 47200, fin: 57200, titre: 'De la commande à la réception, tout est tracé', surtitre: 'Acquisition',
+    images: ['30-commande-formulaire.png', '32-reception-formulaire.png', '34-reception-a-valider.png'] },
+  { id: 'feat6', debut: 57200, fin: 67200, titre: 'Chaque bien, sa fiche complète — avec photos', surtitre: 'Patrimoine',
+    images: ['36-biens-registre.png', '37-fiche-bien-identification.png', '40-fiche-bien-photos-ajoutee.png'] },
+  { id: 'closing', debut: 67200, fin: 72000 },
+];
+
+function scenesAt(tMs) {
+  return TIMELINE.filter((s) => tMs >= s.debut && tMs < s.fin);
+}
+
+// ===== Easing / helpers =====
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const easeOut = (x) => 1 - Math.pow(1 - x, 3);
+const easeInOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+// progression [0,1] d'une entrée animée de durée `dur` démarrant à `delai` dans la fenêtre de scène
+function entree(tLocalMs, delaiMs, dureeMs) {
+  return easeOut(clamp01((tLocalMs - delaiMs) / dureeMs));
+}
+
+// ===== Chargement des images =====
+const NOMS_IMAGES = [...new Set(TIMELINE.flatMap((s) => s.images || []))];
+const IMAGES = {};
+async function chargerImages() {
+  await Promise.all(NOMS_IMAGES.map((nom) => new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => { IMAGES[nom] = img; resolve(); };
+    img.onerror = resolve;
+    img.src = 'assets/images/' + nom;
+  })));
+}
+
+// ===== Dessin =====
+const ctx = document.getElementById('c').getContext('2d', { alpha: false });
+
+function fondDegrade() {
+  const g = ctx.createRadialGradient(LARGEUR * 0.3, HAUTEUR * 0.2, 40, LARGEUR * 0.3, HAUTEUR * 0.2, 1000);
+  g.addColorStop(0, '#132a4d');
+  g.addColorStop(1, COULEUR.encre);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, LARGEUR, HAUTEUR);
+}
+
+function texte(txt, x, y, { taille = 24, couleur = '#fff', poids = '400', align = 'center', alpha = 1, espacement = 0 } = {}) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = couleur;
+  ctx.font = `${poids} ${taille}px 'Segoe UI', Arial, sans-serif`;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'middle';
+  if (espacement) {
+    // espacement de lettres manuel
+    const chars = [...txt];
+    const largeurs = chars.map((c) => ctx.measureText(c).width + espacement);
+    const largeurTotale = largeurs.reduce((a, b) => a + b, 0) - espacement;
+    let cx = align === 'center' ? x - largeurTotale / 2 : x;
+    ctx.textAlign = 'left';
+    chars.forEach((c, i) => { ctx.fillText(c, cx, y); cx += largeurs[i]; });
+  } else {
+    ctx.fillText(txt, x, y);
+  }
+  ctx.restore();
+}
+
+function dessinerScèneIntro(tLocal) {
+  const pSurtitre = entree(tLocal, 0, 500);
+  const lettres = ['S', 'I', 'G', 'P'];
+  const pTagline = entree(tLocal, 700, 600);
+  texte('GESTION DU PATRIMOINE · AFRIQUE FRANCOPHONE', LARGEUR / 2, 250, { taille: 15, couleur: COULEUR.ambre, alpha: pSurtitre, espacement: 2 });
+  let cx = LARGEUR / 2 - 165;
+  lettres.forEach((l, i) => {
+    const p = entree(tLocal, 50 + i * 130, 500);
+    const y = 320 + (1 - p) * 24;
+    texte(l, cx, y, { taille: 90, poids: '800', alpha: p });
+    cx += 110;
+  });
+  texte('Gestion du patrimoine immobilier, simplifiée', LARGEUR / 2, 420, { taille: 24, couleur: COULEUR.gris, alpha: pTagline });
+}
+
+function dessinerScènesProblèmes(tLocal) {
+  texte('Ce que SIGP fait disparaître', 140, 220, { taille: 32, poids: '600', align: 'left', alpha: entree(tLocal, 0, 400) });
+  const lignes = [
+    'Biens fantômes — inscrits en comptabilité mais introuvables sur le terrain',
+    'Biens orphelins — présents dans vos locaux mais jamais immatriculés',
+    'Amortissements calculés à la main sur Excel, sources de redressements',
+  ];
+  lignes.forEach((l, i) => {
+    const p = entree(tLocal, 300 + i * 300, 450);
+    const x = 140 + (1 - p) * -20;
+    ctx.save();
+    ctx.globalAlpha = p;
+    ctx.fillStyle = COULEUR.rouge;
+    ctx.beginPath();
+    ctx.arc(150, 280 + i * 54, 6, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.restore();
+    texte(l, x + 24, 280 + i * 54, { taille: 22, align: 'left', couleur: '#e2e8f0', alpha: p });
+  });
+}
+
+function dessinerScèneTransition(tLocal) {
+  const p = entree(tLocal, 0, 500);
+  texte('SIGP réunit tout dans un seul', LARGEUR / 2, 320, { taille: 40, poids: '700', alpha: p });
+  texte('logiciel en ligne', LARGEUR / 2, 370, { taille: 40, poids: '700', alpha: p });
+  const largeurBarre = 280 * easeInOut(clamp01((tLocal - 300) / 900));
+  ctx.save();
+  const g = ctx.createLinearGradient(LARGEUR / 2 - 140, 0, LARGEUR / 2 + 140, 0);
+  g.addColorStop(0, COULEUR.bleu); g.addColorStop(1, COULEUR.violet);
+  ctx.fillStyle = g;
+  ctx.fillRect(LARGEUR / 2 - largeurBarre / 2, 410, largeurBarre, 6);
+  ctx.restore();
+}
+
+function dessinerScèneFeature(scene, tLocal) {
+  const pSur = entree(tLocal, 0, 400);
+  const pTitre = entree(tLocal, 120, 500);
+  const pGalerie = entree(tLocal, 220, 550);
+  texte(scene.surtitre.toUpperCase(), LARGEUR / 2, 110, { taille: 14, couleur: COULEUR.ambre, alpha: pSur, espacement: 2 });
+  texte(scene.titre, LARGEUR / 2, 148, { taille: 28, poids: '700', alpha: pTitre });
+
+  const gx = LARGEUR / 2 - 490, gy = 185, gw = 980, gh = 490;
+  const dureeScene = scene.fin - scene.debut;
+  const pas = dureeScene / scene.images.length;
+  let indexActif = Math.min(scene.images.length - 1, Math.floor((tLocal - 400) / pas));
+  if (indexActif < 0) indexActif = 0;
+  const nomImg = scene.images[indexActif];
+  const img = IMAGES[nomImg];
+
+  ctx.save();
+  ctx.globalAlpha = pGalerie;
+  // ombre + cadre
+  ctx.shadowColor = 'rgba(0,0,0,.5)';
+  ctx.shadowBlur = 45;
+  ctx.fillStyle = '#1e293b';
+  roundRect(gx, gy, gw, gh, 14);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  if (img) {
+    const tLocalImg = tLocal - (400 + indexActif * pas);
+    const zoom = 1 + 0.07 * clamp01(tLocalImg / (pas * 0.9));
+    roundRectClip(gx, gy, gw, gh, 14);
+    const ratioImg = img.width / img.height, ratioBoite = gw / gh;
+    let dw, dh;
+    if (ratioImg > ratioBoite) { dh = gh * zoom; dw = dh * ratioImg; } else { dw = gw * zoom; dh = dw / ratioImg; }
+    const dx = gx + (gw - dw) / 2 - (zoom - 1) * 40;
+    const dy = gy + (gh - dh) / 2 - (zoom - 1) * 30;
+    ctx.drawImage(img, dx, dy, dw, dh);
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha = pGalerie;
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,.15)';
+  ctx.lineWidth = 1;
+  roundRect(gx, gy, gw, gh, 14);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function dessinerScèneClosing(tLocal) {
+  const p = entree(tLocal, 0, 500);
+  texte('SIGP', LARGEUR / 2, 280, { taille: 60, poids: '800', alpha: p, espacement: 3 });
+  texte("Sachez enfin ce que vous possédez, où il se trouve et ce qu'il vaut.", LARGEUR / 2, 340, { taille: 24, poids: '600', couleur: '#e2e8f0', alpha: p });
+
+  const pBtn = entree(tLocal, 500, 500);
+  ctx.save();
+  ctx.globalAlpha = pBtn;
+  const bx = LARGEUR / 2 - 170, by = 390, bw = 340, bh = 56;
+  const g = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+  g.addColorStop(0, COULEUR.bleu); g.addColorStop(1, COULEUR.violet);
+  ctx.fillStyle = g;
+  roundRect(bx, by, bw, bh, 28);
+  ctx.fill();
+  ctx.restore();
+  texte('Essayez SIGP gratuitement', LARGEUR / 2, by + bh / 2 + 1, { taille: 19, poids: '700', alpha: pBtn });
+
+  texte('14 jours gratuits · sans carte bancaire', LARGEUR / 2, 480, { taille: 17, couleur: COULEUR.grisFonce, alpha: p });
+  texte('Une solution Burinfort SA', LARGEUR / 2, HAUTEUR - 40, { taille: 14, couleur: '#64748b', alpha: p });
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function roundRectClip(x, y, w, h, r) { roundRect(x, y, w, h, r); ctx.clip(); }
+
+function dessinerFrame(tMs) {
+  fondDegrade();
+  for (const scene of scenesAt(tMs)) {
+    const tLocal = tMs - scene.debut;
+    if (scene.id === 'intro') dessinerScèneIntro(tLocal);
+    else if (scene.id === 'problemes') dessinerScènesProblèmes(tLocal);
+    else if (scene.id === 'transition') dessinerScèneTransition(tLocal);
+    else if (scene.id === 'closing') dessinerScèneClosing(tLocal);
+    else dessinerScèneFeature(scene, tLocal);
+  }
+}
+
+// ===== Synthèse audio (nappe d'ambiance), identique quel que soit l'environnement =====
+const NOTES = {
+  C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.0, A4: 440.0, B4: 493.88,
+  C5: 523.25, D5: 587.33, E5: 659.25,
+  A3: 220.0, F3: 174.61, G3: 196.0, C3: 130.81,
+};
+const ACCORDS = [
+  { basse: NOTES.C3, notes: [NOTES.C4, NOTES.E4, NOTES.G4, NOTES.B4, NOTES.D5] },
+  { basse: NOTES.A3, notes: [NOTES.A4, NOTES.C5, NOTES.E5, NOTES.G4] },
+  { basse: NOTES.F3, notes: [NOTES.F4, NOTES.A4, NOTES.C5, NOTES.E5] },
+  { basse: NOTES.G3, notes: [NOTES.G4, NOTES.B4, NOTES.D5, NOTES.F4] },
+];
+const DUREE_ACCORD = 6;
+function enveloppeAccord(tLocal) {
+  const attaque = 1.2, relache = 1.0;
+  if (tLocal < attaque) return tLocal / attaque;
+  if (tLocal > DUREE_ACCORD - relache) return Math.max(0, (DUREE_ACCORD - tLocal) / relache);
+  return 1;
+}
+function echantillonAudio(t) {
+  const indexAccord = Math.floor(t / DUREE_ACCORD) % ACCORDS.length;
+  const tLocal = t - Math.floor(t / DUREE_ACCORD) * DUREE_ACCORD;
+  const accord = ACCORDS[indexAccord];
+  const env = enveloppeAccord(tLocal) * 0.09;
+  let s = Math.sin(2 * Math.PI * accord.basse * t) * env * 0.6;
+  for (const f of accord.notes) s += Math.sin(2 * Math.PI * f * t) * env * (0.5 / accord.notes.length);
+  const pas = 0.75;
+  const idx = Math.floor(t / pas) % accord.notes.length;
+  const tArp = (t / pas) % 1;
+  const envArp = Math.sin(Math.PI * tArp) * 0.05;
+  const arp = Math.sin(2 * Math.PI * (accord.notes[idx] * 2) * t) * envArp;
+  const fondu = t < 1.5 ? t / 1.5 : t > DUREE_S - 2.5 ? Math.max(0, (DUREE_S - t) / 2.5) : 1;
+  return (s + arp) * fondu;
+}
+
+// ===== Rendu vidéo via WebCodecs + mp4-muxer =====
+async function rendre() {
+  await chargerImages();
+
+  const muxer = new Mp4Muxer.Muxer({
+    target: new Mp4Muxer.ArrayBufferTarget(),
+    video: { codec: 'avc', width: LARGEUR, height: HAUTEUR, frameRate: FPS },
+    audio: { codec: 'aac', numberOfChannels: 2, sampleRate: 44100 },
+    fastStart: 'in-memory',
+  });
+
+  const videoEncoder = new VideoEncoder({
+    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+    error: (e) => console.error('video encoder', e),
+  });
+  videoEncoder.configure({
+    codec: 'avc1.640028',
+    width: LARGEUR, height: HAUTEUR,
+    bitrate: 6_000_000,
+    framerate: FPS,
+  });
+
+  const audioEncoder = new AudioEncoder({
+    output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+    error: (e) => console.error('audio encoder', e),
+  });
+  audioEncoder.configure({ codec: 'mp4a.40.2', numberOfChannels: 2, sampleRate: 44100, bitrate: 128_000 });
+
+  const totalFrames = Math.round(DUREE_S * FPS);
+  for (let i = 0; i < totalFrames; i++) {
+    const tMs = (i / FPS) * 1000;
+    dessinerFrame(tMs);
+    const frame = new VideoFrame(document.getElementById('c'), {
+      timestamp: Math.round((i / FPS) * 1e6),
+      duration: Math.round(1e6 / FPS),
+    });
+    videoEncoder.encode(frame, { keyFrame: i % (FPS * 2) === 0 });
+    frame.close();
+    while (videoEncoder.encodeQueueSize > 8) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    if (i % 60 === 0) window.__progress = `frames ${i}/${totalFrames}`;
+  }
+  await videoEncoder.flush();
+
+  // Audio : paquets de 1024 échantillons
+  const sampleRate = 44100;
+  const tailleBloc = 1024;
+  const totalEchantillons = Math.round(DUREE_S * sampleRate);
+  for (let pos = 0; pos < totalEchantillons; pos += tailleBloc) {
+    const n = Math.min(tailleBloc, totalEchantillons - pos);
+    const gauche = new Float32Array(n);
+    const droite = new Float32Array(n);
+    for (let k = 0; k < n; k++) {
+      const t = (pos + k) / sampleRate;
+      const v = echantillonAudio(t);
+      gauche[k] = v;
+      droite[k] = v * 0.98;
+    }
+    const donnees = new Float32Array(n * 2);
+    donnees.set(gauche, 0);
+    donnees.set(droite, n);
+    const audioData = new AudioData({
+      format: 'f32-planar',
+      sampleRate,
+      numberOfFrames: n,
+      numberOfChannels: 2,
+      timestamp: Math.round((pos / sampleRate) * 1e6),
+      data: donnees,
+    });
+    audioEncoder.encode(audioData);
+    audioData.close();
+    while (audioEncoder.encodeQueueSize > 8) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  }
+  await audioEncoder.flush();
+
+  muxer.finalize();
+  const { buffer } = muxer.target;
+  window.__resultatMp4 = buffer;
+  window.__termine = true;
+}
+
+window.__lancerRendu = rendre;
+</script>
+</body>
+</html>

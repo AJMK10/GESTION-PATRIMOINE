@@ -19,7 +19,9 @@ type Proprietes = {
   onNaviguer?: (vue: string, filtres?: Record<string, string>) => void;
 };
 
-const CODES_TELECHARGEABLES = ['E01', 'E02', 'E03', 'E04', 'E05', 'E06', 'E09', 'E10'];
+const CODES_TELECHARGEABLES = ['E01', 'E02', 'E03', 'E04', 'E05', 'E06', 'E09', 'E10', 'E19', 'E20', 'E21'];
+/** États calculés sur un exercice : E02/E04 et notes 3A, 3C, 3D de la liasse SYSCOHADA. */
+const CODES_PAR_EXERCICE = ['E02', 'E04', 'E19', 'E20', 'E21'];
 
 /** Catalogue et production d’états (US-101 T1) — exercice / biens du système. */
 export function Rapports({ entiteId, filtresInitiaux, onNaviguer }: Proprietes) {
@@ -76,8 +78,8 @@ export function Rapports({ entiteId, filtresInitiaux, onNaviguer }: Proprietes) 
     setMessage(null);
     try {
       const params = new URLSearchParams({ format: 'csv' });
-      if (code === 'E02' || code === 'E04') params.set('exercice', exercice);
-      if (code === 'E02' || code === 'E03' || code === 'E04') params.set('plan', 'COMPTABLE');
+      if (CODES_PAR_EXERCICE.includes(code)) params.set('exercice', exercice);
+      if (code === 'E03' || CODES_PAR_EXERCICE.includes(code)) params.set('plan', 'COMPTABLE');
       if (code === 'E03') {
         if (!bienId.trim()) {
           setMessage('Choisissez un bien pour E03 (ex. BIEN-000003 après révision de durée).');
@@ -115,7 +117,7 @@ export function Rapports({ entiteId, filtresInitiaux, onNaviguer }: Proprietes) 
         <div className="ak-card-header">
           <div>
             <h1>États</h1>
-            <p>E02 / E03 / E04 sur l’exercice et les biens déjà en base (US-101).</p>
+            <p>États réglementaires et de gestion de l’exercice, à exporter ou imprimer.</p>
           </div>
         </div>
         <div className="ak-card-body">

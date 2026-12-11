@@ -47,10 +47,8 @@ export function DeclarationsPerte({
   const [biens, setBiens] = useState<BienResume[]>([]);
   const [bienId, setBienId] = useState('');
   const [type, setType] = useState<'PERTE' | 'VOL'>('PERTE');
-  const [lieu, setLieu] = useState('Bureau — site KOPA');
-  const [circonstances, setCirconstances] = useState(
-    'Bien non retrouvé lors de l’inventaire physique (démo).',
-  );
+  const [lieu, setLieu] = useState('');
+  const [circonstances, setCirconstances] = useState('');
   const [plainteNumero, setPlainteNumero] = useState('');
   const [plainteDate, setPlainteDate] = useState(dateEffetAujourdhui());
   const [plainteAutorite, setPlainteAutorite] = useState('');
@@ -91,8 +89,8 @@ export function DeclarationsPerte({
   }, [declarationCibleId, declarations]);
 
   function ouvrirModal() {
-    setLieu('Bureau — site KOPA');
-    setCirconstances('Bien non retrouvé lors de l’inventaire physique (démo).');
+    setLieu('');
+    setCirconstances('');
     setType('PERTE');
     setPlainteNumero('');
     setPlainteDate(dateEffetAujourdhui());
@@ -147,7 +145,7 @@ export function DeclarationsPerte({
         entiteId,
         method: 'POST',
         ifMatch: `"${d.version}"`,
-        corps: { imputer: false, commentaire: 'Acceptée sans imputation (démo)' },
+        corps: { imputer: false, commentaire: 'Acceptée sans imputation' },
       });
       setDeclarationCibleId(apres.id);
       setMessage(
@@ -165,7 +163,7 @@ export function DeclarationsPerte({
         <div className="ak-card-header">
           <div>
             <h1>Perte / vol</h1>
-            <p>Parcours démo : déclarer → qualifier → dossier / exécution (US-083).</p>
+            <p>Déclarez une perte ou un vol, qualifiez-la, puis ouvrez le dossier de sortie.</p>
           </div>
           {peutDeclarer && (
             <BoutonIcone action="ajouter" avecLibelle libelle="Nouvelle déclaration" onClick={ouvrirModal} />
@@ -206,7 +204,12 @@ export function DeclarationsPerte({
               <strong>Aucune déclaration</strong>
               <span>Déclarez une perte ou un vol pour un bien EN_SERVICE (suite inventaire manquant).</span>
               {peutDeclarer && (
-                <BoutonIcone action="ajouter" avecLibelle libelle="Déclarer (démo)" onClick={ouvrirModal} />
+                <BoutonIcone
+                  action="ajouter"
+                  avecLibelle
+                  libelle="Déclarer une perte ou un vol"
+                  onClick={ouvrirModal}
+                />
               )}
             </div>
           ) : (
@@ -296,11 +299,21 @@ export function DeclarationsPerte({
           </label>
           <label>
             Lieu
-            <input value={lieu} onChange={(e) => setLieu(e.target.value)} maxLength={200} />
+            <input
+              value={lieu}
+              onChange={(e) => setLieu(e.target.value)}
+              maxLength={200}
+              placeholder="Ex. Bureau 204, siège"
+            />
           </label>
           <label>
             Circonstances
-            <textarea value={circonstances} onChange={(e) => setCirconstances(e.target.value)} rows={3} />
+            <textarea
+              value={circonstances}
+              onChange={(e) => setCirconstances(e.target.value)}
+              rows={3}
+              placeholder="Ex. Bien non retrouvé lors de l’inventaire physique."
+            />
           </label>
           {type === 'VOL' && (
             <>

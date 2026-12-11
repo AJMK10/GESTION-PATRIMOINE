@@ -62,6 +62,51 @@ export class NotificationsService {
         emission.creePar,
       ],
     );
+    await this.planifierCanauxExternes(client, emission);
+  }
+
+  /**
+   * PIL-04 : selon les préférences du destinataire, la notification est aussi relayée par e-mail
+   * et / ou SMS (statut A_ENVOYER, relais RelaisNotifications). Sans aucune préférence enregistrée,
+   * les tâches à traiter partent aussi par e-mail (préférences par défaut).
+   */
+  private async planifierCanauxExternes(client: PoolClient, emission: EmissionNotification): Promise<void> {
+    const prefs = await client.query<{ canal: string }>(
+      `SELECT DISTINCT canal FROM notification.preference_notification
+       WHERE utilisateur_id = $1 AND entite_id = $2 AND type_evenement = $3 AND actif
+         AND canal IN ('COURRIEL', 'SMS')`,
+      [emission.destinataireId, emission.entiteId, emission.typeEvenement],
+    );
+    let canaux = prefs.rows.map((r) => r.canal);
+    if (canaux.length === 0 && emission.typeEvenement === 'TACHE_A_TRAITER') {
+      const personnalisees = await client.query(
+        `SELECT 1 FROM notification.preference_notification WHERE utilisateur_id = $1 AND entite_id = $2 LIMIT 1`,
+        [emission.destinataireId, emission.entiteId],
+      );
+      if (!personnalisees.rows[0]) canaux = ['COURRIEL'];
+    }
+    for (const canal of canaux) {
+      await client.query(
+        `INSERT INTO notification.notification
+           (entite_id, destinataire_id, type_evenement, canal, titre, message,
+            objet_type, objet_id, priorite, statut, evenement_id, cree_par)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'A_ENVOYER',$10,$11)
+         ON CONFLICT (evenement_id, destinataire_id, canal) DO NOTHING`,
+        [
+          emission.entiteId,
+          emission.destinataireId,
+          emission.typeEvenement,
+          canal,
+          emission.titre,
+          emission.message,
+          emission.objetType ?? null,
+          emission.objetId ?? null,
+          emission.priorite ?? 'NORMALE',
+          emission.evenementId ?? null,
+          emission.creePar,
+        ],
+      );
+    }
   }
 
   /** Destinataires actifs ayant la permission sur l’entité (hors exclus). */
@@ -259,7 +304,6 @@ export class NotificationsService {
       );
       for (const ligne of prefs.parType ?? []) {
         for (const canal of ligne.canaux) {
-          if (canal === 'SMS') continue;
           await client.query(
             `INSERT INTO notification.preference_notification
                (entite_id, utilisateur_id, type_evenement, canal, actif, resume_quotidien, cree_par)
@@ -272,7 +316,7 @@ export class NotificationsService {
         recapitulatifQuotidien: prefs.recapitulatifQuotidien === true,
         parType: (prefs.parType ?? []).map((l) => ({
           type: l.type,
-          canaux: l.canaux.filter((c) => c !== 'SMS'),
+          canaux: l.canaux,
         })),
       };
     });

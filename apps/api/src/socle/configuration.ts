@@ -9,6 +9,11 @@ export interface Configuration {
   oidc: { emetteur: string; clientId: string; secret: string; uriRappel: string };
   /** Admin Keycloak (création compte + définition MDP première connexion). */
   keycloakAdmin: { baseUrl: string; realm: string; username: string; password: string };
+  /**
+   * SEC-01 : double authentification (TOTP) imposée aux profils sensibles et aux comptes mfa_force.
+   * SIGP_MFA_PROFILS_SENSIBLES=true|false ; activée par défaut en production.
+   */
+  mfaProfilsSensibles: boolean;
 }
 
 /** Charge apps/api/.env sans dépendre d'une bibliothèque ; n'écrase pas les variables déjà posées. */
@@ -17,8 +22,11 @@ function chargerFichierEnv(): void {
   if (!existsSync(chemin)) return;
   for (const ligne of readFileSync(chemin, 'utf8').split('\n')) {
     const correspondance = ligne.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/);
-    if (correspondance && !process.env[correspondance[1] as string]) {
-      process.env[correspondance[1] as string] = correspondance[2] as string;
+    if (!correspondance) continue;
+    const cle = correspondance[1] as string;
+    // `=== undefined` (pas la vérité) : autorise OIDC_AUDIENCE= vide pour désactiver le contrôle aud.
+    if (process.env[cle] === undefined) {
+      process.env[cle] = correspondance[2] as string;
     }
   }
 }
@@ -54,7 +62,28 @@ export function lireConfiguration(): Configuration {
           ? exigee('KEYCLOAK_ADMIN_PASSWORD')
           : (process.env['KEYCLOAK_ADMIN_PASSWORD'] ?? 'admin_dev'),
     },
+    mfaProfilsSensibles:
+      (process.env['SIGP_MFA_PROFILS_SENSIBLES'] ??
+        (process.env['NODE_ENV'] === 'production' ? 'true' : 'false')) === 'true',
   };
+}
+
+/**
+ * Option Fastify `trustProxy` depuis TRUST_PROXY : absent/false = aucun proxy de confiance,
+ * true = tous, entier = nombre de sauts, sinon liste d'IP/CIDR séparées par des virgules.
+ * Requis derrière un reverse proxy, sinon `request.ip` = IP du proxy pour tous les clients.
+ */
+export function lireTrustProxy(
+  valeur: string | undefined,
+): boolean | string | ((adresse: string, saut: number) => boolean) {
+  const v = valeur?.trim() ?? '';
+  if (v === '' || v === 'false') return false;
+  if (v === 'true') return true;
+  if (/^\d+$/.test(v)) {
+    const sauts = Number(v);
+    return (_adresse, saut) => saut < sauts;
+  }
+  return v;
 }
 
 export const JETON_CONFIGURATION = Symbol('CONFIGURATION');

@@ -10,6 +10,9 @@ services:
       POSTGRES_DB: sigp
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres_dev
+    volumes:
+      # Crée la base « keycloak » au premier démarrage (persistance des comptes de connexion).
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U postgres -d sigp']
       interval: 3s
@@ -35,7 +38,17 @@ services:
       KC_HOSTNAME: http://keycloak:8080
       KC_HEALTH_ENABLED: 'true'
       KC_HOSTNAME_STRICT: 'false'
-    volumes: [./keycloak/realm-sigp.json:/opt/keycloak/data/import/realm-sigp.json:ro]
+      # Comptes persistés dans PostgreSQL (base « keycloak »), et non dans le conteneur :
+      # recréer le conteneur ne supprime plus les comptes clients.
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: postgres
+      KC_DB_PASSWORD: postgres_dev
+    depends_on:
+      postgres: { condition: service_healthy }
+    volumes:
+      - ./keycloak/realm-sigp.json:/opt/keycloak/data/import/realm-sigp.json:ro
+      - ./keycloak/themes/sigp:/opt/keycloak/themes/sigp:ro
     healthcheck:
       test: ['CMD-SHELL', 'bash -c "echo > /dev/tcp/127.0.0.1/8080"']
       interval: 5s
@@ -77,10 +90,39 @@ services:
       retries: 24
       start_period: 20s
 
+  site:
+    build:
+      context: ..
+      dockerfile: apps/site/Dockerfile
+      args:
+        VITE_URL_APPLICATION: http://localhost:8088
+    image: sigp-site:integration
+    ports: ['8089:80']
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O - http://127.0.0.1/api/v1/public/offres | grep -q ESSENTIEL']
+      interval: 5s
+      retries: 12
+      start_period: 5s
+
+  mobile:
+    build:
+      context: ..
+      dockerfile: apps/mobile/Dockerfile
+      args:
+        VITE_URL_APPLICATION: http://localhost:8088
+    image: sigp-mobile:integration
+    ports: ['8090:80']
+    depends_on:
+      api: { condition: service_healthy }
+
   web:
     build:
       context: ..
       dockerfile: apps/web/Dockerfile
+      args:
+        VITE_URL_MOBILE: http://localhost:8090
     image: sigp-web:integration
     ports: ['8088:80']
     depends_on:

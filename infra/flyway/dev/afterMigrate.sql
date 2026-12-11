@@ -17,21 +17,21 @@ END $$;
 -- Organisation minimale (FK agents / utilisateurs) — à enrichir ensuite dans l’UI
 INSERT INTO referentiel.groupe (id, code, libelle, cree_par) VALUES
     ('10000000-0000-0000-0000-000000000001', 'DEMO', 'Groupe de démonstration', '00000000-0000-0000-0000-000000000000')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 INSERT INTO referentiel.entite (id, groupe_id, code, raison_sociale, devise_tenue, date_debut_premier_exercice, cree_par) VALUES
     ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'PILOTE',
      'Société pilote SA', 'XOF', '2026-01-01', '00000000-0000-0000-0000-000000000000'),
     ('20000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000001', 'FILIALE',
      'Filiale de démonstration SARL', 'XOF', '2026-01-01', '00000000-0000-0000-0000-000000000000')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 INSERT INTO referentiel.structure (id, entite_id, parent_id, code, libelle, niveau, cree_par) VALUES
     ('30000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', NULL, 'PILOTE', 'Société pilote SA', 'ENTITE', '00000000-0000-0000-0000-000000000000'),
     ('30000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'DPAT', 'Direction du patrimoine', 'DIRECTION', '00000000-0000-0000-0000-000000000000'),
     ('30000000-0000-0000-0000-000000000003', '20000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'DAF', 'Direction administrative et financière', 'DIRECTION', '00000000-0000-0000-0000-000000000000'),
     ('30000000-0000-0000-0000-000000000004', '20000000-0000-0000-0000-000000000002', NULL, 'FILIALE', 'Filiale de démonstration SARL', 'ENTITE', '00000000-0000-0000-0000-000000000000')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 INSERT INTO referentiel.agent (id, entite_id, matricule, nom, prenoms, structure_id, email_professionnel, cree_par) VALUES
     ('40000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'M0001', 'TRAORE', 'Kouassi', '30000000-0000-0000-0000-000000000002', 'k.traore@pilote.example', '00000000-0000-0000-0000-000000000000'),
@@ -39,7 +39,7 @@ INSERT INTO referentiel.agent (id, entite_id, matricule, nom, prenoms, structure
     ('40000000-0000-0000-0000-000000000003', '20000000-0000-0000-0000-000000000001', 'M0003', 'OUEDRAOGO', 'Mariam', '30000000-0000-0000-0000-000000000003', 'm.ouedraogo@pilote.example', '00000000-0000-0000-0000-000000000000'),
     ('40000000-0000-0000-0000-000000000004', '20000000-0000-0000-0000-000000000001', 'M0004', 'KONE', 'Ibrahim', '30000000-0000-0000-0000-000000000002', 'i.kone@pilote.example', '00000000-0000-0000-0000-000000000000'),
     ('40000000-0000-0000-0000-000000000005', '20000000-0000-0000-0000-000000000001', 'M0005', 'KONATE', 'Fatou', '30000000-0000-0000-0000-000000000002', 'f.konate@pilote.example', '00000000-0000-0000-0000-000000000000')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- identifiant_externe = preferred_username du jeton Keycloak
 INSERT INTO identite.utilisateur (id, agent_id, entite_rattachement_id, identifiant_externe, email, cree_par) VALUES
@@ -48,7 +48,7 @@ INSERT INTO identite.utilisateur (id, agent_id, entite_rattachement_id, identifi
     ('50000000-0000-0000-0000-000000000003', '40000000-0000-0000-0000-000000000003', '20000000-0000-0000-0000-000000000001', 'm.ouedraogo', 'm.ouedraogo@pilote.example', '00000000-0000-0000-0000-000000000000'),
     ('50000000-0000-0000-0000-000000000004', '40000000-0000-0000-0000-000000000004', '20000000-0000-0000-0000-000000000001', 'admin.kone', 'i.kone@pilote.example', '00000000-0000-0000-0000-000000000000'),
     ('50000000-0000-0000-0000-000000000005', '40000000-0000-0000-0000-000000000005', '20000000-0000-0000-0000-000000000001', 'f.konate', 'f.konate@pilote.example', '00000000-0000-0000-0000-000000000000')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- Attributions actives (≠ demandeur / approbateur, Q-46)
 INSERT INTO identite.attribution_profil (id, utilisateur_id, profil_id, statut, demande_par, approuve_par, approuve_le, motif, cree_par)
@@ -67,7 +67,7 @@ FROM (VALUES
     ('60000000-0000-0000-0000-00000000000a', '50000000-0000-0000-0000-000000000002', 'AGENT_INVENTAIRE')
 ) AS a (id, utilisateur, profil)
 JOIN identite.profil p ON p.code = a.profil
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 INSERT INTO identite.perimetre_attribution (attribution_id, type_element, element_id, entite_id, cree_par)
 SELECT v.attribution::uuid, 'ENTITE', v.entite::uuid, v.entite::uuid, '00000000-0000-0000-0000-000000000000'

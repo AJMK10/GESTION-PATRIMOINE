@@ -25,6 +25,13 @@ export interface Acteur {
   /** Dernière entité mémorisée, si elle fait encore partie du périmètre. */
   derniereEntiteId: string | null;
   permissions: PermissionBrute[];
+  /** Double authentification exigée : mfa_force ou profil sensible actif (SEC-01, F-ADM-01). */
+  mfaExigee?: boolean;
+  /**
+   * Modules SaaS inclus dans l'offre, par entité (null = pas d'abonnement, aucune restriction).
+   * Les permissions ci-dessus sont déjà filtrées en conséquence.
+   */
+  modulesParEntite?: Record<string, string[] | null>;
 }
 
 /** Regroupe les droits bruts au format du contrat (une entrée par permission et par origine). */

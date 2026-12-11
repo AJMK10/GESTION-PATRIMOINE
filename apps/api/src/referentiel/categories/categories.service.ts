@@ -45,6 +45,7 @@ interface LigneParam {
   compte_amortissement: string | null;
   compte_dotation: string | null;
   compte_depreciation: string | null;
+  tva_recuperable: boolean;
   statut: string;
   initie_par: string;
   methode_comptable: Methode | null;
@@ -327,8 +328,8 @@ export class CategoriesService {
       const cree = await client.query<{ id: string }>(
         `INSERT INTO referentiel.parametre_comptable_categorie
            (entite_id, categorie_id, date_effet, seuil_immobilisation, compte_immobilisation, compte_amortissement,
-            compte_dotation, compte_depreciation, statut, initie_par, cree_par)
-         VALUES ($1,$2,$3::date,$4::numeric,$5,$6,$7,$8,'SOUMIS',$9,$9)
+            compte_dotation, compte_depreciation, tva_recuperable, statut, initie_par, cree_par)
+         VALUES ($1,$2,$3::date,$4::numeric,$5,$6,$7,$8,$9,'SOUMIS',$10,$10)
          RETURNING id`,
         [
           entiteId,
@@ -339,6 +340,7 @@ export class CategoriesService {
           params.compteAmortissement ?? null,
           params.compteDotation ?? null,
           params.compteDepreciation ?? null,
+          params.tvaRecuperable ?? true,
           utilisateurId,
         ],
       );
@@ -397,7 +399,7 @@ export class CategoriesService {
       await this.verrouiller(client, entiteId, id, versionAttendue);
       const soumis = await client.query<LigneParam>(
         `SELECT p.id, p.categorie_id, p.date_effet::text, p.seuil_immobilisation::text, p.compte_immobilisation,
-                p.compte_amortissement, p.compte_dotation, p.compte_depreciation, p.statut, p.initie_par,
+                p.compte_amortissement, p.compte_dotation, p.compte_depreciation, p.tva_recuperable, p.statut, p.initie_par,
                 NULL::text AS methode_comptable, NULL::int AS duree_comptable,
                 NULL::text AS methode_fiscale, NULL::int AS duree_fiscale
          FROM referentiel.parametre_comptable_categorie p
@@ -482,7 +484,7 @@ export class CategoriesService {
   ): Promise<LigneParam | null> {
     const resultat = await client.query<LigneParam>(
       `SELECT p.id, p.categorie_id, p.date_effet::text, p.seuil_immobilisation::text, p.compte_immobilisation,
-              p.compte_amortissement, p.compte_dotation, p.compte_depreciation, p.statut, p.initie_par,
+              p.compte_amortissement, p.compte_dotation, p.compte_depreciation, p.tva_recuperable, p.statut, p.initie_par,
               pc.methode AS methode_comptable, pc.duree_mois AS duree_comptable,
               pf.methode AS methode_fiscale, pf.duree_mois AS duree_fiscale
        FROM referentiel.parametre_comptable_categorie p
@@ -542,6 +544,7 @@ export class CategoriesService {
       ...(ligne.compte_amortissement ? { compteAmortissement: ligne.compte_amortissement } : {}),
       ...(ligne.compte_dotation ? { compteDotation: ligne.compte_dotation } : {}),
       ...(ligne.compte_depreciation ? { compteDepreciation: ligne.compte_depreciation } : {}),
+      tvaRecuperable: ligne.tva_recuperable,
       planComptable: {
         methode: ligne.methode_comptable ?? 'LINEAIRE',
         ...(ligne.duree_comptable !== null ? { dureeMois: ligne.duree_comptable } : {}),

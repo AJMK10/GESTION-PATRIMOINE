@@ -74,7 +74,7 @@ function formaterDate(iso?: string): string {
   }
 }
 
-/** Fournisseurs, marques et modèles du groupe (US-014). */
+/** Fournisseurs, marques et modèles partagés par le groupe. */
 export function Fournisseurs({ entiteId, peutGerer, peutFusionner = false }: Proprietes) {
   const { demander, dialogue } = useConfirmation();
   const [onglet, setOnglet] = useState<Onglet>('fournisseurs');
@@ -428,7 +428,7 @@ export function Fournisseurs({ entiteId, peutGerer, peutFusionner = false }: Pro
         <div className="ak-card-header">
           <div>
             <h1>Fournisseurs &amp; marques</h1>
-            <p>Fournisseurs, marques et modèles du groupe (US-014).</p>
+            <p>Fournisseurs, marques et modèles partagés par le groupe.</p>
           </div>
           {peutGerer && (
             <BoutonIcone action="ajouter" avecLibelle libelle="Ajouter" onClick={ouvrirCreation} />

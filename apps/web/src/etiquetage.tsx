@@ -320,7 +320,7 @@ export function Etiquetage({ entiteId, peutImprimer, peutConfirmer }: Proprietes
           <div>
             <h1>Étiquetage</h1>
             <p>
-              Modèles US-018, impression PDF, confirmation par scan en lot, réimpression motivée (US-023).
+              Impression des étiquettes en PDF, confirmation de pose par scan en lot et réimpression motivée.
             </p>
           </div>
           <div className="actions-groupe">
@@ -533,7 +533,7 @@ export function Etiquetage({ entiteId, peutImprimer, peutConfirmer }: Proprietes
         ouvert={modalReimp != null}
         onFermer={() => setModalReimp(null)}
         titre="Réimpression d’étiquette"
-        sousTitre="Motif obligatoire (US-023)"
+        sousTitre="Le motif est obligatoire"
       >
         <form
           className="formulaire"

@@ -24,7 +24,13 @@ import { PipelineParcours } from './pipeline.js';
 import { Ecritures } from './ecritures.js';
 import { Reprises } from './reprises.js';
 import { Etiquetage } from './etiquetage.js';
+import { AxesAnalytiques } from './axes-analytiques.js';
 import { Exercices } from './exercices.js';
+import { ConsolidationGroupe } from './consolidation-groupe.js';
+import { CycleDeVie } from './cycle-de-vie.js';
+import { DonneesPersonnelles } from './donnees-personnelles.js';
+import { ModelesDocuments } from './modeles-documents.js';
+import { SchemaComptable } from './schema-comptable.js';
 import { Exploitation } from './exploitation.js';
 import { Fournisseurs } from './fournisseurs.js';
 import { Gmao } from './gmao.js';
@@ -45,7 +51,12 @@ import { Rapports } from './rapports.js';
 import { Rapprochements } from './rapprochements.js';
 import { TraitementsDotation } from './traitements-dotation.js';
 import { PiecesEntree } from './pieces-entree.js';
+import { Abonnement } from './abonnement.js';
+import { ConsolePlateforme } from './console-plateforme.js';
+import { ApplicationMobile } from './application-mobile.js';
+import { BandeauAbonnement } from './bandeau-abonnement.js';
 import { Profil } from './profil.js';
+import { RechercheGlobale, type PageRecherche } from './recherche-globale.js';
 import { TableauDeBordPage, type NavigationDashboard } from './tableau-de-bord.js';
 import { Taches } from './taches.js';
 import { Utilisateurs } from './utilisateurs.js';
@@ -68,6 +79,7 @@ import {
 type Vue =
   | 'tableau'
   | 'organisation'
+  | 'axes-analytiques'
   | 'localisations'
   | 'nomenclature'
   | 'fournisseurs'
@@ -75,6 +87,7 @@ type Vue =
   | 'listes'
   | 'agents'
   | 'codification'
+  | 'cycle-de-vie'
   | 'imports'
   | 'commandes'
   | 'pieces-entree'
@@ -83,9 +96,12 @@ type Vue =
   | 'panier'
   | 'portail'
   | 'circuits'
+  | 'modeles-documents'
+  | 'donnees-personnelles'
   | 'pipeline'
   | 'reprises'
   | 'exercices'
+  | 'schema-comptable'
   | 'ecritures'
   | 'valorisation'
   | 'rapports'
@@ -115,17 +131,21 @@ type Vue =
   | 'profil'
   | 'notifications'
   | 'utilisateurs'
-  | 'taches';
+  | 'taches'
+  | 'abonnement'
+  | 'plateforme'
+  | 'mobile';
 
 type Etat =
   | { statut: 'chargement' }
   | { statut: 'non-connecte' }
-  | { statut: 'erreur'; message: string; correlationId?: string }
+  | { statut: 'erreur'; message: string; correlationId?: string; code?: string }
   | { statut: 'pret'; moi: Moi; entiteId: string; permissions: string[] };
 
 const TITRES: Record<Vue, string> = {
   tableau: 'Tableau de bord',
   organisation: 'Organisation',
+  'axes-analytiques': 'Centres de coût et projets',
   localisations: 'Localisations',
   nomenclature: 'Nomenclature',
   fournisseurs: 'Fournisseurs',
@@ -133,6 +153,7 @@ const TITRES: Record<Vue, string> = {
   listes: 'Listes & taux',
   agents: 'Agents',
   codification: 'Codification',
+  'cycle-de-vie': 'Cycle de vie du bien',
   imports: 'Imports',
   commandes: 'Commandes',
   'pieces-entree': 'Réceptions / entrées',
@@ -144,6 +165,9 @@ const TITRES: Record<Vue, string> = {
   pipeline: 'Cockpit opérations',
   reprises: 'Reprise',
   exercices: 'Exercices',
+  'schema-comptable': 'Schéma comptable',
+  'modeles-documents': 'Modèles de documents',
+  'donnees-personnelles': 'Données personnelles',
   ecritures: 'Écritures',
   valorisation: 'Valorisation',
   rapports: 'États',
@@ -168,12 +192,15 @@ const TITRES: Record<Vue, string> = {
   mro: 'Pièces MRO',
   'demandes-equipement': 'Demandes équipement',
   prets: 'Prêts',
-  consolidation: 'Consolidation',
+  consolidation: 'Consolidation de groupe',
   'connecteurs-bi': 'Connecteurs Metabase',
   profil: 'Mon profil',
   notifications: 'Notifications',
   utilisateurs: 'Gestion des utilisateurs',
   taches: 'Mes tâches',
+  abonnement: 'Abonnement',
+  plateforme: 'Console Burinfort',
+  mobile: 'Application mobile',
 };
 
 const SECTION_PAR_VUE: Record<Vue, string> = {
@@ -181,6 +208,9 @@ const SECTION_PAR_VUE: Record<Vue, string> = {
   taches: 'Accueil',
   notifications: 'Accueil',
   profil: 'Accueil',
+  abonnement: 'Compte',
+  plateforme: 'Compte',
+  mobile: 'Accueil',
   commandes: 'Patrimoine',
   'pieces-entree': 'Patrimoine',
   biens: 'Patrimoine',
@@ -193,9 +223,10 @@ const SECTION_PAR_VUE: Record<Vue, string> = {
   sorties: 'Patrimoine',
   'declarations-perte': 'Patrimoine',
   exercices: 'Finances',
+  'schema-comptable': 'Finances',
   ecritures: 'Finances',
   valorisation: 'Finances',
-  rapports: 'Finances',
+  rapports: 'Accueil',
   rapprochements: 'Finances',
   dotations: 'Finances',
   gmao: 'Opérations',
@@ -214,6 +245,9 @@ const SECTION_PAR_VUE: Record<Vue, string> = {
   prets: 'Opérations',
   consolidation: 'Opérations',
   organisation: 'Paramétrage',
+  'axes-analytiques': 'Paramétrage',
+  'modeles-documents': 'Administration',
+  'donnees-personnelles': 'Administration',
   localisations: 'Paramétrage',
   nomenclature: 'Paramétrage',
   fournisseurs: 'Paramétrage',
@@ -221,12 +255,13 @@ const SECTION_PAR_VUE: Record<Vue, string> = {
   listes: 'Paramétrage',
   agents: 'Paramétrage',
   codification: 'Paramétrage',
-  imports: 'Paramétrage',
-  utilisateurs: 'Paramétrage',
-  circuits: 'Paramétrage',
-  pipeline: 'Paramétrage',
-  reprises: 'Paramétrage',
-  'connecteurs-bi': 'Paramétrage',
+  'cycle-de-vie': 'Paramétrage',
+  imports: 'Administration',
+  utilisateurs: 'Administration',
+  circuits: 'Administration',
+  pipeline: 'Administration',
+  reprises: 'Administration',
+  'connecteurs-bi': 'Administration',
 };
 
 const VUES_CONNUES = new Set<string>(Object.keys(TITRES));
@@ -348,7 +383,6 @@ export function Application() {
 
   const [nonLues, setNonLues] = useState(0);
   const [nbTaches, setNbTaches] = useState(0);
-  const [recherche, setRecherche] = useState('');
   const notifsVuesRef = useRef<Set<string>>(new Set());
   const notifsInitialiseesRef = useRef(false);
   const sidebarScrollRef = useRef<HTMLDivElement | null>(null);
@@ -436,6 +470,7 @@ export function Application() {
             statut: 'erreur',
             message: erreur instanceof Error ? erreur.message : 'Erreur inattendue.',
             correlationId: erreur instanceof ErreurApi ? erreur.probleme.correlationId : undefined,
+            ...(erreur instanceof ErreurApi && erreur.probleme.code ? { code: erreur.probleme.code } : {}),
           });
       });
   }
@@ -533,6 +568,13 @@ export function Application() {
         </div>
         <h1>SIGP</h1>
         <p>Chargement de votre espace…</p>
+        <img
+          className="connexion-editeur"
+          src="/burinfort-sa.png"
+          alt="Burinfort SA"
+          width={150}
+          height={40}
+        />
         <div className="skeleton" style={{ width: 220, height: 10, margin: '0.5rem auto' }} />
       </main>
     );
@@ -543,6 +585,31 @@ export function Application() {
       <main className="connexion">
         <h1>SIGP</h1>
         <p>Redirection vers le formulaire de connexion…</p>
+      </main>
+    );
+  }
+
+  if (etat.statut === 'erreur' && etat.code === 'DOUBLE_AUTHENTIFICATION_REQUISE') {
+    // SEC-01 : la reconnexion déclenche l'enrôlement du second facteur (Keycloak CONFIGURE_TOTP).
+    return (
+      <main className="connexion">
+        <h1>Double authentification requise</h1>
+        <p>{etat.message}</p>
+        <p>
+          Installez une application d’authentification (Google Authenticator, Microsoft Authenticator,
+          FreeOTP…) : à la reconnexion, scannez le code affiché puis saisissez le code à 6 chiffres.
+        </p>
+        <button
+          type="button"
+          className="bouton"
+          onClick={() => {
+            void fetch('/auth/deconnexion', { method: 'POST' }).then(() => {
+              window.location.href = '/auth/connexion?force=1';
+            });
+          }}
+        >
+          Me reconnecter et activer la double authentification
+        </button>
       </main>
     );
   }
@@ -561,6 +628,9 @@ export function Application() {
   }
 
   const { moi, entiteId, permissions } = etat;
+  // Offre SaaS : modules inclus pour l'entité de travail (absent / null = aucune restriction).
+  const modulesEntite = moi.modulesParEntite?.[entiteId];
+  const moduleInclus = (module: string) => !modulesEntite || modulesEntite.includes(module);
   const peutLireOrganisation = permissions.includes('structure:lire');
   const peutGererOrganisation = permissions.includes('structure:gerer');
   const peutLireLocalisations = permissions.includes('localisation:lire');
@@ -596,6 +666,8 @@ export function Application() {
   const peutGererListes = permissions.includes('liste-valeur:gerer');
   const peutSaisirTaux = permissions.includes('taux-change:saisir');
   const peutLireTaux = permissions.includes('parametre-entite:lire');
+  const peutVoirAbonnement = permissions.includes('parametre-entite:lire');
+  const peutPayerAbonnement = permissions.includes('parametre-entite:modifier');
   const peutLireAgents = permissions.includes('agent:lire');
   const peutGererAgents = permissions.includes('agent:gerer');
   const peutLireMasque = permissions.includes('masque-code:lire');
@@ -628,11 +700,17 @@ export function Application() {
   const peutLireCircuits = permissions.includes('circuit:lire');
   const peutModifierCircuits = permissions.includes('circuit:modifier');
   const peutValiderCircuits = permissions.includes('circuit:valider');
+  const peutLireModeles = permissions.includes('modele-document:lire');
+  const peutGererModeles = permissions.includes('modele-document:gerer');
+  const peutGererDonneesPerso = permissions.includes('donnees-personnelles:gerer');
   const peutLireReprises = permissions.includes('reprise:lire');
   const peutExecuterReprises = permissions.includes('reprise:executer');
   const peutValiderTotauxReprise = permissions.includes('reprise:valider-totaux');
   const peutLireExercices = permissions.includes('exercice:lire');
   const peutGererExercices = permissions.includes('exercice:gerer');
+  const peutLireSchema = permissions.includes('schema-comptable:lire');
+  const peutModifierSchema = permissions.includes('schema-comptable:modifier');
+  const peutValiderSchema = permissions.includes('parametre-comptable:valider');
   const peutCloturerPeriodes = permissions.includes('periode:cloturer');
   const peutDemanderReouverture = permissions.includes('reouverture:creer');
   const peutDemanderClotureExercice = permissions.includes('cloture-exercice:creer');
@@ -669,7 +747,12 @@ export function Application() {
 
   const sectionCourante = SECTION_PAR_VUE[vue] ?? 'SIGP';
 
+  // Pages réellement présentes dans le menu (droits et offre déjà appliqués) : la recherche
+  // globale ne propose que celles-ci.
+  const pagesMenu: PageRecherche[] = [];
+
   function lien(cible: Vue, libelle: string, imbriquee = false, badge?: string | null) {
+    pagesMenu.push({ vue: cible, titre: libelle, section: SECTION_PAR_VUE[cible] });
     return (
       <button
         type="button"
@@ -839,18 +922,6 @@ export function Application() {
     ),
   };
 
-  function allerVersRecherche() {
-    const q = recherche.trim().toLowerCase();
-    if (!q) return;
-    const match = (Object.entries(TITRES) as [Vue, string][]).find(([, titre]) =>
-      titre.toLowerCase().includes(q),
-    );
-    if (match) {
-      allerA(match[0]);
-      setRecherche('');
-    }
-  }
-
   return (
     <div className={`shell${sidebarReduite ? ' sidebar-collapsed' : ''}`}>
       <aside className="sidebar">
@@ -897,6 +968,8 @@ export function Application() {
             lien('tableau', 'Tableau de bord'),
             lien('taches', 'Mes tâches', false, formaterBadgeCompteur(nbTaches)),
             peutLireBiens && lien('biens', 'Biens'),
+            peutProduireEtats && lien('rapports', 'États'),
+            lien('mobile', 'Application mobile'),
           ])}
 
           {sectionNav('Patrimoine', [
@@ -929,8 +1002,8 @@ export function Application() {
               peutLireEcritures && lien('ecritures', 'Écritures', true),
               (peutLireValorisation || peutCreerValorisation) && lien('valorisation', 'Valorisation', true),
               (peutLireDotations || peutCreerDotations) && lien('dotations', 'Dotations', true),
-              peutProduireEtats && lien('rapports', 'États', true),
               peutRapprochement && lien('rapprochements', 'Rapprochement', true),
+              peutLireSchema && lien('schema-comptable', 'Schéma comptable', true),
             ]),
           ])}
 
@@ -967,10 +1040,12 @@ export function Application() {
             [
               groupe('referentiel', 'Référentiel', ig.referentiel, NAV_GROUPES_PAR_VUE.referentiel, [
                 peutLireOrganisation && lien('organisation', 'Organisation', true),
+                peutLireOrganisation && lien('axes-analytiques', 'Centres de coût et projets', true),
                 peutLireLocalisations && lien('localisations', 'Localisations', true),
                 peutLireNomenclature && lien('nomenclature', 'Nomenclature', true),
                 (peutLireListes || peutLireTaux) && lien('listes', 'Listes & taux', true),
                 peutLireMasque && lien('codification', 'Codification', true),
+                peutLireBiens && lien('cycle-de-vie', 'Cycle de vie', true),
                 peutLireFournisseurs && lien('fournisseurs', 'Fournisseurs', true),
                 peutLireContrats && lien('contrats', 'Contrats', true),
                 peutLireAgents && lien('agents', 'Agents', true),
@@ -979,9 +1054,13 @@ export function Application() {
                 peutLireImports && lien('imports', 'Imports', true),
                 peutLireUtilisateurs && lien('utilisateurs', 'Utilisateurs', true),
                 peutLireCircuits && lien('circuits', 'Circuits', true),
+                peutLireModeles && lien('modeles-documents', 'Modèles de documents', true),
+                peutGererDonneesPerso && lien('donnees-personnelles', 'Données personnelles', true),
                 lien('pipeline', 'Cockpit opérations', true),
                 peutLireReprises && lien('reprises', 'Reprise de données', true),
-                peutLireUtilisateurs && lien('connecteurs-bi', 'Connecteurs Metabase', true),
+                peutLireUtilisateurs &&
+                  moduleInclus('API_BI') &&
+                  lien('connecteurs-bi', 'Connecteurs Metabase', true),
               ]),
             ],
             { separateur: true },
@@ -992,9 +1071,15 @@ export function Application() {
             [
               lien('notifications', 'Notifications', false, formaterBadgeCompteur(nonLues)),
               lien('profil', 'Mon profil'),
+              peutVoirAbonnement && lien('abonnement', 'Abonnement'),
+              moi.adminPlateforme && lien('plateforme', 'Console Burinfort'),
             ],
             { separateur: true },
           )}
+        </div>
+        <div className="sidebar-editeur" title="SIGP — une solution Burinfort SA">
+          <span>Édité par</span>
+          <img src="/burinfort-sa.png" alt="Burinfort SA" width={120} height={32} />
         </div>
       </aside>
 
@@ -1017,8 +1102,12 @@ export function Application() {
               <button type="button" onClick={() => allerA('tableau')}>
                 Accueil
               </button>
-              <span>/</span>
-              <span>{sectionCourante}</span>
+              {sectionCourante !== 'Accueil' && (
+                <>
+                  <span>/</span>
+                  <span>{sectionCourante}</span>
+                </>
+              )}
               {vue !== 'tableau' && (
                 <>
                   <span>/</span>
@@ -1028,18 +1117,18 @@ export function Application() {
             </div>
             <div className="topbar-title">{TITRES[vue]}</div>
           </div>
-          <div className="topbar-search">
-            <IconSearch />
-            <input
-              value={recherche}
-              onChange={(e) => setRecherche(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') allerVersRecherche();
-              }}
-              placeholder="Rechercher un module…"
-              aria-label="Recherche globale"
-            />
-          </div>
+          <RechercheGlobale
+            entiteId={entiteId}
+            pages={[
+              ...pagesMenu,
+              { vue: 'profil', titre: TITRES.profil, section: SECTION_PAR_VUE.profil },
+              { vue: 'notifications', titre: TITRES.notifications, section: SECTION_PAR_VUE.notifications },
+              { vue: 'taches', titre: TITRES.taches, section: SECTION_PAR_VUE.taches },
+            ]}
+            peutChercherBiens={permissions.includes('bien:lire')}
+            onPage={(v) => allerA(v as Vue)}
+            onBien={(bienId) => allerA('biens', { bienId })}
+          />
           <label>
             Entité
             <select
@@ -1191,9 +1280,15 @@ export function Application() {
             )}
           </div>
         </header>
+        <BandeauAbonnement
+          abonnement={moi.abonnement}
+          onAction={peutVoirAbonnement ? () => allerA('abonnement') : undefined}
+        />
 
         <main className="content">
-          {vue === 'organisation' ? (
+          {vue === 'axes-analytiques' ? (
+            <AxesAnalytiques entiteId={entiteId} peutGerer={peutGererOrganisation} />
+          ) : vue === 'organisation' ? (
             <Organisation entiteId={entiteId} peutGerer={peutGererOrganisation} />
           ) : vue === 'localisations' ? (
             <Localisations
@@ -1234,7 +1329,12 @@ export function Application() {
           ) : vue === 'flotte' ? (
             <Exploitation entiteId={entiteId} section="flotte" peutCreerFlotte={peutCreerFlotte} />
           ) : vue === 'sinistres' ? (
-            <Exploitation entiteId={entiteId} section="sinistres" peutGererAssurance={peutGererAssurance} />
+            <Exploitation
+              entiteId={entiteId}
+              section="sinistres"
+              peutGererAssurance={peutGererAssurance}
+              peutValiderAssurance={permissions.includes('assurance:valider')}
+            />
           ) : vue === 'reservations' ? (
             <Exploitation
               entiteId={entiteId}
@@ -1274,7 +1374,7 @@ export function Application() {
           ) : vue === 'prets' ? (
             <Exploitation entiteId={entiteId} section="prets" peutGererPret={peutGererPret} />
           ) : vue === 'consolidation' ? (
-            <Exploitation entiteId={entiteId} section="consolidation" />
+            <ConsolidationGroupe entiteId={entiteId} />
           ) : vue === 'connecteurs-bi' ? (
             <Exploitation
               entiteId={entiteId}
@@ -1291,6 +1391,8 @@ export function Application() {
             />
           ) : vue === 'agents' ? (
             <Agents entiteId={entiteId} peutGerer={peutGererAgents} />
+          ) : vue === 'cycle-de-vie' ? (
+            <CycleDeVie entiteId={entiteId} />
           ) : vue === 'codification' ? (
             <Codification
               entiteId={entiteId}
@@ -1313,6 +1415,12 @@ export function Application() {
             />
           ) : vue === 'biens' ? (
             <Biens
+              peutLireSubventions={permissions.includes('subvention:lire')}
+              peutGererSubventions={permissions.includes('subvention:gerer')}
+              peutLireDetteLocative={permissions.includes('dette-locative:lire')}
+              peutGererDetteLocative={permissions.includes('dette-locative:gerer')}
+              peutDeclasser={permissions.includes('bien:declasser')}
+              peutGererRegime={permissions.includes('bien:regime')}
               entiteId={entiteId}
               filtresInitiaux={filtresVue}
               onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
@@ -1360,6 +1468,20 @@ export function Application() {
               entiteId={entiteId}
               peutExecuter={peutExecuterReprises}
               peutValiderTotaux={peutValiderTotauxReprise}
+            />
+          ) : vue === 'donnees-personnelles' ? (
+            <DonneesPersonnelles entiteId={entiteId} />
+          ) : vue === 'modeles-documents' ? (
+            <ModelesDocuments
+              entiteId={entiteId}
+              peutGerer={peutGererModeles}
+              peutValider={peutValiderCircuits}
+            />
+          ) : vue === 'schema-comptable' ? (
+            <SchemaComptable
+              entiteId={entiteId}
+              peutModifier={peutModifierSchema}
+              peutValider={peutValiderSchema}
             />
           ) : vue === 'exercices' ? (
             <Exercices
@@ -1451,6 +1573,15 @@ export function Application() {
               peutCloturer={peutCloturerIec}
               filtresInitiaux={filtresVue}
             />
+          ) : vue === 'mobile' ? (
+            <ApplicationMobile
+              identifiant={moi.identifiant}
+              lectureSeule={Boolean(moi.abonnement?.lectureSeule)}
+            />
+          ) : vue === 'plateforme' ? (
+            <ConsolePlateforme />
+          ) : vue === 'abonnement' ? (
+            <Abonnement entiteId={entiteId} peutPayer={peutPayerAbonnement} filtresInitiaux={filtresVue} />
           ) : vue === 'profil' ? (
             <Profil
               entiteId={entiteId}
@@ -1472,6 +1603,7 @@ export function Application() {
               entiteId={entiteId}
               peutCreer={peutCreerUtilisateurs}
               peutGererAgents={peutGererAgents}
+              peutApprouver={permissions.includes('attribution:approuver')}
             />
           ) : vue === 'taches' ? (
             <Taches entiteId={entiteId} surChange={() => rafraichirBadges(entiteId)} />
@@ -1526,15 +1658,6 @@ function IconCheck() {
     <svg {...feather}>
       <path d="M9 11l3 3L22 4" />
       <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-    </svg>
-  );
-}
-
-function IconSearch() {
-  return (
-    <svg {...feather} width={16} height={16}>
-      <circle cx="11" cy="11" r="8" />
-      <path d="m21 21-4.3-4.3" />
     </svg>
   );
 }

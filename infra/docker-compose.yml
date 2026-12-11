@@ -36,7 +36,10 @@ services:
       KC_HOSTNAME: http://localhost:8080
       KC_HEALTH_ENABLED: 'true'
     ports: ['8080:8080']
-    volumes: [./keycloak/realm-sigp.json:/opt/keycloak/data/import/realm-sigp.json:ro]
+    volumes:
+      - ./keycloak/realm-sigp.json:/opt/keycloak/data/import/realm-sigp.json:ro
+      # Thème de connexion SIGP : logo de l'éditeur Burinfort SA (loginTheme du realm)
+      - ./keycloak/themes/sigp:/opt/keycloak/themes/sigp:ro
 
   valkey:
     image: valkey/valkey:8-alpine

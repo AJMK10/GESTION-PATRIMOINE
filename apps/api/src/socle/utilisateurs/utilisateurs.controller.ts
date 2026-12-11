@@ -274,6 +274,50 @@ export class UtilisateursController {
     return attr;
   }
 
+  /** Approbation d'un profil sensible par un second approbateur (Q-46). */
+  @Post('attributions/:id/approbation')
+  @HttpCode(200)
+  @PermissionExigee('attribution:approuver')
+  async approuverAttribution(
+    @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Param('id') id: string,
+    @Req() requete: FastifyRequest,
+    @Body() corps: unknown,
+  ): Promise<AttributionProfil> {
+    const commentaire =
+      estObjet(corps) && corps['commentaire'] !== undefined
+        ? texte(corps['commentaire'], 2000, false) || null
+        : null;
+    return this.utilisateurs.deciderAttribution(
+      contexte.entiteIds,
+      uuid(id, 'id'),
+      requete.acteur!.utilisateurId,
+      'APPROUVER',
+      commentaire,
+      contexteTrace(requete),
+    );
+  }
+
+  @Post('attributions/:id/rejet')
+  @HttpCode(200)
+  @PermissionExigee('attribution:approuver')
+  async rejeterAttribution(
+    @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Param('id') id: string,
+    @Req() requete: FastifyRequest,
+    @Body() corps: unknown,
+  ): Promise<AttributionProfil> {
+    if (!estObjet(corps)) throw new ErreurMetier('REQUETE_INVALIDE', 'Corps JSON attendu.');
+    return this.utilisateurs.deciderAttribution(
+      contexte.entiteIds,
+      uuid(id, 'id'),
+      requete.acteur!.utilisateurId,
+      'REJETER',
+      motif(corps['motif']),
+      contexteTrace(requete),
+    );
+  }
+
   @Get('profils')
   @PermissionExigee('profil:lire')
   async listerProfils(@EntiteDeTravail(true) _contexte: ContexteEntite) {

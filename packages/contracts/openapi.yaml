@@ -6467,6 +6467,28 @@ paths:
         - CATEGORIE_NON_UTILISABLE
         - PERIODE_CLOTUREE
         - DATE_MISE_EN_SERVICE_ANTERIEURE
+  /api/v1/pieces-entree/bordereaux-transfert-recus:
+    get:
+      tags: [acquisition]
+      operationId: listerBordereauxTransfertRecus
+      summary: Bordereaux inter-entités reçus à reprendre en transfert entrant
+      description: "Permission : `piece-entree:creer`. ENT-01, Q-36 : bordereaux validés, expédiés ou réceptionnés destinés à l'entité et pas encore repris."
+      parameters:
+        - $ref: "#/components/parameters/XEntiteId"
+        - $ref: "#/components/parameters/XCorrelationId"
+      responses:
+        '200':
+          description: Bordereaux disponibles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BordereauTransfertRecu"
+        '401':
+          $ref: "#/components/responses/NonAuthentifie"
+        '403':
+          $ref: "#/components/responses/Interdit"
   /api/v1/pieces-entree/{id}:
     get:
       tags: [acquisition]
@@ -13750,11 +13772,48 @@ paths:
       tags: [comptabilite]
       operationId: telechargerLotExport
       summary: Télécharger le fichier du lot (ERP ou DAF)
-      description: "Permission : `ecriture:generer`. Stories : US-057."
+      description: >-
+        Permission : `ecriture:generer`. Stories : US-057. format=CSV (défaut) ou FEC
+        (Fichier des Écritures Comptables, art. A47 A-1 LPF : 18 colonnes, dates AAAAMMJJ,
+        virgule décimale), importable notamment par Sage 100 via son modèle d'import FEC.
       parameters:
         - $ref: "#/components/parameters/CheminId"
         - $ref: "#/components/parameters/XEntiteId"
         - $ref: "#/components/parameters/XCorrelationId"
+        - name: format
+          in: query
+          required: false
+          description: Format du fichier.
+          schema:
+            type: string
+            enum: [CSV, FEC]
+            default: CSV
+        - name: longueurCompte
+          in: query
+          required: false
+          description: >-
+            FEC uniquement. Longueur cible des comptes généraux, complétés à droite par des zéros
+            (doit égaler la longueur paramétrée dans le logiciel cible). Un compte plus long est refusé (400).
+          schema:
+            type: integer
+            minimum: 4
+            maximum: 20
+        - name: separateur
+          in: query
+          required: false
+          description: FEC uniquement. Séparateur de zones.
+          schema:
+            type: string
+            enum: [TAB, PIPE]
+            default: TAB
+        - name: encodage
+          in: query
+          required: false
+          description: FEC uniquement. ANSI (Latin-1) recommandé pour Sage.
+          schema:
+            type: string
+            enum: [UTF8, ANSI]
+            default: UTF8
       responses:
         '200':
           description: Fichier
@@ -13766,6 +13825,10 @@ paths:
               schema:
                 type: string
                 contentMediaType: text/csv
+            text/plain:
+              schema:
+                type: string
+                contentMediaType: text/plain
         '400':
           $ref: "#/components/responses/RequeteInvalide"
         '401':
@@ -21153,7 +21216,9 @@ components:
       name: codeEtat
       in: path
       required: true
-      description: Code de l'état standard (E01 à E18)
+      description: >-
+        Code de l'état standard (E01 à E21). E19, E20, E21 = notes 3A, 3C, 3D de la liasse
+        SYSCOHADA (paramètres exercice, plan COMPTABLE ou FISCAL).
       schema:
         type: string
         pattern: "^E\\d{2}$"
@@ -22339,6 +22404,53 @@ components:
         centreCout:
           type: string
           readOnly: true
+        domaine:
+          type:
+            - string
+            - "null"
+          enum: [PUBLIC, PRIVE, null]
+          description: Domanialité (PUB-03, organismes publics). PUBLIC = inaliénable (cession, enchères, don refusés) ; passage au privé par déclassement uniquement.
+        declassement:
+          type:
+            - object
+            - "null"
+          readOnly: true
+          description: Acte de déclassement du domaine public vers le domaine privé (PUB-03)
+          required: [acteReference, dateActe]
+          properties:
+            acteReference:
+              type: string
+            dateActe:
+              type: string
+              format: date
+            motif:
+              type:
+                - string
+                - "null"
+            declasseLe:
+              type: string
+              format: date-time
+        regimeDetention:
+          type: string
+          enum: [PROPRIETE, CREDIT_BAIL, MISE_A_DISPOSITION]
+          readOnly: true
+          description: "Régime de détention (AJ-09, ACQ-05) : un bien en crédit-bail ou mis à disposition se restitue (POST /biens/{id}/restitution) ; le crédit-bail devient propriété par levée d'option (POST /biens/{id}/levee-option)."
+        optionLevee:
+          type:
+            - object
+            - "null"
+          readOnly: true
+          required: [date, reference, prix]
+          properties:
+            date:
+              type: string
+              format: date
+            reference:
+              type: string
+            prix:
+              type:
+                - string
+                - "null"
         dureeUtiliteMois:
           type: integer
           description: Surcharge de la durée de la catégorie (Q-21)
@@ -24413,6 +24525,32 @@ components:
           items:
             type: string
             format: uuid
+    BordereauTransfertRecu:
+      type: object
+      required: [id, numero, entiteCedanteId, statut, dateEffet, dateReception, nombreBiens]
+      properties:
+        id:
+          type: string
+          format: uuid
+        numero:
+          type:
+            - string
+            - "null"
+        entiteCedanteId:
+          type: string
+          format: uuid
+        statut:
+          type: string
+        dateEffet:
+          type: string
+          format: date
+        dateReception:
+          type:
+            - string
+            - "null"
+          format: date
+        nombreBiens:
+          type: integer
     CreationPieceEntree:
       type: object
       required: [typePiece, dateReception, localisationReceptionId, lignes]
@@ -24469,6 +24607,10 @@ components:
         bienOrigineId:
           type: string
           format: uuid
+        pieceMouvementOrigineId:
+          type: string
+          format: uuid
+          description: "Transfert entrant : bordereau inter-entités du cédant repris (ENT-01, Q-36). Une seule entrée active par bordereau."
         fraisCommuns:
           $ref: "#/components/schemas/Montant"
           description: Frais répartis au prorata de la valeur HT
@@ -28836,6 +28978,12 @@ components:
             - string
             - "null"
           format: uuid
+        domaine:
+          type:
+            - string
+            - "null"
+          enum: [PUBLIC, PRIVE, null]
+          description: Qualification domaniale (PUB-03) ; le passage PUBLIC → PRIVE exige POST /biens/{id}/declassement.
       additionalProperties: false
     ModificationCampagneInventaire:
       type: object
@@ -29293,6 +29441,38 @@ components:
         detenteur:
           type: boolean
           description: Vrai si l'utilisateur détient au moins un bien (accès au portail)
+        modulesParEntite:
+          type: object
+          description: >-
+            Modules de l'offre SaaS par entité (clé = identifiant d'entité). null = pas d'abonnement
+            (aucune restriction). Les permissions sont déjà filtrées en conséquence.
+          additionalProperties:
+            type:
+              - array
+              - "null"
+            items:
+              type: string
+        adminPlateforme:
+          type: boolean
+          description: Vrai pour l'équipe d'exploitation de la plateforme (console Burinfort, SAAS_ADMINS_PLATEFORME)
+        abonnement:
+          description: >-
+            Essai / abonnement SaaS de l'entité courante (null : espace sans abonnement, aucune
+            restriction). Sert aux bandeaux d'essai des applications web et mobile.
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [etat, lectureSeule, joursRestants]
+              properties:
+                etat:
+                  type: string
+                  enum: [ESSAI, ESSAI_EXPIRE, ACTIF, A_RENOUVELER, IMPAYE, SUSPENDU, RESILIE]
+                lectureSeule:
+                  type: boolean
+                joursRestants:
+                  type:
+                    - integer
+                    - "null"
     Montant:
       type: string
       description: Montant décimal exact transmis en chaîne (D-10, ADR-010) ; toujours accompagné du code devise de la ressource. L'arrondi dépend de la devise (0 décimale en XOF, 2 sinon — Q-03).
@@ -30216,6 +30396,9 @@ components:
         compteDepreciation:
           type: string
           maxLength: 20
+        tvaRecuperable:
+          type: boolean
+          description: "Faux : TVA sur achat non récupérable, capitalisée dans la valeur d'origine (RG-CPT-11). Par défaut vrai."
         planComptable:
           type: object
           required: [methode]
@@ -30928,6 +31111,16 @@ components:
             - string
             - "null"
           format: uuid
+        pieceMouvementOrigineId:
+          type: string
+          format: uuid
+          readOnly: true
+          description: Bordereau inter-entités repris (ENT-01)
+        entiteCedanteId:
+          type: string
+          format: uuid
+          readOnly: true
+          description: Entité cédante recopiée du bordereau (ENT-01)
         lignes:
           type: array
           items:

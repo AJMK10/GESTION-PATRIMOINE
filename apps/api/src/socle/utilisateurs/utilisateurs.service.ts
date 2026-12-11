@@ -13,10 +13,12 @@ import type {
 import { ErreurMetier } from '@sigp/shared-kernel';
 import type { PoolClient } from 'pg';
 
+import { courrielInvitation } from '../../saas/courriels.js';
 import { genererJetonPremiereConnexion } from '../authentification/premiere-connexion.controller.js';
 import { KeycloakAdminService } from '../authentification/keycloak-admin.service.js';
 import { type ContexteTrace, JournalService } from '../audit/journal.service.js';
 import { BaseDeDonnees } from '../base-de-donnees.service.js';
+import { CourrielService } from '../courriel.service.js';
 
 interface UserDb {
   id: string;
@@ -40,6 +42,15 @@ interface UserDb {
 }
 
 const MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+/** Approbateur technique (même convention que l'amorçage et les profils non sensibles). */
+const APPROBATEUR_SYSTEME = '00000000-0000-0000-0000-000000000001';
+
+/** Page publique où l'invité choisit son mot de passe (site vitrine). */
+function urlActivation(identifiant: string, jeton: string, env: NodeJS.ProcessEnv = process.env): string {
+  const site = (env['SAAS_URL_SITE'] ?? 'http://localhost:5174').replace(/\/$/, '');
+  return `${site}/#/activation?${new URLSearchParams({ identifiant, jeton }).toString()}`;
+}
 const MAX_PHOTO = 2 * 1024 * 1024;
 
 function statutApi(statut: string): Utilisateur['statut'] {
@@ -59,6 +70,7 @@ export class UtilisateursService {
     @Inject(BaseDeDonnees) private readonly base: BaseDeDonnees,
     @Inject(JournalService) private readonly journal: JournalService,
     @Inject(KeycloakAdminService) private readonly keycloak: KeycloakAdminService,
+    @Inject(CourrielService) private readonly courriels: CourrielService,
   ) {}
 
   async lister(
@@ -169,12 +181,24 @@ export class UtilisateursService {
           vue,
           contexte,
         );
+        const contexteInvitation = await client.query<{
+          organisation: string | null;
+          inviteur: string | null;
+        }>(
+          `SELECT (SELECT e.raison_sociale FROM referentiel.entite e WHERE e.id = $1) AS organisation,
+                  (SELECT trim(concat_ws(' ', a.prenoms, a.nom))
+                   FROM identite.utilisateur u JOIN referentiel.agent a ON a.id = u.agent_id
+                   WHERE u.id = $2) AS inviteur`,
+          [agent.rows[0]!.entite_id, utilisateurId],
+        );
         return {
           utilisateur: vue,
           email,
           nom: agent.rows[0]!.nom,
           prenoms: agent.rows[0]!.prenoms,
           identifiant: corps.identifiant,
+          organisation: contexteInvitation.rows[0]?.organisation ?? 'votre organisation',
+          inviteur: contexteInvitation.rows[0]?.inviteur || 'Votre administrateur',
         };
       } catch (erreur) {
         if (erreur instanceof Error && 'code' in erreur && (erreur as { code: string }).code === '23505') {
@@ -195,6 +219,19 @@ export class UtilisateursService {
     } catch {
       // Le compte SIGP existe ; la définition du MDP tentera à nouveau la création Keycloak.
     }
+    // Invitation : l'invité choisit lui-même son mot de passe (aucun secret ne transite par l'administrateur).
+    void this.courriels.envoyer(
+      courrielInvitation({
+        a: cree.email,
+        prenom: cree.prenoms,
+        organisation: cree.organisation,
+        inviteur: cree.inviteur,
+        identifiant: cree.identifiant,
+        jeton: invitation.jeton,
+        expireLe: invitation.expireLe.toISOString(),
+        urlActivation: urlActivation(cree.identifiant, invitation.jeton),
+      }),
+    );
     return { ...cree.utilisateur, jetonPremiereConnexion: invitation.jeton };
   }
 
@@ -449,6 +486,124 @@ export class UtilisateursService {
         contexte,
       );
       return attr;
+    });
+  }
+
+  /**
+   * Approbation ou rejet d'une attribution de profil sensible (US-003, Q-46).
+   * Règle : l'approbateur est une autre personne que le demandeur et que le bénéficiaire.
+   * Amorçage : si le demandeur est le SEUL approbateur actif de l'entité (espace client qui
+   * démarre), il peut approuver ; l'attribution porte alors l'approbateur technique et le
+   * journal d'audit trace l'acteur réel avec le motif d'amorçage. Dès qu'un second approbateur
+   * existe, la séparation des tâches s'applique sans exception.
+   */
+  async deciderAttribution(
+    entiteIds: string[],
+    attributionId: string,
+    acteurId: string,
+    decision: 'APPROUVER' | 'REJETER',
+    commentaire: string | null,
+    contexte: ContexteTrace,
+  ): Promise<AttributionProfil> {
+    return this.base.avecEntites(entiteIds, async (client) => {
+      const r = await client.query<{
+        utilisateur_id: string;
+        statut: string;
+        demande_par: string;
+        entite_rattachement_id: string;
+        entite_perimetre: string | null;
+      }>(
+        `SELECT a.utilisateur_id, a.statut, a.demande_par, u.entite_rattachement_id,
+                (SELECT pa.entite_id::text FROM identite.perimetre_attribution pa
+                 WHERE pa.attribution_id = a.id LIMIT 1) AS entite_perimetre
+         FROM identite.attribution_profil a
+         JOIN identite.utilisateur u ON u.id = a.utilisateur_id
+         WHERE a.id = $1
+         FOR UPDATE OF a`,
+        [attributionId],
+      );
+      const ligne = r.rows[0];
+      if (!ligne || !entiteIds.includes(ligne.entite_rattachement_id)) {
+        throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Attribution introuvable.');
+      }
+      if (ligne.statut !== 'EN_ATTENTE_APPROBATION') {
+        throw new ErreurMetier(
+          'TRANSITION_INTERDITE',
+          'Cette attribution n’est pas en attente d’approbation.',
+        );
+      }
+      if (ligne.utilisateur_id === acteurId) {
+        throw new ErreurMetier(
+          'AUTO_ATTRIBUTION_INTERDITE',
+          'Vous ne pouvez pas décider de vos propres profils.',
+        );
+      }
+      const entite = ligne.entite_perimetre ?? ligne.entite_rattachement_id;
+      let approbateur: string | null = null;
+      let motifJournal = commentaire;
+      if (decision === 'APPROUVER') {
+        approbateur = acteurId;
+        if (ligne.demande_par === acteurId) {
+          const autres = await client.query<{ n: string }>(
+            `SELECT count(DISTINCT u.id)::text AS n
+             FROM identite.utilisateur u
+             JOIN identite.attribution_profil a ON a.utilisateur_id = u.id AND a.statut = 'ACTIVE'
+               AND a.date_debut <= current_date AND (a.date_fin IS NULL OR a.date_fin >= current_date)
+             JOIN identite.perimetre_attribution pa ON pa.attribution_id = a.id AND pa.entite_id = $1
+             JOIN identite.profil_permission pp ON pp.profil_id = a.profil_id
+             JOIN identite.permission pe ON pe.id = pp.permission_id AND pe.code = 'attribution:approuver'
+             WHERE u.statut = 'ACTIF' AND u.id <> $2 AND u.id <> $3`,
+            [entite, acteurId, ligne.utilisateur_id],
+          );
+          if (Number(autres.rows[0]?.n ?? 0) > 0) {
+            throw new ErreurMetier(
+              'SEPARATION_DES_TACHES',
+              'Vous avez demandé cette attribution : un autre approbateur de l’espace doit l’approuver.',
+              { regle: 'RG-DRT-01' },
+            );
+          }
+          approbateur = APPROBATEUR_SYSTEME;
+          motifJournal = [
+            'Approbation d’amorçage : le demandeur est le seul approbateur actif de l’espace (Q-46).',
+            commentaire,
+          ]
+            .filter(Boolean)
+            .join(' ');
+        }
+      } else if (!commentaire) {
+        throw new ErreurMetier('REQUETE_INVALIDE', 'Le motif du rejet est obligatoire.');
+      }
+      const avant = await this.vueAttribution(client, attributionId);
+      await client.query(
+        `UPDATE identite.attribution_profil
+         SET statut = $2, approuve_par = $3,
+             approuve_le = CASE WHEN $2 = 'ACTIVE' THEN now() ELSE NULL END,
+             modifie_par = $4, modifie_le = now(), version = version + 1
+         WHERE id = $1`,
+        [attributionId, decision === 'APPROUVER' ? 'ACTIVE' : 'REFUSEE', approbateur, acteurId],
+      );
+      const apres = await this.vueAttribution(client, attributionId);
+      if (decision === 'APPROUVER') {
+        // SEC-01 : un profil sensible actif impose la double authentification au titulaire.
+        await client.query(
+          `UPDATE identite.utilisateur u SET mfa_force = true
+           FROM identite.attribution_profil a JOIN identite.profil p ON p.id = a.profil_id
+           WHERE a.id = $1 AND u.id = a.utilisateur_id AND p.sensible AND NOT u.mfa_force`,
+          [attributionId],
+        );
+      }
+      await this.journal.insererModification(
+        client,
+        entite,
+        acteurId,
+        'attribution_profil',
+        attributionId,
+        { statut: avant.statut },
+        { statut: apres.statut, approbateurId: apres.approbateurId },
+        contexte,
+        motifJournal,
+      );
+      return apres;
     });
   }
 

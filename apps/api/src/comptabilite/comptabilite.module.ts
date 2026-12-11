@@ -5,6 +5,8 @@ import { CoefficientsDegressifsController } from './coefficients-degressifs.cont
 import { CoefficientsDegressifsService } from './coefficients-degressifs.service.js';
 import { DerogatoiresController } from './derogatoires.controller.js';
 import { DerogatoiresService } from './derogatoires.service.js';
+import { DetteLocativeController } from './dette-locative.controller.js';
+import { DetteLocativeService } from './dette-locative.service.js';
 import { EcrituresController } from './ecritures.controller.js';
 import { EcrituresService } from './ecritures.service.js';
 import { ExercicesController } from './exercices.controller.js';
@@ -19,6 +21,8 @@ import { RapprochementsComptablesController } from './rapprochements-comptables.
 import { RapprochementsComptablesService } from './rapprochements-comptables.service.js';
 import { SchemasComptablesController } from './schemas-comptables.controller.js';
 import { SchemasComptablesService } from './schemas-comptables.service.js';
+import { SubventionsController } from './subventions.controller.js';
+import { SubventionsService } from './subventions.service.js';
 import { TraitementsDotationController } from './traitements-dotation.controller.js';
 import { TraitementsDotationService } from './traitements-dotation.service.js';
 
@@ -36,6 +40,8 @@ import { TraitementsDotationService } from './traitements-dotation.service.js';
     LotsExportController,
     RapprochementsComptablesController,
     DerogatoiresController,
+    SubventionsController,
+    DetteLocativeController,
   ],
   providers: [
     ExercicesService,
@@ -48,6 +54,8 @@ import { TraitementsDotationService } from './traitements-dotation.service.js';
     LotsExportService,
     RapprochementsComptablesService,
     DerogatoiresService,
+    SubventionsService,
+    DetteLocativeService,
   ],
   exports: [
     ExercicesService,
@@ -60,6 +68,7 @@ import { TraitementsDotationService } from './traitements-dotation.service.js';
     LotsExportService,
     RapprochementsComptablesService,
     DerogatoiresService,
+    DetteLocativeService,
   ],
 })
 export class ComptabiliteModule {}

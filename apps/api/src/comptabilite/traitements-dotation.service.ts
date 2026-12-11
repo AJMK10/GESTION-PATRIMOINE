@@ -12,6 +12,7 @@ import type { PoolClient } from 'pg';
 
 import { type ContexteTrace, JournalService } from '../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
+import { MoteurEcritures } from '../socle/comptabilite/moteur-ecritures.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
 
 /** Traitements de dotation (US-053 T1). */
@@ -21,6 +22,7 @@ export class TraitementsDotationService {
     @Inject(BaseDeDonnees) private readonly base: BaseDeDonnees,
     @Inject(JournalService) private readonly journal: JournalService,
     @Inject(NumerotationService) private readonly numeros: NumerotationService,
+    @Inject(MoteurEcritures) private readonly ecritures: MoteurEcritures,
   ) {}
 
   async lister(entiteId: string, page: number, taille: number): Promise<PageTraitementDotation> {
@@ -380,7 +382,13 @@ export class TraitementsDotationService {
         [id],
       );
 
-      const nbEcritures = await this.genererEcrituresDotation(client, entiteId, id, utilisateurId);
+      const nbEcritures = await this.genererEcrituresDotation(
+        client,
+        entiteId,
+        id,
+        utilisateurId,
+        String(t['type_plan'] ?? 'COMPTABLE'),
+      );
 
       const rapport = {
         ...((t['rapport'] as Record<string, unknown> | null) ?? {}),
@@ -414,146 +422,117 @@ export class TraitementsDotationService {
   }
 
   /**
-   * Une écriture DOTATION par bien (somme des lignes COMPTABILISEE du traitement).
-   * Compte 681x / 28xxx via schéma VALIDE (US-056).
+   * Plan COMPTABLE : une écriture DOTATION par bien (somme des lignes comptabilisées du traitement),
+   * puis reprise des subventions d'investissement au même rythme (AJ-01).
+   * Plan FISCAL : pas de dotation au journal ; l'écart avec le plan comptable des mêmes périodes
+   * est constaté en amortissement dérogatoire (dotation 851/151 ou reprise 151/861, RG-CPT-04, ENT-02).
    */
   private async genererEcrituresDotation(
     client: PoolClient,
     entiteId: string,
     traitementId: string,
     utilisateurId: string,
+    typePlan: string,
   ): Promise<number> {
-    const schema = await client.query<{ schema_id: string; regle_id: string }>(
-      `SELECT s.id AS schema_id, r.id AS regle_id
-       FROM comptabilite.schema_comptable s
-       JOIN comptabilite.regle_schema_comptable r ON r.schema_id = s.id
-       WHERE s.entite_id = $1 AND s.statut = 'VALIDE' AND s.date_effet <= current_date
-         AND r.evenement_comptable = 'DOTATION'
-         AND r.categorie_id IS NULL AND NOT r.sans_ecriture
-       ORDER BY s.date_effet DESC LIMIT 1`,
-      [entiteId],
-    );
-    if (!schema.rows[0]) {
-      throw new ErreurMetier(
-        'SCHEMA_COMPTABLE_INCOMPLET',
-        'Schéma comptable incomplet pour DOTATION (règle manquante).',
-      );
-    }
-
-    const lignesRegle = await client.query<{
-      sens: string;
-      variable_compte: string | null;
-      compte_fixe: string | null;
-    }>(
-      `SELECT sens, variable_compte, compte_fixe
-       FROM comptabilite.ligne_regle_schema WHERE regle_id = $1 ORDER BY rang`,
-      [schema.rows[0]!.regle_id],
-    );
-    if (lignesRegle.rows.length < 2) {
-      throw new ErreurMetier('SCHEMA_COMPTABLE_INCOMPLET', 'Règle DOTATION sans lignes débit/crédit.');
-    }
-
     const agregats = await client.query<{
       bien_id: string;
       categorie_id: string;
       code_bien: string;
       libelle: string;
       total: string;
+      base: string;
       date_fin: string;
+      periode_id: string;
+      periodes: string[];
     }>(
       `SELECT p.bien_id, b.categorie_id, b.code_bien, b.libelle,
               sum(l.dotation)::text AS total,
-              max(l.date_fin_periode)::text AS date_fin
+              max(p.base_amortissable)::text AS base,
+              max(l.date_fin_periode)::text AS date_fin,
+              (array_agg(l.periode_id ORDER BY l.date_fin_periode DESC))[1]::text AS periode_id,
+              array_agg(DISTINCT l.periode_id::text) AS periodes
        FROM comptabilite.ligne_amortissement l
        JOIN comptabilite.plan_amortissement p ON p.id = l.plan_id
        JOIN patrimoine.bien b ON b.id = p.bien_id
-       WHERE l.traitement_id = $1 AND l.statut = 'COMPTABILISEE' AND l.dotation > 0
+       WHERE l.traitement_id = $1 AND l.statut = 'COMPTABILISEE'
        GROUP BY p.bien_id, b.categorie_id, b.code_bien, b.libelle`,
       [traitementId],
     );
 
     let nb = 0;
     for (const ag of agregats.rows) {
-      const deja = await client.query<{ n: string }>(
-        `SELECT count(*)::text AS n FROM comptabilite.ecriture
-         WHERE entite_id = $1 AND source_type = 'TRAITEMENT_DOTATION'
-           AND source_id = $2 AND bien_id = $3 AND statut = 'VALIDEE'`,
-        [entiteId, traitementId, ag.bien_id],
-      );
-      if (Number(deja.rows[0]?.n ?? 0) > 0) continue;
-
       const dateComptable = String(ag.date_fin).slice(0, 10);
-      const periode = await client.query<{ id: string }>(
-        `SELECT id FROM comptabilite.periode
-         WHERE entite_id = $1 AND statut = 'OUVERTE'
-           AND $2::date BETWEEN date_debut AND date_fin
-         LIMIT 1`,
-        [entiteId, dateComptable],
-      );
-      if (!periode.rows[0]) {
-        throw new ErreurMetier('PERIODE_CLOTUREE', `Aucune période ouverte pour la date ${dateComptable}.`, {
-          regle: 'RG-T06',
+      const commun = {
+        entiteId,
+        categorieId: ag.categorie_id,
+        bienId: ag.bien_id,
+        dateComptable,
+        sourceType: 'TRAITEMENT_DOTATION',
+        sourceId: traitementId,
+        libelle: `${ag.code_bien} — ${ag.libelle}`,
+        utilisateurId,
+      };
+      if (typePlan === 'COMPTABLE') {
+        if (Number(ag.total) <= 0) continue;
+        const e = await this.ecritures.generer(client, {
+          ...commun,
+          evenement: 'DOTATION',
+          montants: { DOTATION: ag.total },
         });
+        if (e) nb += 1;
+        nb += await this.ecritures.reprendreSubventions(client, {
+          ...commun,
+          dotation: { montant: Number(ag.total), base: Number(ag.base) },
+        });
+        continue;
       }
-
-      const param = await client.query<{
-        compte_amortissement: string | null;
-        compte_dotation: string | null;
-      }>(
-        `SELECT compte_amortissement, compte_dotation
-         FROM referentiel.parametre_comptable_categorie
-         WHERE categorie_id = $1 AND statut = 'VALIDE'
-         ORDER BY date_effet DESC LIMIT 1`,
-        [ag.categorie_id],
+      if (typePlan !== 'FISCAL') continue;
+      // Dérogatoire = dotation fiscale − dotation comptable des mêmes périodes.
+      const comptable = await client.query<{ total: string }>(
+        `SELECT coalesce(sum(l.dotation), 0)::text AS total
+         FROM comptabilite.ligne_amortissement l
+         JOIN comptabilite.plan_amortissement p ON p.id = l.plan_id
+         WHERE p.bien_id = $1 AND p.type_plan = 'COMPTABLE' AND l.statut = 'COMPTABILISEE'
+           AND l.periode_id = ANY($2::uuid[])`,
+        [ag.bien_id, ag.periodes],
       );
-
-      const annee = dateComptable.slice(0, 4);
-      const seq = await this.numeros.prochain(client, entiteId, 'ECRITURE', annee);
-      const numero = `ECR-${annee}-${seq.padStart(6, '0')}`;
-      const libelle = `Dotation ${ag.code_bien} — ${ag.libelle}`.slice(0, 200);
-      const ecriture = await client.query<{ id: string }>(
-        `INSERT INTO comptabilite.ecriture
-           (entite_id, numero, evenement_comptable, date_comptable, periode_id, journal, libelle,
-            devise, source_type, source_id, bien_id, schema_id, cree_par)
-         VALUES ($1,$2,'DOTATION',$3::date,$4,'OD',$5,'XOF','TRAITEMENT_DOTATION',$6,$7,$8,$9)
-         RETURNING id`,
+      const cumulAvant = await client.query<{ cumul: string }>(
+        `SELECT coalesce((SELECT cumul_derogatoire FROM comptabilite.ligne_derogatoire
+                          WHERE bien_id = $1 AND statut = 'COMPTABILISEE'
+                          ORDER BY cree_le DESC LIMIT 1), 0)::text AS cumul`,
+        [ag.bien_id],
+      );
+      const ecart = Math.round((Number(ag.total) - Number(comptable.rows[0]!.total)) * 100);
+      const cumul = Math.round(Number(cumulAvant.rows[0]!.cumul) * 100);
+      const dotationDerog = ecart > 0 ? ecart : 0;
+      const repriseDerog = ecart < 0 ? Math.min(-ecart, cumul) : 0;
+      await client.query(
+        `INSERT INTO comptabilite.ligne_derogatoire
+           (entite_id, bien_id, periode_id, traitement_id, dotation_comptable, dotation_fiscale,
+            dotation_derogatoire, reprise_derogatoire, cumul_derogatoire, statut, cree_par)
+         VALUES ($1,$2,$3,$4,$5::numeric,$6::numeric,$7::numeric,$8::numeric,$9::numeric,'COMPTABILISEE',$10)
+         ON CONFLICT (bien_id, periode_id, traitement_id) DO NOTHING`,
         [
           entiteId,
-          numero,
-          dateComptable,
-          periode.rows[0]!.id,
-          libelle,
-          traitementId,
           ag.bien_id,
-          schema.rows[0]!.schema_id,
+          ag.periode_id,
+          traitementId,
+          comptable.rows[0]!.total,
+          ag.total,
+          (dotationDerog / 100).toFixed(2),
+          (repriseDerog / 100).toFixed(2),
+          ((cumul + dotationDerog - repriseDerog) / 100).toFixed(2),
           utilisateurId,
         ],
       );
-
-      let rang = 1;
-      for (const ligne of lignesRegle.rows) {
-        let compte = ligne.compte_fixe;
-        if (ligne.variable_compte === 'COMPTE_DOTATION') compte = param.rows[0]?.compte_dotation ?? null;
-        if (ligne.variable_compte === 'COMPTE_AMORTISSEMENT') {
-          compte = param.rows[0]?.compte_amortissement ?? null;
-        }
-        if (!compte) {
-          throw new ErreurMetier(
-            'SCHEMA_COMPTABLE_INCOMPLET',
-            `Compte non résolu pour ${ligne.variable_compte ?? 'fixe'} (catégorie ${ag.categorie_id}).`,
-          );
-        }
-        const debit = ligne.sens === 'DEBIT' ? ag.total : '0';
-        const credit = ligne.sens === 'CREDIT' ? ag.total : '0';
-        await client.query(
-          `INSERT INTO comptabilite.ligne_ecriture
-             (entite_id, ecriture_id, rang, compte, debit, credit, libelle, cree_par)
-           VALUES ($1,$2,$3,$4,$5::numeric,$6::numeric,$7,$8)`,
-          [entiteId, ecriture.rows[0]!.id, rang, compte, debit, credit, libelle, utilisateurId],
-        );
-        rang += 1;
+      if (dotationDerog > 0 || repriseDerog > 0) {
+        const e = await this.ecritures.generer(client, {
+          ...commun,
+          evenement: dotationDerog > 0 ? 'DOTATION_DEROGATOIRE' : 'REPRISE_DEROGATOIRE',
+          montants: { MOUVEMENT_DEROGATOIRE: ((dotationDerog || repriseDerog) / 100).toFixed(2) },
+        });
+        if (e) nb += 1;
       }
-      nb += 1;
     }
     return nb;
   }

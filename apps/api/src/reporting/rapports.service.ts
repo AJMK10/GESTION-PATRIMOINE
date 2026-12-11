@@ -3,6 +3,15 @@ import type { DefinitionEtat } from '@sigp/contracts';
 import { ErreurMetier } from '@sigp/shared-kernel';
 
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
+import {
+  calculerNote3A,
+  calculerNote3C,
+  calculerNote3D,
+  type LigneBienLiasse,
+  note3ACsv,
+  note3CCsv,
+  note3DCsv,
+} from './liasse-fiscale.js';
 
 const CATALOGUE: DefinitionEtat[] = [
   {
@@ -149,7 +158,39 @@ const CATALOGUE: DefinitionEtat[] = [
     ],
     asynchrone: false,
   },
+  {
+    code: 'E19',
+    libelle: 'Liasse SYSCOHADA — Note 3A : immobilisations brutes',
+    formats: ['CSV', 'XLSX', 'PDF'],
+    parametres: [
+      { nom: 'exercice', type: 'entier', obligatoire: true },
+      { nom: 'plan', type: 'texte', obligatoire: false },
+    ],
+    asynchrone: false,
+  },
+  {
+    code: 'E20',
+    libelle: 'Liasse SYSCOHADA — Note 3C : amortissements',
+    formats: ['CSV', 'XLSX', 'PDF'],
+    parametres: [
+      { nom: 'exercice', type: 'entier', obligatoire: true },
+      { nom: 'plan', type: 'texte', obligatoire: false },
+    ],
+    asynchrone: false,
+  },
+  {
+    code: 'E21',
+    libelle: 'Liasse SYSCOHADA — Note 3D : plus et moins-values de cession',
+    formats: ['CSV', 'XLSX', 'PDF'],
+    parametres: [
+      { nom: 'exercice', type: 'entier', obligatoire: true },
+      { nom: 'plan', type: 'texte', obligatoire: false },
+    ],
+    asynchrone: false,
+  },
 ];
+
+const PLANS_LIASSE = ['COMPTABLE', 'FISCAL'] as const;
 
 /** États standards (US-101 T1). */
 @Injectable()
@@ -428,6 +469,16 @@ export class RapportsService {
       csvFichier = await this.produireE17Csv(entiteId);
     } else if (codeEtat === 'E18') {
       csvFichier = await this.produireE18Csv(entiteId, parametres['du'], parametres['au']);
+    } else if (codeEtat === 'E19' || codeEtat === 'E20' || codeEtat === 'E21') {
+      const exercice = Number(parametres['exercice']);
+      if (!Number.isInteger(exercice) || exercice < 2000 || exercice > 2100) {
+        throw new ErreurMetier('REQUETE_INVALIDE', 'Paramètre exercice obligatoire (année sur 4 chiffres).');
+      }
+      const plan = parametres['plan'] ?? 'COMPTABLE';
+      if (!(PLANS_LIASSE as readonly string[]).includes(plan)) {
+        throw new ErreurMetier('REQUETE_INVALIDE', 'Plan COMPTABLE ou FISCAL attendu pour la liasse.');
+      }
+      csvFichier = await this.produireLiasseCsv(entiteId, codeEtat, exercice, plan);
     }
 
     if (!csvFichier) {
@@ -453,6 +504,119 @@ export class RapportsService {
       };
     }
     throw new ErreurMetier('REQUETE_INVALIDE', `Format ${fmt} non supporté.`);
+  }
+
+  /**
+   * Une ligne par immobilisation pertinente pour l'exercice (entrée au plus tard à la clôture,
+   * non sortie avant l'ouverture), avec compte de classe 2, sortie éventuelle et amortissements.
+   * Le calcul des notes est fait par les fonctions pures de liasse-fiscale.ts.
+   */
+  async lignesLiasse(
+    entiteId: string,
+    exercice: number,
+    plan: string,
+  ): Promise<{ lignes: LigneBienLiasse[]; debut: string; fin: string }> {
+    const debut = `${exercice}-01-01`;
+    const fin = `${exercice}-12-31`;
+    const lignes = await this.base.avecEntites([entiteId], async (client) => {
+      const r = await client.query<LigneBienLiasse>(
+        `WITH sorties AS (
+           -- Une sortie validée par bien ; ligne du plan demandé de préférence (Q-87).
+           SELECT DISTINCT ON (l.bien_id)
+                  l.bien_id, x.date_sortie, x.mode_sortie, l.type_plan,
+                  l.valeur_brute, l.cumul_amortissements, l.vnc_sortie, l.prix_cession, l.calcul_resultat
+           FROM sortie.ligne_execution_sortie l
+           JOIN sortie.execution_sortie x ON x.id = l.execution_id
+           WHERE l.entite_id = $1 AND x.statut = 'VALIDEE'
+           ORDER BY l.bien_id, x.date_sortie, (l.type_plan = $4) DESC
+         )
+         SELECT cpt.compte,
+                b.code_bien,
+                b.libelle,
+                b.mode_entree,
+                to_char(b.date_acquisition, 'YYYY-MM-DD')        AS date_entree,
+                b.valeur_origine::text                          AS valeur_origine,
+                to_char(s.date_sortie, 'YYYY-MM-DD')             AS date_sortie,
+                s.mode_sortie,
+                CASE WHEN s.type_plan = $4 THEN s.valeur_brute::text END          AS sortie_valeur_brute,
+                CASE WHEN s.type_plan = $4 THEN s.cumul_amortissements::text END  AS sortie_cumul_amortissements,
+                CASE WHEN s.type_plan = $4 THEN s.vnc_sortie::text END            AS sortie_vnc,
+                s.prix_cession::text                            AS sortie_prix_cession,
+                s.calcul_resultat                               AS sortie_calcul_resultat,
+                coalesce(a.cumul_initial, 0)::text              AS cumul_initial,
+                coalesce(a.dotations_avant, 0)::text            AS dotations_avant,
+                coalesce(a.dotations_exercice, 0)::text         AS dotations_exercice
+         FROM patrimoine.bien b
+         LEFT JOIN sorties s ON s.bien_id = b.id
+         -- Compte de classe 2 : paramètre validé de la catégorie, sinon hérité du parent (US-012).
+         LEFT JOIN LATERAL (
+           SELECT pcc.compte_immobilisation AS compte
+           FROM referentiel.categorie c0
+           LEFT JOIN referentiel.categorie c1 ON c1.id = c0.parent_id
+           LEFT JOIN referentiel.categorie c2 ON c2.id = c1.parent_id
+           JOIN referentiel.parametre_comptable_categorie pcc
+             ON pcc.categorie_id IN (c0.id, c1.id, c2.id)
+            AND pcc.statut = 'VALIDE'
+            AND pcc.date_effet <= $3::date
+            AND pcc.compte_immobilisation IS NOT NULL
+           WHERE c0.id = b.categorie_id
+           ORDER BY CASE pcc.categorie_id WHEN c0.id THEN 0 WHEN c1.id THEN 1 ELSE 2 END,
+                    pcc.date_effet DESC
+           LIMIT 1
+         ) cpt ON true
+         -- Cumul = cumul_initial de la 1ʳᵉ version (les versions suivantes le reportent)
+         --       + dotations comptabilisées de toutes les versions du plan.
+         LEFT JOIN LATERAL (
+           SELECT (SELECT p1.cumul_initial
+                     FROM comptabilite.plan_amortissement p1
+                    WHERE p1.bien_id = b.id AND p1.type_plan = $4
+                    ORDER BY p1.numero_version
+                    LIMIT 1) AS cumul_initial,
+                  sum(l.dotation) FILTER (WHERE l.date_fin_periode < $2::date) AS dotations_avant,
+                  sum(l.dotation) FILTER (WHERE l.date_fin_periode BETWEEN $2::date AND $3::date)
+                    AS dotations_exercice
+           FROM comptabilite.ligne_amortissement l
+           WHERE l.bien_id = b.id
+             AND l.type_plan = $4
+             AND l.statut = 'COMPTABILISEE'
+             AND l.type_ligne IN ('DOTATION', 'EXTOURNE', 'REGULARISATION')
+         ) a ON true
+         WHERE b.entite_id = $1
+           AND b.nature = 'IMMOBILISATION'
+           AND b.date_acquisition <= $3::date
+           AND (s.date_sortie IS NULL OR s.date_sortie >= $2::date)
+         ORDER BY cpt.compte NULLS LAST, b.code_bien`,
+        [entiteId, debut, fin, plan],
+      );
+      return r.rows;
+    });
+    return { lignes, debut, fin };
+  }
+
+  async produireLiasseCsv(
+    entiteId: string,
+    codeEtat: 'E19' | 'E20' | 'E21',
+    exercice: number,
+    plan: string,
+  ): Promise<{ nomFichier: string; contenu: string }> {
+    const { lignes, debut, fin } = await this.lignesLiasse(entiteId, exercice, plan);
+    const suffixe = `${exercice}-${plan.toLowerCase()}.csv`;
+    if (codeEtat === 'E19') {
+      return {
+        nomFichier: `E19-note-3A-immobilisations-${suffixe}`,
+        contenu: note3ACsv(calculerNote3A(lignes, debut, fin), exercice),
+      };
+    }
+    if (codeEtat === 'E20') {
+      return {
+        nomFichier: `E20-note-3C-amortissements-${suffixe}`,
+        contenu: note3CCsv(calculerNote3C(lignes, debut, fin), exercice),
+      };
+    }
+    return {
+      nomFichier: `E21-note-3D-plus-moins-values-${suffixe}`,
+      contenu: note3DCsv(calculerNote3D(lignes, debut, fin), exercice),
+    };
   }
 
   async produireE11Csv(
@@ -605,7 +769,7 @@ export class RapportsService {
          (
            SELECT es.valide_le::date, 'SORTIE', es.numero, b.code_bien, b.libelle, '1'
            FROM sortie.execution_sortie es
-           JOIN sortie.ligne_execution_sortie les ON les.execution_sortie_id = es.id
+           JOIN sortie.ligne_execution_sortie les ON les.execution_id = es.id AND les.type_plan = 'COMPTABLE'
            JOIN patrimoine.bien b ON b.id = les.bien_id
            WHERE es.entite_id = $1 AND es.statut = 'VALIDEE'
          )
@@ -648,7 +812,7 @@ export class RapportsService {
            SELECT c.code AS categorie, b.id, b.statut, b.cree_le::date AS date_creation,
                   (SELECT min(es.valide_le)::date
                    FROM sortie.ligne_execution_sortie les
-                   JOIN sortie.execution_sortie es ON es.id = les.execution_sortie_id
+                   JOIN sortie.execution_sortie es ON es.id = les.execution_id
                    WHERE les.bien_id = b.id AND es.statut = 'VALIDEE') AS date_sortie
            FROM patrimoine.bien b
            LEFT JOIN referentiel.categorie c ON c.id = b.categorie_id

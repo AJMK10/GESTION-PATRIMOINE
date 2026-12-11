@@ -235,7 +235,7 @@ export function Contrats({ entiteId, peutGerer }: Proprietes) {
         <div className="ak-card-header">
           <div>
             <h1>Contrats</h1>
-            <p>Contrats de maintenance, assurance, bail et garanties (US-015).</p>
+            <p>Contrats de maintenance, d’assurance, de bail et garanties.</p>
           </div>
           {peutGerer && (
             <BoutonIcone action="ajouter" avecLibelle libelle="Ajouter" onClick={ouvrirCreation} />

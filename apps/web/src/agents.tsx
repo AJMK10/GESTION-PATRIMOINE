@@ -114,7 +114,7 @@ export function Agents({ entiteId, peutGerer }: Proprietes) {
         <div className="ak-card-header">
           <div>
             <h1>Agents</h1>
-            <p>Agents du personnel rattachés aux structures (US-017).</p>
+            <p>Agents du personnel et leur rattachement aux structures.</p>
           </div>
           {peutGerer && structureId && (
             <BoutonIcone action="ajouter" avecLibelle libelle="Ajouter" onClick={ouvrirCreation} />

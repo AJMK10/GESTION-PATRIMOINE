@@ -84,7 +84,7 @@ export function Taches({ entiteId, surChange }: Proprietes) {
         <div className="ak-card-header">
           <div>
             <h1>Mes tâches</h1>
-            <p>Corbeille de tâches et parcours d’approbation (US-091).</p>
+            <p>Les validations et approbations qui vous attendent.</p>
           </div>
         </div>
         <div className="ak-card-body">

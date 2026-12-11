@@ -191,7 +191,7 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
         <div className="ak-card-header">
           <div>
             <h1>Reprise patrimoniale</h1>
-            <p>Import du patrimoine existant — US-031.</p>
+            <p>Import du patrimoine existant.</p>
           </div>
           {peutExecuter && (
             <button type="button" className="bouton" onClick={() => setModalDepot(true)}>

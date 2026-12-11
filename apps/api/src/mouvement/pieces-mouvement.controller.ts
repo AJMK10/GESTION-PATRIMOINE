@@ -212,6 +212,58 @@ export class PiecesMouvementController {
     return piece;
   }
 
+  @Post('biens/:id/reception-transfert')
+  @HttpCode(200)
+  @PermissionExigee('piece-mouvement:valider')
+  async receptionnerBien(
+    @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Param('id') bienId: string,
+    @Req() requete: FastifyRequest,
+    @Body() corps: unknown,
+  ): Promise<PieceMouvement> {
+    const entiteId = contexte.entiteIds[0]!;
+    const piece = await this.pieces.bordereauEnTransit(entiteId, uuid(bienId, 'id'));
+    const date =
+      corps && typeof corps === 'object' && (corps as Record<string, unknown>)['dateReception'] != null
+        ? dateIso((corps as Record<string, unknown>)['dateReception'])
+        : null;
+    return this.pieces.receptionner(
+      entiteId,
+      piece.id,
+      piece.version,
+      requete.acteur!.utilisateurId,
+      date,
+      contexteTrace(requete),
+    );
+  }
+
+  @Post('pieces-mouvement/:id/reception')
+  @HttpCode(200)
+  @PermissionExigee('piece-mouvement:valider')
+  async receptionner(
+    @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Param('id') id: string,
+    @Req() requete: FastifyRequest,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Body() corps: unknown,
+    @Res({ passthrough: true }) reponse: FastifyReply,
+  ): Promise<PieceMouvement> {
+    const date =
+      corps && typeof corps === 'object' && (corps as Record<string, unknown>)['dateReception'] != null
+        ? dateIso((corps as Record<string, unknown>)['dateReception'])
+        : null;
+    const piece = await this.pieces.receptionner(
+      contexte.entiteIds[0]!,
+      id,
+      versionLue(ifMatch),
+      requete.acteur!.utilisateurId,
+      date,
+      contexteTrace(requete),
+    );
+    void reponse.header('ETag', `"${piece.version}"`);
+    return piece;
+  }
+
   @Post('pieces-mouvement/:id/rejet')
   @HttpCode(200)
   @PermissionExigee('piece-mouvement:valider')

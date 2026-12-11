@@ -11,6 +11,7 @@ import {
 import { Avatar } from './avatar.js';
 import { BadgesProfils, profilPrincipal } from './profil-badges.js';
 import { AlerteFlash } from './flash.js';
+import { MesDonneesPersonnelles } from './mes-donnees-personnelles.js';
 
 interface Proprietes {
   entiteId: string;
@@ -182,6 +183,8 @@ export function Profil({ entiteId, moi, onPhotoChange }: Proprietes) {
           </button>
         </form>
       </div>
+
+      <MesDonneesPersonnelles entiteId={entiteId} />
     </div>
   );
 }

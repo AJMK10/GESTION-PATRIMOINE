@@ -134,6 +134,7 @@ export function Nomenclature({ entiteId, peutGerer, peutGererAttributs, peutVali
   const [compteAmortissement, setCompteAmortissement] = useState('28441');
   const [compteDotation, setCompteDotation] = useState('6812');
   const [compteDepreciation, setCompteDepreciation] = useState('29441');
+  const [tvaRecuperable, setTvaRecuperable] = useState(true);
   const [methodeComptable, setMethodeComptable] = useState<MethodeAmortissement>('LINEAIRE');
   const [dureeMois, setDureeMois] = useState('36');
   const [planFiscalActif, setPlanFiscalActif] = useState(false);
@@ -222,6 +223,7 @@ export function Nomenclature({ entiteId, peutGerer, peutGererAttributs, peutVali
     setCompteAmortissement(source?.compteAmortissement ?? suggestion.compteAmortissement);
     setCompteDotation(source?.compteDotation ?? suggestion.compteDotation);
     setCompteDepreciation(source?.compteDepreciation ?? suggestion.compteDepreciation);
+    setTvaRecuperable(source?.tvaRecuperable ?? true);
     setMethodeComptable(source?.planComptable.methode ?? suggestion.methode);
     setDureeMois(
       source?.planComptable.dureeMois != null
@@ -384,7 +386,7 @@ export function Nomenclature({ entiteId, peutGerer, peutGererAttributs, peutVali
         <div className="ak-card-header">
           <div>
             <h1>Nomenclature</h1>
-            <p>Familles, sous-familles et catégories patrimoniales (US-012).</p>
+            <p>Familles, sous-familles et catégories de biens.</p>
           </div>
           {peutGerer && (
             <BoutonIcone action="ajouter" avecLibelle libelle="Ajouter" onClick={() => ouvrirCreation()} />
@@ -579,6 +581,7 @@ export function Nomenclature({ entiteId, peutGerer, peutGererAttributs, peutVali
                     ? { compteDotation: compteDotation.trim() }
                     : {}),
                   ...(compteDepreciation.trim() ? { compteDepreciation: compteDepreciation.trim() } : {}),
+                  tvaRecuperable,
                   planComptable: {
                     methode: methodeComptable,
                     ...(methodeComptable === 'NON_AMORTISSABLE' || !Number.isFinite(duree) || duree <= 0
@@ -745,6 +748,15 @@ export function Nomenclature({ entiteId, peutGerer, peutGererAttributs, peutVali
                 disabled={!peutGerer}
                 placeholder="29441"
               />
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={tvaRecuperable}
+                onChange={(e) => setTvaRecuperable(e.target.checked)}
+                disabled={!peutGerer}
+              />
+              TVA récupérable sur achat (sinon capitalisée dans la valeur d’origine, RG-CPT-11)
             </label>
             <label>
               Méthode comptable

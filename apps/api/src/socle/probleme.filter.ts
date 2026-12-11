@@ -95,6 +95,22 @@ export class FiltreProbleme implements ExceptionFilter {
         statut: 422,
       };
     }
+    if (err.code === 'SG020' || message.includes('QUOTA_OFFRE_ATTEINT')) {
+      return {
+        code: 'QUOTA_OFFRE_ATTEINT',
+        detail: detailPg ?? 'Plafond de votre offre atteint : passez à l’offre supérieure.',
+        statut: 402,
+      };
+    }
+    if (err.code === 'SG021') {
+      return {
+        code: message === 'ABONNEMENT_INTROUVABLE' ? 'RESSOURCE_INTROUVABLE' : 'TRANSITION_INTERDITE',
+        detail:
+          detailPg ??
+          (message === 'ABONNEMENT_INTROUVABLE' ? 'Abonnement introuvable.' : 'Action impossible.'),
+        statut: message === 'ABONNEMENT_INTROUVABLE' ? 404 : 422,
+      };
+    }
     if (err.code === 'SG006' || message.includes('CODE_BIEN_IMMUABLE')) {
       return {
         code: 'CODE_BIEN_IMMUABLE',

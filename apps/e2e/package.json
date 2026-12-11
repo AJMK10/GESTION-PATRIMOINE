@@ -1,0 +1,14 @@
+{
+  "name": "@sigp/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Parcours Playwright visibles (navigateur affiché, frappe ralentie) pour suivre les workflows SIGP.",
+  "scripts": {
+    "parcours": "playwright test --headed",
+    "parcours:rapport": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}

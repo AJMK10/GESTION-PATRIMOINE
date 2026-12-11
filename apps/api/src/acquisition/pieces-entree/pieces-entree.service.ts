@@ -9,6 +9,7 @@ import { MasqueCodeService } from '../../referentiel/parametres/masque-code.serv
 import { type ContexteTrace, JournalService } from '../../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../../socle/base-de-donnees.service.js';
 import { aLaPermission, type Acteur } from '../../socle/identite/acteur.js';
+import { MoteurEcritures } from '../../socle/comptabilite/moteur-ecritures.service.js';
 import { NotificationsService } from '../../socle/notifications/notifications.service.js';
 import { NumerotationService } from '../../socle/numerotation/numerotation.service.js';
 import {
@@ -47,7 +48,20 @@ export type CreationPieceEntreeComplete = CreationPieceEntree & {
   dateActe?: string;
   referenceActe?: string;
   tiers?: string;
+  /** Bordereau inter-entités du cédant repris par ce transfert entrant (ENT-01, Q-36). */
+  pieceMouvementOrigineId?: string;
 };
+
+/** Bordereau inter-entités reçu par l'entité, disponible pour un transfert entrant. */
+export interface BordereauTransfertRecu {
+  id: string;
+  numero: string | null;
+  entiteCedanteId: string;
+  statut: string;
+  dateEffet: string;
+  dateReception: string | null;
+  nombreBiens: number;
+}
 
 interface PieceDb {
   id: string;
@@ -69,6 +83,8 @@ interface PieceDb {
   reference_acte: string | null;
   date_acte: string | null;
   methode_estimation_id: string | null;
+  piece_mouvement_origine_id: string | null;
+  entite_cedante_id: string | null;
   initie_par: string;
   soumis_le: Date | null;
   valide_par: string | null;
@@ -99,6 +115,7 @@ interface LigneDb {
   mode_gestion: string;
   duree_mois: number | null;
   seuil: string | null;
+  tva_recuperable: boolean;
 }
 
 /** PV de réception (US-021) et entrées hors achat (US-022). */
@@ -110,6 +127,7 @@ export class PiecesEntreeService {
     @Inject(NumerotationService) private readonly numeros: NumerotationService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
     @Inject(MasqueCodeService) private readonly masques: MasqueCodeService,
+    @Inject(MoteurEcritures) private readonly ecritures: MoteurEcritures,
   ) {}
 
   async lister(
@@ -146,6 +164,94 @@ export class PiecesEntreeService {
       for (const row of ids.rows) donnees.push(await this.vue(client, entiteId, row.id));
       return { donnees, page: filtres.page, taille: filtres.taille, total: Number(total.rows[0]?.n ?? 0) };
     });
+  }
+
+  /** Bordereaux inter-entités destinés à l'entité et pas encore repris (ENT-01, Q-36). */
+  async bordereauxTransfertRecus(entiteId: string): Promise<BordereauTransfertRecu[]> {
+    return this.base.avecEntites([entiteId], async (client) => {
+      const res = await client.query<{
+        id: string;
+        numero: string | null;
+        entite_id: string;
+        statut: string;
+        date_effet: string;
+        date_reception: string | null;
+        nombre: number;
+      }>(
+        `SELECT p.id, p.numero, p.entite_id, p.statut, p.date_effet::text, p.date_reception::text,
+                (SELECT count(*)::int FROM mouvement.ligne_mouvement l WHERE l.piece_id = p.id) AS nombre
+         FROM mouvement.piece_mouvement p
+         WHERE p.entite_destination_id = $1 AND p.type_piece = 'BORDEREAU_TRANSFERT'
+           AND p.type_transfert = 'INTER_ENTITES' AND p.statut IN ('VALIDE', 'EXPEDIE', 'RECEPTIONNE')
+           AND NOT EXISTS (SELECT 1 FROM acquisition.piece_entree e
+                           WHERE e.piece_mouvement_origine_id = p.id AND e.statut NOT IN ('REJETEE', 'ANNULEE'))
+         ORDER BY p.date_effet DESC, p.numero`,
+        [entiteId],
+      );
+      return res.rows.map((r) => ({
+        id: r.id,
+        numero: r.numero,
+        entiteCedanteId: r.entite_id,
+        statut: r.statut,
+        dateEffet: r.date_effet,
+        dateReception: r.date_reception,
+        nombreBiens: r.nombre,
+      }));
+    });
+  }
+
+  /** Le transfert entrant reprend un bordereau inter-entités destiné à l'entité, une seule fois. */
+  private async controlerBordereauOrigine(
+    client: PoolClient,
+    entiteId: string,
+    mode: string,
+    bordereauId: string,
+  ): Promise<{ id: string; entite_id: string; numero: string | null }> {
+    if (mode !== 'TRANSFERT_ENTRANT') {
+      throw new ErreurMetier(
+        'REQUETE_INVALIDE',
+        'Seul un transfert entrant peut reprendre un bordereau de transfert.',
+      );
+    }
+    const res = await client.query<{
+      id: string;
+      entite_id: string;
+      numero: string | null;
+      statut: string;
+      type_piece: string;
+      type_transfert: string | null;
+      entite_destination_id: string | null;
+    }>(
+      `SELECT id, entite_id, numero, statut, type_piece, type_transfert, entite_destination_id
+       FROM mouvement.piece_mouvement WHERE id = $1`,
+      [bordereauId],
+    );
+    const b = res.rows[0];
+    if (!b || b.entite_destination_id !== entiteId) {
+      throw new ErreurMetier(
+        'RESSOURCE_INTROUVABLE',
+        'Bordereau de transfert introuvable pour cette entité.',
+      );
+    }
+    if (b.type_piece !== 'BORDEREAU_TRANSFERT' || b.type_transfert !== 'INTER_ENTITES') {
+      throw new ErreurMetier('REQUETE_INVALIDE', 'Le bordereau doit être un transfert inter-entités.');
+    }
+    if (!['VALIDE', 'EXPEDIE', 'RECEPTIONNE'].includes(b.statut)) {
+      throw new ErreurMetier('TRANSITION_INTERDITE', 'Ce bordereau n’a pas encore été validé par le cédant.');
+    }
+    const deja = await client.query(
+      `SELECT 1 FROM acquisition.piece_entree
+       WHERE piece_mouvement_origine_id = $1 AND statut NOT IN ('REJETEE', 'ANNULEE')`,
+      [bordereauId],
+    );
+    if (deja.rowCount) {
+      throw new ErreurMetier(
+        'BORDEREAU_DEJA_REPRIS',
+        'Ce bordereau est déjà repris par une autre pièce d’entrée.',
+        { regle: 'ENT-01' },
+      );
+    }
+    return { id: b.id, entite_id: b.entite_id, numero: b.numero };
   }
 
   async lire(entiteId: string, id: string): Promise<PieceEntree> {
@@ -199,7 +305,17 @@ export class PiecesEntreeService {
               'Sans commande : fournisseur, n° et date de facture sont obligatoires.',
             );
           }
-        } else if (tiersObligatoire(mode) && !fournisseurId && !corps.tiers?.trim()) {
+        }
+        const bordereau = corps.pieceMouvementOrigineId
+          ? await this.controlerBordereauOrigine(client, entiteId, mode, corps.pieceMouvementOrigineId)
+          : null;
+        if (
+          mode !== 'ACHAT' &&
+          !bordereau &&
+          tiersObligatoire(mode) &&
+          !fournisseurId &&
+          !corps.tiers?.trim()
+        ) {
           throw new ErreurMetier(
             'REQUETE_INVALIDE',
             'Le tiers (donateur, apporteur, cédant…) est obligatoire.',
@@ -218,8 +334,9 @@ export class PiecesEntreeService {
           `INSERT INTO acquisition.piece_entree
              (entite_id, type_piece, mode_entree, commande_id, fournisseur_id, numero_facture, date_facture,
               date_reception, date_acquisition, localisation_id, devise, taux_change,
-              reference_acte, date_acte, methode_estimation_id, initie_par, cree_par)
-           VALUES ($1,$2,$3,$4,$5,$6,$7::date,$8::date,$9::date,$10,$11,$12::numeric,$13,$14::date,$15,$16,$16)
+              reference_acte, date_acte, methode_estimation_id, initie_par, cree_par,
+              piece_mouvement_origine_id, entite_cedante_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7::date,$8::date,$9::date,$10,$11,$12::numeric,$13,$14::date,$15,$16,$16,$17,$18)
            RETURNING id`,
           [
             entiteId,
@@ -234,10 +351,12 @@ export class PiecesEntreeService {
             corps.localisationReceptionId,
             devise,
             taux,
-            corps.referenceActe ?? corps.tiers ?? null,
+            corps.referenceActe ?? corps.tiers ?? bordereau?.numero ?? null,
             corps.dateActe ?? null,
             corps.methodeEstimationId ?? null,
             utilisateurId,
+            bordereau?.id ?? null,
+            bordereau?.entite_id ?? null,
           ],
         );
         const pieceId = piece.rows[0]!.id;
@@ -621,13 +740,15 @@ export class PiecesEntreeService {
       mode_gestion: string;
       seuil: string | null;
       duree: number | null;
+      tva_recuperable: boolean;
     }>(
       `SELECT c.id, c.mode_gestion,
               p.seuil_immobilisation::text AS seuil,
-              pl.duree_mois AS duree
+              pl.duree_mois AS duree,
+              coalesce(p.tva_recuperable, true) AS tva_recuperable
        FROM referentiel.categorie c
        LEFT JOIN LATERAL (
-         SELECT seuil_immobilisation FROM referentiel.parametre_comptable_categorie
+         SELECT seuil_immobilisation, tva_recuperable FROM referentiel.parametre_comptable_categorie
          WHERE categorie_id = c.id AND statut = 'VALIDE' AND date_effet <= current_date
          ORDER BY date_effet DESC LIMIT 1
        ) p ON true
@@ -688,7 +809,10 @@ export class PiecesEntreeService {
 
     const frais = Number(ligne.fraisAccessoires ?? '0');
     const ht = Number(ligne.prixUnitaireHt) * conforme;
-    const valeurOrigine = ((ht + frais) * taux).toFixed(2);
+    // RG-CPT-11 : la TVA non récupérable (catégorie non assujettie) est capitalisée dans la valeur d'origine ;
+    // la TVA déductible est comptabilisée séparément (compte de TVA de l'entité) lors de la validation.
+    const tvaNonRecuperable = cat.rows[0]!.tva_recuperable ? 0 : Number(ligne.montantTva ?? '0');
+    const valeurOrigine = ((ht + frais + tvaNonRecuperable) * taux).toFixed(2);
     const seuil = Number(cat.rows[0]!.seuil);
     const duree = ligne.dureeUtiliteMois ?? cat.rows[0]!.duree ?? 0;
     const valeurUnitaire =
@@ -765,12 +889,26 @@ export class PiecesEntreeService {
     const valeurParFiche = lot
       ? ligne.valeur_origine
       : (Number(ligne.valeur_origine) / Number(ligne.quantite_conforme)).toFixed(2);
+    // TVA déductible (RG-CPT-11) : non capitalisée (contrairement à la TVA non récupérable, déjà
+    // incluse dans valeur_origine), convertie en devise de tenue, répartie comme la valeur d'origine.
+    const tauxConversion = piece.devise === 'XOF' ? 1 : Number(piece.tauxChange ?? '1');
+    const tvaDeductibleTotale = ligne.tva_recuperable ? Number(ligne.tva ?? '0') * tauxConversion : 0;
+    const tvaDeductibleParFiche = lot
+      ? tvaDeductibleTotale.toFixed(2)
+      : (tvaDeductibleTotale / Number(ligne.quantite_conforme)).toFixed(2);
+    const montantTtcParFiche = (Number(valeurParFiche) + Number(tvaDeductibleParFiche)).toFixed(2);
 
     const mode = piece.modeEntree ?? 'ACHAT';
     const evenement = evenementComptable(mode);
     for (let i = 0; i < nb; i += 1) {
       if (ligne.nature_calculee === 'IMMOBILISATION' && inscritALactif(mode) && evenement) {
-        await this.assurerSchemaAcquisition(client, entiteId, ligne.categorie_id, evenement);
+        await this.ecritures.assurerRegle(
+          client,
+          entiteId,
+          evenement,
+          ligne.categorie_id,
+          piece.dateReception,
+        );
       }
       const codeBien = await this.masques.genererCodeBien(client, entiteId, {
         categorieId: ligne.categorie_id,
@@ -831,16 +969,52 @@ export class PiecesEntreeService {
         contexte,
       );
       if (ligne.nature_calculee === 'IMMOBILISATION' && inscritALactif(mode) && evenement) {
-        await this.genererEcriture(
-          client,
+        const bienId = bien.rows[0]!.id;
+        // AJ-01 : un bien reçu en don ou legs est financé par une subvention d'investissement (compte 14),
+        // reprise au résultat au rythme de l'amortissement.
+        let compteSubvention: string | undefined;
+        if (mode === 'DON' || mode === 'LEGS') {
+          compteSubvention = '1418';
+          await client.query(
+            `INSERT INTO comptabilite.subvention_investissement
+               (entite_id, bien_id, origine, organisme, compte, montant, date_octroi, source_type, source_id, cree_par)
+             SELECT $1, $2, $3,
+                    left(coalesce(f.raison_sociale, p.reference_acte, 'Donateur non précisé'), 200),
+                    $4, $5::numeric, $6::date, 'PIECE_ENTREE', p.id, $7
+             FROM acquisition.piece_entree p
+             LEFT JOIN referentiel.fournisseur f ON f.id = p.fournisseur_id
+             WHERE p.id = $8 AND $5::numeric > 0
+             ON CONFLICT DO NOTHING`,
+            [
+              entiteId,
+              bienId,
+              mode,
+              compteSubvention,
+              valeurParFiche,
+              piece.dateReception,
+              utilisateurId,
+              piece.id,
+            ],
+          );
+        }
+        await this.ecritures.generer(client, {
           entiteId,
-          piece,
-          bien.rows[0]!.id,
-          valeurParFiche,
-          ligne.categorie_id,
-          utilisateurId,
           evenement,
-        );
+          categorieId: ligne.categorie_id,
+          bienId,
+          dateComptable: piece.dateReception,
+          sourceType: 'PIECE_ENTREE',
+          sourceId: piece.id,
+          libelle: `${codeBien} ${ligne.libelle}`,
+          montants: {
+            VALEUR_ORIGINE: valeurParFiche,
+            TVA_DEDUCTIBLE: tvaDeductibleParFiche,
+            MONTANT_TTC: montantTtcParFiche,
+          },
+          ...(compteSubvention ? { comptes: { COMPTE_SUBVENTION: compteSubvention } } : {}),
+          tiers: { FOURNISSEUR: piece.fournisseurId ?? null },
+          utilisateurId,
+        });
       }
     }
   }
@@ -867,130 +1041,6 @@ export class PiecesEntreeService {
       [id],
     );
     if (!r.rows[0]) throw new ErreurMetier('REQUETE_INVALIDE', 'Méthode d’estimation introuvable.');
-  }
-
-  private async assurerSchemaAcquisition(
-    client: PoolClient,
-    entiteId: string,
-    categorieId: string,
-    evenement: string,
-  ): Promise<void> {
-    const regle = await client.query<{ id: string; sans_ecriture: boolean }>(
-      `SELECT r.id, r.sans_ecriture
-       FROM comptabilite.regle_schema_comptable r
-       JOIN comptabilite.schema_comptable s ON s.id = r.schema_id
-       WHERE s.entite_id = $1 AND s.statut = 'VALIDE' AND s.date_effet <= current_date
-         AND r.evenement_comptable = $3
-         AND (r.categorie_id IS NULL OR r.categorie_id = $2)
-       ORDER BY r.categorie_id NULLS LAST, s.date_effet DESC
-       LIMIT 1`,
-      [entiteId, categorieId, evenement],
-    );
-    if (!regle.rows[0] || regle.rows[0]!.sans_ecriture) {
-      throw new ErreurMetier(
-        'SCHEMA_COMPTABLE_INCOMPLET',
-        `Schéma comptable incomplet pour l’événement ${evenement}.`,
-        { regle: 'RG-CPT-09' },
-      );
-    }
-  }
-
-  private async genererEcriture(
-    client: PoolClient,
-    entiteId: string,
-    piece: PieceEntree,
-    bienId: string,
-    montant: string,
-    categorieId: string,
-    utilisateurId: string,
-    evenement: string,
-  ): Promise<void> {
-    const schema = await client.query<{ schema_id: string; regle_id: string }>(
-      `SELECT s.id AS schema_id, r.id AS regle_id
-       FROM comptabilite.schema_comptable s
-       JOIN comptabilite.regle_schema_comptable r ON r.schema_id = s.id
-       WHERE s.entite_id = $1 AND s.statut = 'VALIDE' AND s.date_effet <= current_date
-         AND r.evenement_comptable = $3
-         AND (r.categorie_id IS NULL OR r.categorie_id = $2) AND NOT r.sans_ecriture
-       ORDER BY r.categorie_id NULLS LAST, s.date_effet DESC LIMIT 1`,
-      [entiteId, categorieId, evenement],
-    );
-    if (!schema.rows[0]) return;
-    const periode = await client.query<{ id: string }>(
-      `SELECT id FROM comptabilite.periode
-       WHERE entite_id = $1 AND statut = 'OUVERTE'
-         AND $2::date BETWEEN date_debut AND date_fin
-       LIMIT 1`,
-      [entiteId, piece.dateReception],
-    );
-    if (!periode.rows[0]) {
-      throw new ErreurMetier('PERIODE_CLOTUREE', 'Aucune période ouverte pour la date de réception.', {
-        regle: 'RG-T06',
-      });
-    }
-    const comptes = await client.query<{
-      sens: string;
-      variable_compte: string | null;
-      compte_fixe: string | null;
-    }>(
-      `SELECT sens, variable_compte, compte_fixe FROM comptabilite.ligne_regle_schema
-       WHERE regle_id = $1 ORDER BY rang`,
-      [schema.rows[0]!.regle_id],
-    );
-    const param = await client.query<{
-      compte_immobilisation: string | null;
-    }>(
-      `SELECT compte_immobilisation FROM referentiel.parametre_comptable_categorie
-       WHERE categorie_id = $1 AND statut = 'VALIDE' ORDER BY date_effet DESC LIMIT 1`,
-      [categorieId],
-    );
-    const annee = piece.dateReception.slice(0, 4);
-    const seq = await this.numeros.prochain(client, entiteId, 'ECRITURE', annee);
-    const numero = `ECR-${annee}-${seq.padStart(6, '0')}`;
-    const ecriture = await client.query<{ id: string }>(
-      `INSERT INTO comptabilite.ecriture
-         (entite_id, numero, evenement_comptable, date_comptable, periode_id, journal, libelle,
-          devise, source_type, source_id, bien_id, schema_id, cree_par)
-       VALUES ($1,$2,$3,$4::date,$5,'OD','Entrée patrimoine','XOF','PIECE_ENTREE',$6,$7,$8,$9)
-       RETURNING id`,
-      [
-        entiteId,
-        numero,
-        evenement,
-        piece.dateReception,
-        periode.rows[0]!.id,
-        piece.id,
-        bienId,
-        schema.rows[0]!.schema_id,
-        utilisateurId,
-      ],
-    );
-    let rang = 1;
-    for (const ligne of comptes.rows) {
-      const compte =
-        ligne.variable_compte === 'COMPTE_IMMOBILISATION'
-          ? param.rows[0]?.compte_immobilisation
-          : ligne.compte_fixe;
-      if (!compte) {
-        throw new ErreurMetier('SCHEMA_COMPTABLE_INCOMPLET', 'Compte non résolu pour l’écriture.');
-      }
-      await client.query(
-        `INSERT INTO comptabilite.ligne_ecriture
-           (entite_id, ecriture_id, rang, compte, debit, credit, libelle, cree_par)
-         VALUES ($1,$2,$3,$4,$5::numeric,$6::numeric,$7,$8)`,
-        [
-          entiteId,
-          ecriture.rows[0]!.id,
-          rang,
-          compte,
-          ligne.sens === 'DEBIT' ? montant : '0',
-          ligne.sens === 'CREDIT' ? montant : '0',
-          'Acquisition',
-          utilisateurId,
-        ],
-      );
-      rang += 1;
-    }
   }
 
   private async controlerPlafonds(client: PoolClient, entiteId: string, pieceId: string): Promise<void> {
@@ -1090,9 +1140,15 @@ export class PiecesEntreeService {
       `SELECT l.id, l.ligne_commande_id, l.categorie_id, l.libelle, l.quantite_recue::text, l.quantite_conforme::text,
               l.quantite_non_conforme::text, l.motif_non_conformite, l.prix_unitaire_ht::text, l.tva::text,
               l.frais_accessoires::text, l.valeur_origine::text, l.nature_calculee, c.mode_gestion,
-              NULL::integer AS duree_mois, NULL::text AS seuil
+              NULL::integer AS duree_mois, NULL::text AS seuil,
+              coalesce(p.tva_recuperable, true) AS tva_recuperable
        FROM acquisition.ligne_piece_entree l
        JOIN referentiel.categorie c ON c.id = l.categorie_id
+       LEFT JOIN LATERAL (
+         SELECT tva_recuperable FROM referentiel.parametre_comptable_categorie
+         WHERE categorie_id = c.id AND statut = 'VALIDE' AND date_effet <= current_date
+         ORDER BY date_effet DESC LIMIT 1
+       ) p ON true
        WHERE l.piece_entree_id = $1 ORDER BY l.rang`,
       [pieceId],
     );
@@ -1121,6 +1177,7 @@ export class PiecesEntreeService {
       `SELECT id, entite_id, type_piece, mode_entree, numero, numero_ordre_entree, statut, commande_id,
               fournisseur_id, numero_facture, date_facture::text, date_reception::text, date_acquisition::text,
               localisation_id, devise, taux_change::text, reference_acte, date_acte::text, methode_estimation_id,
+              piece_mouvement_origine_id, entite_cedante_id,
               initie_par, soumis_le, valide_par, valide_le,
               motif_rejet, instance_circuit_id, version, cree_le, cree_par, modifie_le, modifie_par
        FROM acquisition.piece_entree WHERE entite_id = $1 AND id = $2`,
@@ -1190,6 +1247,8 @@ export class PiecesEntreeService {
       devise: row.devise as PieceEntree['devise'],
       tauxChange: row.taux_change,
       ...(row.reference_acte ? { referenceActe: row.reference_acte } : {}),
+      ...(row.piece_mouvement_origine_id ? { pieceMouvementOrigineId: row.piece_mouvement_origine_id } : {}),
+      ...(row.entite_cedante_id ? { entiteCedanteId: row.entite_cedante_id } : {}),
       ordreEntreeNumero: row.numero_ordre_entree,
       lignes: lignes.rows.map((l) => {
         const sns = unites.rows

@@ -29,7 +29,7 @@ export const NAV_GROUPES_PAR_VUE = {
   actifs: ['etiquetage', 'iec'],
   selfservice: ['panier', 'portail'],
   inventaire: ['campagnes', 'dossiers-sortie', 'declarations-perte', 'sorties'],
-  finances: ['exercices', 'ecritures', 'valorisation', 'dotations', 'rapports', 'rapprochements'],
+  finances: ['exercices', 'ecritures', 'valorisation', 'dotations', 'rapprochements', 'schema-comptable'],
   maintenance: ['gmao', 'mro'],
   assurances: ['assurances', 'sinistres'],
   flotte: ['flotte', 'reservations', 'infractions'],
@@ -37,15 +37,26 @@ export const NAV_GROUPES_PAR_VUE = {
   services: ['demandes-equipement', 'prets', 'consolidation'],
   referentiel: [
     'organisation',
+    'axes-analytiques',
     'localisations',
     'nomenclature',
     'listes',
     'codification',
+    'cycle-de-vie',
     'fournisseurs',
     'contrats',
     'agents',
   ],
-  administration: ['imports', 'utilisateurs', 'circuits', 'pipeline', 'reprises', 'connecteurs-bi'],
+  administration: [
+    'imports',
+    'utilisateurs',
+    'circuits',
+    'modeles-documents',
+    'donnees-personnelles',
+    'pipeline',
+    'reprises',
+    'connecteurs-bi',
+  ],
 } as const satisfies Record<string, readonly string[]>;
 
 export function formaterBadgeCompteur(n: number): string | null {

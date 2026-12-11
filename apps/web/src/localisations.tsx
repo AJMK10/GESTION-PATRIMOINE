@@ -231,7 +231,7 @@ export function Localisations({ entiteId, peutGerer, peutImprimer }: Proprietes)
         <div className="ak-card-header">
           <div>
             <h1>Localisations</h1>
-            <p>Sites, bâtiments, étages et locaux (US-011).</p>
+            <p>Sites, bâtiments, étages et locaux.</p>
           </div>
           <div className="actions-groupe">
             {peutGerer && (

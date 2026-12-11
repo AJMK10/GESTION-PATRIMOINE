@@ -1,0 +1,16 @@
+{
+  "name": "@sigp/video",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Génération de la vidéo publicitaire motion design de SIGP : rendu Canvas + WebCodecs dans Chromium (Playwright), muxé en MP4 via mp4-muxer.",
+  "scripts": {
+    "video": "node render.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  },
+  "dependencies": {
+    "mp4-muxer": "^5.2.2"
+  }
+}

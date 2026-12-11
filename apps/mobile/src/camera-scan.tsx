@@ -215,12 +215,13 @@ export function CameraScan({ actif, onCode, onErreur, onInfo }: Props) {
   return (
     <div className="camera-bloc">
       <p className="aide">
-        Pointez la caméra vers le <strong>QR imprimé</strong> sur l’étiquette (pas l’écran du même téléphone).
-        Pour une capture déjà prise : bouton <strong>Photo</strong>.
+        Visez le <strong>QR code de l’étiquette</strong> dans le cadre : la lecture est automatique.
       </p>
       <div className={`visee ${prete ? 'on' : ''}`}>
         <video ref={videoRef} muted playsInline autoPlay />
-        <div className="cadre-scan" aria-hidden />
+        <div className="cadre-scan" aria-hidden>
+          <span className="ligne-scan" />
+        </div>
       </div>
       {demarrage && !prete && (
         <p className="aide">Activation de la caméra… Acceptez l’autorisation si demandé.</p>
@@ -255,10 +256,11 @@ export function CameraScan({ actif, onCode, onErreur, onInfo }: Props) {
           if (f) void lireDepuisFichier(f);
         }}
       />
-      <p className="aide">
-        Démo : imprimez l’étiquette ou affichez le PDF sur un <em>autre</em> appareil, puis scannez. Un QR
-        affiché sur le même téléphone que la caméra est rarement lisible.
-      </p>
+      {import.meta.env.DEV && (
+        <p className="aide">
+          Démo : imprimez l’étiquette ou affichez le PDF sur un <em>autre</em> appareil, puis scannez.
+        </p>
+      )}
     </div>
   );
 }

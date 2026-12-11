@@ -16,10 +16,20 @@ import type { PoolClient } from 'pg';
 
 import { type ContexteTrace, JournalService } from '../../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../../socle/base-de-donnees.service.js';
+import { MoteurEcritures } from '../../socle/comptabilite/moteur-ecritures.service.js';
 import { pdfEtiquettesBiens, type ModelePdfEtiquette } from './etiquettes-pdf.js';
 
 interface BienDb {
   id: string;
+  regime_detention: 'PROPRIETE' | 'CREDIT_BAIL' | 'MISE_A_DISPOSITION';
+  option_levee_le: string | null;
+  option_levee_reference: string | null;
+  option_levee_prix: string | null;
+  domaine: 'PUBLIC' | 'PRIVE' | null;
+  declassement_acte: string | null;
+  declassement_date: string | null;
+  declassement_motif: string | null;
+  declasse_le: Date | null;
   entite_id: string;
   code_bien: string;
   libelle: string;
@@ -94,6 +104,7 @@ export class BiensService {
   constructor(
     @Inject(BaseDeDonnees) private readonly base: BaseDeDonnees,
     @Inject(JournalService) private readonly journal: JournalService,
+    @Inject(MoteurEcritures) private readonly ecritures: MoteurEcritures,
   ) {}
 
   async lister(entiteIds: string[], filtres: FiltresListeBiens): Promise<PageBienResume> {
@@ -240,6 +251,7 @@ export class BiensService {
         'garantie',
         'attributs',
         'photoPrincipaleDocumentId',
+        'domaine',
       ]);
       for (const cle of cles) {
         if (!autorisees.has(cle)) {
@@ -263,6 +275,18 @@ export class BiensService {
           });
         }
       }
+      if (patch.domaine !== undefined) {
+        if (patch.domaine !== null && patch.domaine !== 'PUBLIC' && patch.domaine !== 'PRIVE') {
+          throw new ErreurMetier('REQUETE_INVALIDE', 'domaine : PUBLIC, PRIVE ou null.');
+        }
+        if (avant.domaine === 'PUBLIC' && patch.domaine !== 'PUBLIC') {
+          throw new ErreurMetier(
+            'DECLASSEMENT_REQUIS',
+            'Un bien du domaine public ne quitte ce domaine que par un acte de déclassement.',
+            { regle: 'INALIENABILITE_DOMAINE_PUBLIC' },
+          );
+        }
+      }
       let attributs = { ...(avant.attributs ?? {}) };
       if (patch.attributs) attributs = { ...attributs, ...patch.attributs };
       if (patch.photoPrincipaleDocumentId !== undefined) {
@@ -277,6 +301,12 @@ export class BiensService {
              modele_id = CASE WHEN $9::boolean THEN $10::uuid ELSE modele_id END,
              numero_serie = CASE WHEN $11::boolean THEN $12 ELSE numero_serie END,
              attributs = $13::jsonb,
+             domaine = CASE WHEN $15::boolean THEN $16 ELSE domaine END,
+             declassement_acte = CASE WHEN $15::boolean AND $16 IS DISTINCT FROM 'PRIVE' THEN NULL ELSE declassement_acte END,
+             declassement_date = CASE WHEN $15::boolean AND $16 IS DISTINCT FROM 'PRIVE' THEN NULL ELSE declassement_date END,
+             declassement_motif = CASE WHEN $15::boolean AND $16 IS DISTINCT FROM 'PRIVE' THEN NULL ELSE declassement_motif END,
+             declasse_par = CASE WHEN $15::boolean AND $16 IS DISTINCT FROM 'PRIVE' THEN NULL ELSE declasse_par END,
+             declasse_le = CASE WHEN $15::boolean AND $16 IS DISTINCT FROM 'PRIVE' THEN NULL ELSE declasse_le END,
              modifie_par = $14, modifie_le = now(), version = version + 1
          WHERE id = $1`,
         [
@@ -294,6 +324,8 @@ export class BiensService {
           patch.numeroSerie?.trim() || null,
           JSON.stringify(attributs),
           utilisateurId,
+          patch.domaine !== undefined,
+          patch.domaine ?? null,
         ],
       );
       if (patch.garantie?.dateFin) {
@@ -315,17 +347,265 @@ export class BiensService {
           libelle: avant.libelle,
           description: avant.description,
           numeroSerie: avant.numero_serie,
+          ...(patch.domaine !== undefined ? { domaine: avant.domaine } : {}),
         },
         {
           libelle: apres.libelle,
           ...(patch.description !== undefined ? { description: patch.description } : {}),
           ...(patch.numeroSerie !== undefined ? { numeroSerie: patch.numeroSerie } : {}),
+          ...(patch.domaine !== undefined ? { domaine: patch.domaine } : {}),
         },
         contexte,
         'Modification descriptive',
       );
       return apres;
     });
+  }
+
+  /**
+   * Déclassement (PUB-03) : un bien du domaine public passe au domaine privé sur la base d'un acte
+   * (arrêté, décision) ; il devient alors aliénable. L'acte est tracé sur le bien et au journal.
+   */
+  async declasser(
+    entiteId: string,
+    id: string,
+    versionAttendue: number,
+    utilisateurId: string,
+    demande: { acteReference: string; dateActe: string; motif: string | null },
+    contexte: ContexteTrace,
+  ): Promise<Bien> {
+    return this.base.avecEntites([entiteId], async (client) => {
+      const avant = await this.charger(client, entiteId, id);
+      if (avant.version !== versionAttendue) {
+        throw new ErreurMetier('CONFLIT_DE_VERSION', 'La version lue n’est plus à jour.');
+      }
+      if (avant.statut === 'SORTI') {
+        throw new ErreurMetier('BIEN_SORTI_LECTURE_SEULE', 'Un bien sorti n’est plus modifiable.');
+      }
+      if (avant.domaine !== 'PUBLIC') {
+        throw new ErreurMetier('TRANSITION_INTERDITE', 'Seul un bien du domaine public peut être déclassé.');
+      }
+      if (demande.dateActe > new Date().toISOString().slice(0, 10)) {
+        throw new ErreurMetier(
+          'REQUETE_INVALIDE',
+          'La date de l’acte de déclassement ne peut pas être future.',
+        );
+      }
+      await client.query(
+        `UPDATE patrimoine.bien
+         SET domaine = 'PRIVE', declassement_acte = $2, declassement_date = $3::date, declassement_motif = $4,
+             declasse_par = $5, declasse_le = now(), modifie_par = $5, modifie_le = now(), version = version + 1
+         WHERE id = $1`,
+        [id, demande.acteReference, demande.dateActe, demande.motif, utilisateurId],
+      );
+      const apres = await this.vue(client, entiteId, id);
+      await this.journal.insererModification(
+        client,
+        entiteId,
+        utilisateurId,
+        'bien',
+        id,
+        { domaine: 'PUBLIC' },
+        { domaine: 'PRIVE', acteReference: demande.acteReference, dateActe: demande.dateActe },
+        contexte,
+        demande.motif ?? 'Déclassement du domaine public',
+      );
+      return apres;
+    });
+  }
+
+  /** Levée de l'option d'achat d'un bien en crédit-bail : il passe en pleine propriété (R04, AJ-09). */
+  async leverOption(
+    entiteId: string,
+    id: string,
+    versionAttendue: number,
+    utilisateurId: string,
+    demande: { dateLevee: string; reference: string; prix: string | null },
+    contexte: ContexteTrace,
+  ): Promise<Bien> {
+    return this.base.avecEntites([entiteId], async (client) => {
+      const avant = await this.charger(client, entiteId, id);
+      if (avant.version !== versionAttendue) {
+        throw new ErreurMetier('CONFLIT_DE_VERSION', 'La version lue n’est plus à jour.');
+      }
+      if (avant.statut === 'SORTI') {
+        throw new ErreurMetier('BIEN_SORTI_LECTURE_SEULE', 'Un bien sorti n’est plus modifiable.');
+      }
+      if (avant.regime_detention !== 'CREDIT_BAIL') {
+        throw new ErreurMetier(
+          'TRANSITION_INTERDITE',
+          'Seul un bien en crédit-bail admet une levée d’option.',
+          {
+            regle: 'AJ-09',
+          },
+        );
+      }
+      this.controlerDateActe(demande.dateLevee, avant.date_acquisition, 'de levée d’option');
+      await client.query(
+        `UPDATE patrimoine.bien
+         SET regime_detention = 'PROPRIETE', option_levee_le = $2::date, option_levee_reference = $3,
+             option_levee_prix = $4::numeric, modifie_par = $5, modifie_le = now(), version = version + 1
+         WHERE id = $1`,
+        [id, demande.dateLevee, demande.reference, demande.prix, utilisateurId],
+      );
+      // ENT-03 (IFRS 16) : la levée d'option met fin au contrat de location ; la dette locative
+      // (normalement déjà amortie à ce stade) est close sans écriture complémentaire.
+      await client.query(
+        `UPDATE comptabilite.dette_locative
+         SET statut = 'SOLDEE', modifie_par = $2, modifie_le = now(), version = version + 1
+         WHERE bien_id = $1 AND statut = 'ACTIVE'`,
+        [id, utilisateurId],
+      );
+      const apres = await this.vue(client, entiteId, id);
+      await this.journal.insererModification(
+        client,
+        entiteId,
+        utilisateurId,
+        'bien',
+        id,
+        { regimeDetention: 'CREDIT_BAIL' },
+        { regimeDetention: 'PROPRIETE', optionLevee: apres.optionLevee },
+        contexte,
+        'Levée de l’option d’achat du crédit-bail',
+      );
+      return apres;
+    });
+  }
+
+  /**
+   * Restitution au bailleur ou au propriétaire en fin de contrat (T29, T30, AJ-09) : sortie de
+   * l'actif sans cession. Crédit-bail (inscrit à l'actif) : plan arrêté et écriture de sortie ;
+   * mise à disposition (hors actif) : aucune écriture.
+   */
+  async restituer(
+    entiteId: string,
+    id: string,
+    versionAttendue: number,
+    utilisateurId: string,
+    demande: { dateRestitution: string; reference: string; motif: string | null },
+    contexte: ContexteTrace,
+  ): Promise<Bien> {
+    return this.base.avecEntites([entiteId], async (client) => {
+      const avant = await this.charger(client, entiteId, id);
+      if (avant.version !== versionAttendue) {
+        throw new ErreurMetier('CONFLIT_DE_VERSION', 'La version lue n’est plus à jour.');
+      }
+      if (avant.regime_detention === 'PROPRIETE') {
+        throw new ErreurMetier(
+          'RESTITUTION_BIEN_EN_PROPRIETE',
+          'Un bien détenu en pleine propriété ne se restitue pas : il sort par réforme.',
+          { regle: 'AJ-09' },
+        );
+      }
+      if (avant.statut !== 'EN_SERVICE' && avant.statut !== 'EN_STOCK') {
+        throw new ErreurMetier(
+          'BIEN_TRANSITION_INTERDITE',
+          `Un bien « ${avant.statut} » ne peut pas être restitué : il doit être en service ou en stock (prêt, transit ou maintenance à clore d’abord).`,
+          { regle: 'AJ-09' },
+        );
+      }
+      const engage = await client.query<{ engagement_piece_id: string | null }>(
+        `SELECT engagement_piece_id FROM patrimoine.bien WHERE id = $1`,
+        [id],
+      );
+      if (engage.rows[0]?.engagement_piece_id) {
+        throw new ErreurMetier('BIEN_DEJA_ENGAGE', 'Le bien est engagé dans une pièce en cours.');
+      }
+      this.controlerDateActe(demande.dateRestitution, avant.date_acquisition, 'de restitution');
+      const periode = await client.query(
+        `SELECT 1 FROM comptabilite.periode
+         WHERE entite_id = $1 AND statut = 'OUVERTE' AND $2::date BETWEEN date_debut AND date_fin`,
+        [entiteId, demande.dateRestitution],
+      );
+      if (!periode.rows[0]) {
+        throw new ErreurMetier('PERIODE_CLOTUREE', 'Aucune période ouverte à la date de restitution.', {
+          regle: 'RG-T06',
+        });
+      }
+      const compta = await client.query<{ cumul: string }>(
+        `SELECT coalesce((SELECT p.cumul_initial + coalesce((
+                   SELECT sum(l.dotation) FROM comptabilite.ligne_amortissement l
+                   WHERE l.plan_id = p.id AND l.statut = 'COMPTABILISEE'), 0)
+                 FROM comptabilite.plan_amortissement p
+                 WHERE p.bien_id = $1 AND p.type_plan = 'COMPTABLE' AND p.courant LIMIT 1), 0)::text AS cumul`,
+        [id],
+      );
+      const brut = Number(avant.valeur_origine);
+      const cumul = Math.min(Number(compta.rows[0]?.cumul ?? 0), brut);
+      await client.query(
+        `UPDATE mouvement.affectation
+         SET date_fin = $2::date, modifie_par = $3, modifie_le = now(), version = version + 1
+         WHERE bien_id = $1 AND date_fin IS NULL`,
+        [id, demande.dateRestitution, utilisateurId],
+      );
+      await client.query(
+        `UPDATE patrimoine.bien
+         SET statut = 'SORTI', mode_sortie = 'RESTITUTION', date_sortie = $2::date,
+             modifie_par = $3, modifie_le = now(), version = version + 1
+         WHERE id = $1`,
+        [id, demande.dateRestitution, utilisateurId],
+      );
+      await client.query(
+        `UPDATE comptabilite.plan_amortissement
+         SET statut = 'ARRETE', date_arret = $2::date, courant = false,
+             modifie_par = $3, modifie_le = now(), version = version + 1
+         WHERE bien_id = $1 AND courant AND statut = 'ACTIF'`,
+        [id, demande.dateRestitution, utilisateurId],
+      );
+      if (avant.regime_detention === 'CREDIT_BAIL' && brut > 0) {
+        await this.ecritures.generer(client, {
+          entiteId,
+          evenement: 'SORTIE',
+          categorieId: avant.categorie_id,
+          bienId: id,
+          dateComptable: demande.dateRestitution,
+          sourceType: 'RESTITUTION_BIEN',
+          sourceId: id,
+          libelle: `${avant.code_bien} restitution ${demande.reference}`.slice(0, 200),
+          montants: {
+            VALEUR_ORIGINE: brut.toFixed(2),
+            CUMUL_AMORTISSEMENTS: cumul.toFixed(2),
+            VNC: (brut - cumul).toFixed(2),
+          },
+          utilisateurId,
+        });
+        // ENT-03 (IFRS 16) : la restitution met fin au contrat, la dette locative résiduelle n'est
+        // plus suivie (pas d'écriture de décomptabilisation : hors périmètre de cette itération).
+        await client.query(
+          `UPDATE comptabilite.dette_locative
+           SET statut = 'RESILIEE', modifie_par = $2, modifie_le = now(), version = version + 1
+           WHERE bien_id = $1 AND statut = 'ACTIVE'`,
+          [id, utilisateurId],
+        );
+      }
+      const apres = await this.vue(client, entiteId, id);
+      await this.journal.insererModification(
+        client,
+        entiteId,
+        utilisateurId,
+        'bien',
+        id,
+        { statut: avant.statut },
+        {
+          statut: 'SORTI',
+          modeSortie: 'RESTITUTION',
+          dateSortie: demande.dateRestitution,
+          reference: demande.reference,
+        },
+        contexte,
+        demande.motif ?? 'Restitution en fin de contrat',
+      );
+      return apres;
+    });
+  }
+
+  private controlerDateActe(date: string, dateAcquisition: string, nature: string): void {
+    if (date > new Date().toISOString().slice(0, 10)) {
+      throw new ErreurMetier('REQUETE_INVALIDE', `La date ${nature} ne peut pas être future.`);
+    }
+    if (date < dateAcquisition) {
+      throw new ErreurMetier('REQUETE_INVALIDE', `La date ${nature} précède l’entrée du bien.`);
+    }
   }
 
   async exporter(
@@ -1098,7 +1378,9 @@ export class BiensService {
               END AS detenteur_libelle,
               b.site_id, b.bien_parent_id, b.type_lien_parent, b.verrou_comptable,
               c.type_etiquette, b.version, b.cree_le, b.cree_par, b.modifie_le, b.modifie_par,
-              coalesce(b.attributs, '{}'::jsonb) AS attributs
+              coalesce(b.attributs, '{}'::jsonb) AS attributs,
+              b.domaine, b.declassement_acte, b.declassement_date::text, b.declassement_motif, b.declasse_le,
+              b.regime_detention, b.option_levee_le::text, b.option_levee_reference, b.option_levee_prix::text
        FROM patrimoine.bien b
        JOIN referentiel.entite e ON e.id = b.entite_id
        JOIN referentiel.categorie c ON c.id = b.categorie_id
@@ -1200,6 +1482,24 @@ export class BiensService {
             },
           }
         : {}),
+      regimeDetention: row.regime_detention,
+      optionLevee: row.option_levee_le
+        ? {
+            date: row.option_levee_le,
+            reference: row.option_levee_reference ?? '',
+            prix: row.option_levee_prix,
+          }
+        : null,
+      domaine: row.domaine,
+      declassement:
+        row.declassement_acte && row.declassement_date
+          ? {
+              acteReference: row.declassement_acte,
+              dateActe: row.declassement_date,
+              motif: row.declassement_motif,
+              ...(row.declasse_le ? { declasseLe: row.declasse_le.toISOString() } : {}),
+            }
+          : null,
       version: row.version,
       creeLe: row.cree_le.toISOString(),
       creePar: row.cree_par,
@@ -1227,7 +1527,9 @@ export class BiensService {
               END AS detenteur_libelle,
               b.site_id, b.bien_parent_id, b.type_lien_parent, b.verrou_comptable,
               c.type_etiquette, b.version, b.cree_le, b.cree_par, b.modifie_le, b.modifie_par,
-              coalesce(b.attributs, '{}'::jsonb) AS attributs
+              coalesce(b.attributs, '{}'::jsonb) AS attributs,
+              b.domaine, b.declassement_acte, b.declassement_date::text, b.declassement_motif, b.declasse_le,
+              b.regime_detention, b.option_levee_le::text, b.option_levee_reference, b.option_levee_prix::text
        FROM patrimoine.bien b
        JOIN referentiel.entite e ON e.id = b.entite_id
        JOIN referentiel.categorie c ON c.id = b.categorie_id

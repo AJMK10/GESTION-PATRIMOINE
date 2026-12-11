@@ -7,7 +7,7 @@ Front : http://localhost:5173 — API : http://localhost:3300
 
 1. `docker compose -f infra/docker-compose.yml up -d`
 2. `cp apps/api/.env.exemple apps/api/.env` puis `pnpm --filter @sigp/api dev` et `pnpm --filter @sigp/web dev`
-3. Première connexion éventuelle : jeton démo `SIGP-INIT-DEV` (si demandé)
+3. Première connexion éventuelle : jeton démo `SIGP-INIT-DEV` (si demandé ; **refusé si `NODE_ENV=production`**, sauf `SIGP_AUTORISER_JETON_DEMO=true`)
 
 ## Enchaînement (≈ 15 min)
 

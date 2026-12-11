@@ -91,7 +91,8 @@ export function Imports({ entiteId, peutExecuter }: Proprietes) {
           <div>
             <h1>Imports</h1>
             <p>
-              Contrôle à blanc ou chargement CSV — agents, structures, localisations, fournisseurs (US-019).
+              Import CSV des agents, structures, localisations et fournisseurs, avec contrôle à blanc avant
+              chargement.
             </p>
           </div>
           {peutExecuter && (

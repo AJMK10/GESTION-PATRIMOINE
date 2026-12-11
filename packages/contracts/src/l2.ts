@@ -417,6 +417,64 @@ export type PageConsolidation = {
   mention: string;
 };
 
+/** Consolidation de groupe des immobilisations (ENT-01). Montants en chaînes décimales. */
+export type MontantsConsolides = { brut: string; amortissements: string; vnc: string };
+
+export type OrigineTauxConsolidation = 'IDENTITE' | 'SAISIE' | 'IMPORT' | 'PARITE_FIXE';
+
+export type ContributionEntiteConsolidation = {
+  entiteId: string;
+  code: string;
+  raisonSociale: string;
+  deviseTenue: string;
+  taux: string | null;
+  origineTaux: OrigineTauxConsolidation | null;
+  dateTaux: string | null;
+  nombreBiens: number;
+  local: MontantsConsolides;
+  converti: MontantsConsolides | null;
+};
+
+export type EliminationIntraGroupe = {
+  type: 'MARGE_INTERNE' | 'DOUBLE_COMPTE';
+  bordereauId: string;
+  bordereauNumero: string | null;
+  pieceEntreeId: string;
+  pieceEntreeNumero: string | null;
+  cedant: string;
+  receveur: string;
+  dateTransfert: string;
+  nombreBiens: number;
+  vncCedee: string | null;
+  valeurEntree: string | null;
+  marge: string | null;
+  amortissementMarge: string | null;
+  ajustement: MontantsConsolides;
+};
+
+export type AnomalieConsolidation = {
+  type: 'TAUX_MANQUANT' | 'TRANSFERT_SANS_ENTREE';
+  message: string;
+  entiteCode?: string;
+  bordereauNumero?: string | null;
+  montant?: string | null;
+};
+
+export type ConsolidationGroupe = {
+  groupe: { id: string; code: string; libelle: string };
+  dateArrete: string;
+  devise: string;
+  decimales: number;
+  methode: 'COURS_DE_CLOTURE';
+  statut: 'COMPLETE' | 'PARTIELLE' | 'INCOMPLETE';
+  entites: ContributionEntiteConsolidation[];
+  horsPerimetre: { entiteId: string; code: string; raisonSociale: string }[];
+  eliminations: EliminationIntraGroupe[];
+  anomalies: AnomalieConsolidation[];
+  totaux: { cumul: MontantsConsolides; eliminations: MontantsConsolides; consolide: MontantsConsolides };
+  mention: string;
+};
+
 export type TypeEvenementVehicule =
   'MISSION' | 'CARBURANT' | 'CONTROLE' | 'SINISTRE' | 'AFFECTATION' | 'ENTRETIEN';
 
@@ -718,4 +776,29 @@ export type FeatureCollectionGeoJson = {
     geometry: { type: 'Point'; coordinates: [number, number] } | null;
     properties: Record<string, unknown>;
   }>;
+};
+
+/** Cycle de vie documenté (AJ-09, AJ-10) : statuts à libellé unique et transitions autorisées. */
+export type StatutCycleVie = {
+  objet: 'BIEN' | 'IMMOBILISATION_EN_COURS' | 'REGIME';
+  code: string;
+  libelle: string;
+  description: string;
+  ordre: number;
+  terminal: boolean;
+};
+
+export type TransitionCycleVie = {
+  code: string;
+  de: string | null;
+  vers: string;
+  declencheur: string;
+  modeSortieRequis: string | null;
+  source: string;
+};
+
+export type CycleDeVie = {
+  statuts: StatutCycleVie[];
+  transitions: TransitionCycleVie[];
+  transitionsRegime: TransitionCycleVie[];
 };

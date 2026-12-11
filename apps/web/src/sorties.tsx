@@ -122,7 +122,7 @@ export function Sorties({ entiteId, onNaviguer }: Proprietes) {
         <div className="ak-card-header">
           <div>
             <h1>Sorties</h1>
-            <p>Registre des exécutions (US-082) — biens sortis après réforme ou perte / vol.</p>
+            <p>Registre des biens sortis du patrimoine après réforme, cession, perte ou vol.</p>
           </div>
           <label className="filtre-inline">
             Statut

@@ -21,6 +21,9 @@ function uuidEvenement(cle: string): string {
 }
 
 /** Déclarations de perte / vol (US-083 T1). */
+
+/** Statuts depuis lesquels un bien peut être déclaré perdu ou volé (T11, T23, T24, T25). */
+const STATUTS_DECLARABLES = new Set(['EN_SERVICE', 'EN_STOCK', 'EN_TRANSIT', 'EN_PRET']);
 @Injectable()
 export class DeclarationsPerteService {
   constructor(
@@ -99,7 +102,7 @@ export class DeclarationsPerteService {
           [entiteId, demande.bienId],
         );
         if (!bien.rows[0]) throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Bien introuvable.');
-        if (!['EN_SERVICE', 'EN_STOCK', 'EN_TRANSIT', 'EN_PRET'].includes(bien.rows[0]!.statut)) {
+        if (!STATUTS_DECLARABLES.has(bien.rows[0]!.statut)) {
           throw new ErreurMetier('BIEN_TRANSITION_INTERDITE', 'Statut non déclarable.');
         }
         if (demande.type === 'VOL' && !demande.plainte) {
@@ -255,12 +258,33 @@ export class DeclarationsPerteService {
       );
       if (!bien.rows[0]) throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Bien introuvable.');
       const statutAvant = bien.rows[0]!.statut;
-      if (statutAvant === 'EN_SERVICE') {
+      // AJ-09 : T11 (en service), T23 (en prêt), T24 (en transit), T25 (en stock) → manquant.
+      if (STATUTS_DECLARABLES.has(statutAvant)) {
         await client.query(
           `UPDATE patrimoine.bien
            SET statut = 'MANQUANT', modifie_par = $2, modifie_le = now(), version = version + 1
            WHERE id = $1`,
           [bienId, utilisateurId],
+        );
+        if (statutAvant === 'EN_PRET') {
+          // Le prêt en cours est clos « non restitué » : il ne peut plus être retourné.
+          await client.query(
+            `UPDATE exploitation.pret_bien
+             SET statut = 'NON_RESTITUE', modifie_par = $2, modifie_le = now(), version = version + 1
+             WHERE bien_id = $1 AND statut = 'EN_COURS'`,
+            [bienId, utilisateurId],
+          );
+        }
+        await this.journal.insererModification(
+          client,
+          entiteId,
+          utilisateurId,
+          'bien',
+          bienId,
+          { statut: statutAvant },
+          { statut: 'MANQUANT' },
+          contexte,
+          'Déclaration de perte ou vol qualifiée',
         );
       }
 

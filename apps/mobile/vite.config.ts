@@ -27,8 +27,8 @@ export default defineConfig({
         display: 'standalone',
         display_override: ['standalone', 'minimal-ui'],
         orientation: 'portrait-primary',
-        background_color: '#e8f0ec',
-        theme_color: '#0f3d2e',
+        background_color: '#0b1f3a',
+        theme_color: '#0b1f3a',
         categories: ['business', 'productivity', 'utilities'],
         icons: [
           {
@@ -96,7 +96,7 @@ export default defineConfig({
     }),
   ],
   server: {
-    port: 5174,
+    port: 5175,
     host: true,
     proxy: {
       '/api': 'http://localhost:3300',

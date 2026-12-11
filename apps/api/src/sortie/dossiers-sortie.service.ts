@@ -133,16 +133,11 @@ export class DossiersSortieService {
             [entiteId, ligne.bienId],
           );
           if (!bien.rows[0]) throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Bien introuvable.');
-          if (bien.rows[0]!.statut === 'EN_STOCK') {
+          // AJ-09 : T13 (en service), T26 (en stock), T14 (en maintenance) → proposé à la réforme.
+          if (!['EN_SERVICE', 'EN_STOCK', 'EN_MAINTENANCE'].includes(bien.rows[0]!.statut)) {
             throw new ErreurMetier(
               'BIEN_TRANSITION_INTERDITE',
-              'Un bien en stock n’est pas proposable à la réforme.',
-            );
-          }
-          if (bien.rows[0]!.statut !== 'EN_SERVICE') {
-            throw new ErreurMetier(
-              'BIEN_TRANSITION_INTERDITE',
-              `Statut « ${bien.rows[0]!.statut} » non proposable.`,
+              `Statut « ${bien.rows[0]!.statut} » non proposable à la réforme (en service, en stock ou en maintenance attendu).`,
             );
           }
           if (bien.rows[0]!.engagement_piece_id) {

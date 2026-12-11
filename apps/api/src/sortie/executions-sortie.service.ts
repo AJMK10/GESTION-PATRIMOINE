@@ -7,6 +7,7 @@ import type { PoolClient } from 'pg';
 
 import { type ContexteTrace, JournalService } from '../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
+import { MoteurEcritures } from '../socle/comptabilite/moteur-ecritures.service.js';
 import { NotificationsService } from '../socle/notifications/notifications.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
 
@@ -42,6 +43,66 @@ export type PageSorties = {
 };
 
 /** Exécutions de sortie (US-082 T1). */
+/** Modes de sortie qui aliènent le bien au profit d'un tiers (interdits pour le domaine public, PUB-03). */
+const MODES_ALIENATION = new Set(['CESSION', 'ENCHERES', 'DON']);
+
+export async function controlerDomanialite(
+  client: PoolClient,
+  mode: string,
+  bienIds: string[],
+): Promise<void> {
+  if (!MODES_ALIENATION.has(mode) || bienIds.length === 0) return;
+  const publics = await client.query<{ code_bien: string }>(
+    `SELECT code_bien FROM patrimoine.bien WHERE id = ANY($1::uuid[]) AND domaine = 'PUBLIC' ORDER BY code_bien`,
+    [bienIds],
+  );
+  if (publics.rows.length > 0) {
+    throw new ErreurMetier(
+      'BIEN_DOMAINE_PUBLIC',
+      `Bien(s) du domaine public, inaliénable(s) : ${publics.rows.map((r) => r.code_bien).join(', ')}. ` +
+        'Le déclassement doit être prononcé avant toute cession, vente aux enchères ou don.',
+      { regle: 'INALIENABILITE_DOMAINE_PUBLIC' },
+    );
+  }
+}
+
+/**
+ * Modes de sortie ouverts aux biens non détenus en propriété (crédit-bail, mise à disposition) :
+ * on ne cède, ne donne ni ne met au rebut le bien d'autrui ; on le restitue (AJ-09, ACQ-05).
+ */
+const MODES_BIEN_DE_TIERS = new Set(['RESTITUTION', 'VOL', 'PERTE', 'DESTRUCTION']);
+
+export async function controlerRegimeDetention(
+  client: PoolClient,
+  mode: string,
+  bienIds: string[],
+): Promise<void> {
+  if (bienIds.length === 0 || mode === 'TRANSFERT_SORTANT') return;
+  const res = await client.query<{ code_bien: string; regime_detention: string }>(
+    `SELECT code_bien, regime_detention FROM patrimoine.bien
+     WHERE id = ANY($1::uuid[]) AND (regime_detention <> 'PROPRIETE') <> ($2 = 'RESTITUTION')
+     ORDER BY code_bien`,
+    [bienIds, mode],
+  );
+  if (res.rows.length === 0) return;
+  const codes = res.rows.map((r) => r.code_bien).join(', ');
+  if (mode === 'RESTITUTION') {
+    throw new ErreurMetier(
+      'RESTITUTION_BIEN_EN_PROPRIETE',
+      `Bien(s) détenu(s) en pleine propriété : ${codes}. La restitution ne concerne que les biens en crédit-bail ou mis à disposition.`,
+      { regle: 'AJ-09' },
+    );
+  }
+  if (!MODES_BIEN_DE_TIERS.has(mode)) {
+    throw new ErreurMetier(
+      'BIEN_NON_DETENU_EN_PROPRIETE',
+      `Bien(s) en crédit-bail ou mis à disposition : ${codes}. Ils ne peuvent être ni cédés, ni donnés, ni mis au rebut : ` +
+        'levez l’option d’achat ou restituez-les au bailleur.',
+      { regle: 'AJ-09' },
+    );
+  }
+}
+
 @Injectable()
 export class ExecutionsSortieService {
   constructor(
@@ -49,6 +110,7 @@ export class ExecutionsSortieService {
     @Inject(JournalService) private readonly journal: JournalService,
     @Inject(NumerotationService) private readonly numeros: NumerotationService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
+    @Inject(MoteurEcritures) private readonly ecritures: MoteurEcritures,
   ) {}
 
   async lire(entiteId: string, id: string): Promise<ExecutionSortieActe> {
@@ -201,6 +263,21 @@ export class ExecutionsSortieService {
           });
         }
 
+        const biensDemandes = await client.query<{ bien_id: string }>(
+          `SELECT bien_id FROM sortie.ligne_dossier_sortie WHERE dossier_id = $1 AND id = ANY($2::uuid[])`,
+          [dossierId, demande.ligneIds],
+        );
+        await controlerDomanialite(
+          client,
+          demande.modeSortie,
+          biensDemandes.rows.map((r) => r.bien_id),
+        );
+        await controlerRegimeDetention(
+          client,
+          demande.modeSortie,
+          biensDemandes.rows.map((r) => r.bien_id),
+        );
+
         const id = randomUUID();
         await client.query(
           `INSERT INTO sortie.execution_sortie
@@ -269,6 +346,24 @@ export class ExecutionsSortieService {
               (demande.prixGlobalHt ? Number(demande.prixGlobalHt) : 0).toFixed(2),
               utilisateurId,
             ],
+          );
+        }
+
+        // Le prix global est réparti entre les biens au prorata de leur valeur brute (reste d'arrondi sur le premier).
+        if (demande.prixGlobalHt && Number(demande.prixGlobalHt) > 0) {
+          await client.query(
+            `WITH t AS (
+               SELECT id, valeur_brute, sum(valeur_brute) OVER () AS tot, count(*) OVER () AS n,
+                      row_number() OVER (ORDER BY valeur_brute DESC, id) AS rn
+               FROM sortie.ligne_execution_sortie WHERE execution_id = $1),
+             a AS (
+               SELECT id, rn, CASE WHEN tot > 0 THEN round($2::numeric * valeur_brute / tot, 2)
+                                   ELSE round($2::numeric / n, 2) END AS part FROM t),
+             r AS (SELECT $2::numeric - sum(part) AS reste FROM a)
+             UPDATE sortie.ligne_execution_sortie l
+             SET prix_cession = a.part + CASE WHEN a.rn = 1 THEN r.reste ELSE 0 END
+             FROM a, r WHERE l.id = a.id`,
+            [id, Number(demande.prixGlobalHt).toFixed(2)],
           );
         }
 
@@ -381,6 +476,16 @@ export class ExecutionsSortieService {
         `SELECT bien_id, ligne_dossier_id FROM sortie.ligne_execution_sortie WHERE execution_id = $1`,
         [id],
       );
+      await controlerDomanialite(
+        client,
+        String(ex['mode_sortie']),
+        lignes.rows.map((l) => l.bien_id),
+      );
+      await controlerRegimeDetention(
+        client,
+        String(ex['mode_sortie']),
+        lignes.rows.map((l) => l.bien_id),
+      );
       for (const l of lignes.rows) {
         await client.query(
           `UPDATE patrimoine.bien
@@ -402,6 +507,57 @@ export class ExecutionsSortieService {
            WHERE bien_id = $1 AND courant AND statut = 'ACTIF'`,
           [l.bien_id, dateSortie, utilisateurId],
         );
+      }
+
+      // SOR-04 / CPT-05 : sortie de l'actif, produit de cession et solde des subventions (D 14x / C 799).
+      const detail = await client.query<{
+        bien_id: string;
+        categorie_id: string;
+        code_bien: string;
+        libelle: string;
+        valeur_brute: string;
+        cumul_amortissements: string;
+        vnc_sortie: string;
+        prix_cession: string;
+      }>(
+        `SELECT l.bien_id, b.categorie_id, b.code_bien, b.libelle, l.valeur_brute::text,
+                l.cumul_amortissements::text, l.vnc_sortie::text, l.prix_cession::text
+         FROM sortie.ligne_execution_sortie l JOIN patrimoine.bien b ON b.id = l.bien_id
+         WHERE l.execution_id = $1`,
+        [id],
+      );
+      for (const d of detail.rows) {
+        if (Number(d.valeur_brute) <= 0) continue;
+        const commun = {
+          entiteId,
+          categorieId: d.categorie_id,
+          bienId: d.bien_id,
+          dateComptable: dateSortie,
+          sourceType: 'EXECUTION_SORTIE',
+          sourceId: id,
+          libelle: `${d.code_bien} ${d.libelle}`,
+          utilisateurId,
+        };
+        await this.ecritures.generer(client, {
+          ...commun,
+          evenement: 'SORTIE',
+          montants: {
+            VALEUR_ORIGINE: d.valeur_brute,
+            CUMUL_AMORTISSEMENTS: (Number(d.valeur_brute) - Number(d.vnc_sortie)).toFixed(2),
+            VNC: d.vnc_sortie,
+          },
+        });
+        if (Number(d.prix_cession) > 0) {
+          // CPT-05 : prix_cession est saisi hors taxes ; aucune TVA collectée n'est encore captée sur
+          // le dossier de sortie, donc PRIX_CESSION_TTC = PRIX_CESSION (TVA_COLLECTEE nulle, ligne ignorée).
+          await this.ecritures.generer(client, {
+            ...commun,
+            evenement: 'PRODUIT_CESSION',
+            montants: { PRIX_CESSION: d.prix_cession, PRIX_CESSION_TTC: d.prix_cession },
+            tiers: { ACQUEREUR: ex['tiers'] != null ? String(ex['tiers']).slice(0, 100) : null },
+          });
+        }
+        await this.ecritures.reprendreSubventions(client, { ...commun, dotation: null });
       }
 
       await client.query(

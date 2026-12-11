@@ -300,6 +300,7 @@ function parametres(corps: unknown): ParametresComptablesCategorie {
     ...(corps.compteDepreciation !== undefined
       ? { compteDepreciation: texte(corps.compteDepreciation, 20, true) }
       : {}),
+    ...(corps.tvaRecuperable !== undefined ? { tvaRecuperable: corps.tvaRecuperable === true } : {}),
     planComptable,
     ...(planFiscal ? { planFiscal } : {}),
     ...(corps.dateEffet !== undefined ? { dateEffet: dateIso(corps.dateEffet) } : {}),

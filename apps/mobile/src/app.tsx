@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { BandeauAbonnement } from './bandeau-abonnement.js';
 import { bipScanDoublon, bipScanOk } from './bip-scan.js';
 import { CameraScan } from './camera-scan.js';
 import {
@@ -17,12 +18,12 @@ import {
 } from './offline.js';
 import { estModeStandalone, obtenirInviteInstallation, surInstallationDisponible } from './pwa.js';
 
-type Vue = 'accueil' | 'scan' | 'file' | 'ots';
+type Vue = 'accueil' | 'scan' | 'file' | 'ots' | 'compte';
 type ModeScan = 'camera' | 'douchette' | 'saisie';
 
 function vueInitiale(): Vue {
   const q = new URLSearchParams(window.location.search).get('vue');
-  if (q === 'scan' || q === 'file' || q === 'ots' || q === 'accueil') return q;
+  if (q === 'scan' || q === 'file' || q === 'ots' || q === 'compte' || q === 'accueil') return q;
   return 'accueil';
 }
 
@@ -37,8 +38,16 @@ const TERMINAL_ID = (() => {
 
 const CLE_JETON = 'sigp-mobile-jeton';
 const CLE_IDENTIFIANT = 'sigp-mobile-identifiant';
-const ENTITE_PILOTE = '20000000-0000-0000-0000-000000000001';
-const _MDP_DEMO = 'Patrimoine-Dev-2026';
+const CLE_ENTITE = 'sigp-entite';
+const CLE_AGENT = 'sigp-agent';
+const UUID = /^[0-9a-f-]{36}$/i;
+
+/** État d'abonnement SaaS de l'entité (null : espace sans abonnement, aucune restriction). */
+export type AbonnementMoi = {
+  etat: 'ESSAI' | 'ESSAI_EXPIRE' | 'ACTIF' | 'A_RENOUVELER' | 'IMPAYE' | 'SUSPENDU' | 'RESILIE';
+  lectureSeule: boolean;
+  joursRestants: number | null;
+} | null;
 
 type ProfilMoi = {
   utilisateurId: string;
@@ -47,14 +56,41 @@ type ProfilMoi = {
   nomComplet: string;
   email: string;
   profils: string[];
+  entites?: { id: string; code: string; raisonSociale: string }[];
+  derniereEntiteId?: string | null;
+  abonnement?: AbonnementMoi;
 };
-/** Entité de travail (démo PILOTE). En production : fournie par le profil agent. */
-const ENTITE_ID = (() => {
-  const stockee = localStorage.getItem('sigp-entite');
-  if (stockee && /^[0-9a-f-]{36}$/i.test(stockee)) return stockee;
-  localStorage.setItem('sigp-entite', ENTITE_PILOTE);
-  return ENTITE_PILOTE;
-})();
+
+/**
+ * Entité de travail et agent : fournis par le profil de l'utilisateur connecté (/api/v1/moi),
+ * mémorisés sur l'appareil pour le travail hors ligne. Aucune valeur par défaut : chaque client
+ * SaaS a ses propres entités.
+ */
+const stockee = (cle: string) => {
+  const v = localStorage.getItem(cle);
+  return v && UUID.test(v) ? v : '';
+};
+let entiteCourante = stockee(CLE_ENTITE);
+let agentCourant = stockee(CLE_AGENT);
+
+function retenirProfil(p: ProfilMoi): void {
+  const entite = p.derniereEntiteId ?? p.entites?.[0]?.id ?? '';
+  if (UUID.test(entite)) {
+    entiteCourante = entite;
+    localStorage.setItem(CLE_ENTITE, entite);
+  }
+  if (UUID.test(p.agentId)) {
+    agentCourant = p.agentId;
+    localStorage.setItem(CLE_AGENT, p.agentId);
+  }
+}
+
+function oublierProfil(): void {
+  entiteCourante = '';
+  agentCourant = '';
+  localStorage.removeItem(CLE_ENTITE);
+  localStorage.removeItem(CLE_AGENT);
+}
 
 type CampagneOption = {
   id: string;
@@ -81,7 +117,7 @@ function cameraDisponible(): boolean {
 function entetesApi(entiteId: string, extras: Record<string, string> = {}): HeadersInit {
   const jeton = localStorage.getItem(CLE_JETON);
   return {
-    'x-entite-id': entiteId || ENTITE_PILOTE,
+    ...(entiteId ? { 'x-entite-id': entiteId } : {}),
     ...(jeton ? { authorization: `Bearer ${jeton}` } : {}),
     ...extras,
   };
@@ -102,13 +138,71 @@ async function messageErreurHttp(reponse: Response, fallback: string): Promise<s
   return `${fallback} (HTTP ${reponse.status}).`;
 }
 
+/** Espace web SIGP (fiches GMAO, abonnement) : configuré au build, sinon même hôte port 5173. */
+const URL_ESPACE_WEB = (
+  (import.meta.env['VITE_URL_APPLICATION'] as string | undefined) ??
+  `${window.location.protocol}//${window.location.hostname}:5173`
+).replace(/\/$/, '');
+
+/** Logo SIGP (couches empilées), identique au site et à l'application web. */
+function LogoSigp() {
+  return (
+    <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden>
+      <rect width="32" height="32" rx="9" fill="#2563eb" />
+      <path
+        d="M8 12l8-4 8 4-8 4z M8 16l8 4 8-4 M8 20l8 4 8-4"
+        fill="none"
+        stroke="#fff"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** État vide explicite (aucune campagne, aucune zone, aucun constat). */
+function EtatVide({
+  titre,
+  texte,
+  icone = 'campagne',
+  action,
+}: {
+  titre: string;
+  texte: string;
+  icone?: 'campagne' | 'scan' | 'liste';
+  action?: { libelle: string; onClick: () => void } | undefined;
+}) {
+  return (
+    <div className="etat-vide">
+      <span className="etat-vide-icone" aria-hidden>
+        <svg viewBox="0 0 24 24">
+          {icone === 'scan' && <path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3M7 12h10" />}
+          {icone === 'liste' && <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />}
+          {icone === 'campagne' && (
+            <>
+              <rect x="4" y="4" width="16" height="16" rx="3" />
+              <path d="M8 9h8M8 13h5M8 17h3" />
+            </>
+          )}
+        </svg>
+      </span>
+      <h2>{titre}</h2>
+      <p>{texte}</p>
+      {action && (
+        <button type="button" className="plein secondaire" onClick={action.onClick}>
+          {action.libelle}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function messageEstErreur(texte: string): boolean {
   return /refus|échec|impossible|introuvable|erreur|non authentifié|caméra|permission/i.test(texte);
 }
 
 export function App() {
   const [vue, setVue] = useState<Vue>(vueInitiale);
-  const entiteId = ENTITE_ID;
 
   const [campagnes, setCampagnes] = useState<CampagneOption[]>([]);
   const [zones, setZones] = useState<ZoneOption[]>([]);
@@ -122,7 +216,7 @@ export function App() {
   const [enLigne, setEnLigne] = useState(navigator.onLine);
   const [connecte, setConnecte] = useState(() => Boolean(localStorage.getItem(CLE_JETON)));
   const [moi, setMoi] = useState<ProfilMoi | null>(null);
-  const [identifiant, setIdentifiant] = useState(() => localStorage.getItem(CLE_IDENTIFIANT) ?? 'j.ahoulou');
+  const [identifiant, setIdentifiant] = useState(() => localStorage.getItem(CLE_IDENTIFIANT) ?? '');
   const [motDePasse, setMotDePasse] = useState('');
   const [confirmationMdp, setConfirmationMdp] = useState('');
   const [jetonInvitation, setJetonInvitation] = useState('');
@@ -137,7 +231,6 @@ export function App() {
   const [masquerInstall, setMasquerInstall] = useState(
     () => localStorage.getItem('sigp-masquer-install') === '1',
   );
-  const [plusOuvert, setPlusOuvert] = useState(false);
   const [modesAvances, setModesAvances] = useState(false);
   const scanInputRef = useRef<HTMLInputElement | null>(null);
   const enregistrerScanRef = useRef<(code?: string) => Promise<void>>(async () => undefined);
@@ -192,8 +285,8 @@ export function App() {
 
   useEffect(() => {
     if (connecte && enLigne) {
-      void chargerProfil();
-      void chargerCampagnes({ silencieux: true });
+      // Le profil fournit l'entité de travail : il doit être chargé avant les campagnes.
+      void chargerProfil().then(() => chargerCampagnes({ silencieux: true }));
     }
   }, [connecte, enLigne]);
 
@@ -227,13 +320,15 @@ export function App() {
   }, [vue, modeScan]);
 
   async function chargerCampagnes(opts?: { silencieux?: boolean }) {
+    // Sans entité de travail (profil pas encore chargé), l'API refuserait la requête.
+    if (!entiteCourante) return;
     try {
       if (!opts?.silencieux) setChargement(true);
       const qs = new URLSearchParams({ taille: '50' });
       qs.append('statut', 'OUVERTE');
       qs.append('statut', 'EN_COURS');
       const reponse = await fetchApi(`/api/v1/campagnes-inventaire?${qs}`, {
-        headers: entetesApi(entiteId),
+        headers: entetesApi(entiteCourante),
       });
       if (reponse.status === 401 || reponse.status === 403) {
         localStorage.removeItem(CLE_JETON);
@@ -257,9 +352,8 @@ export function App() {
         setCampagneId('');
         setZones([]);
         setZoneId('');
-        setMessage(
-          'Aucune campagne ouverte (statut OUVERTE / EN_COURS). Sur le web : commission + « Ouvrir », ou rouvrez une campagne annulée / clôturée.',
-        );
+        // Écran « Aucune campagne ouverte » affiché par la vue Mission (état vide explicite).
+        setMessage(null);
         return;
       }
       const conservee = liste.find((c) => c.id === campagneId) ?? liste[0]!;
@@ -282,7 +376,7 @@ export function App() {
   async function chargerZones(idCampagne: string) {
     try {
       const reponse = await fetchApi(`/api/v1/campagnes-inventaire/${idCampagne}/zones`, {
-        headers: entetesApi(entiteId),
+        headers: entetesApi(entiteCourante),
       });
       if (!reponse.ok) {
         throw new Error(await messageErreurHttp(reponse, 'Impossible de lister les zones de la campagne'));
@@ -315,13 +409,14 @@ export function App() {
 
   async function chargerProfil() {
     try {
-      const reponse = await fetchApi('/api/v1/moi', { headers: entetesApi(entiteId) });
+      const reponse = await fetchApi('/api/v1/moi', { headers: entetesApi(entiteCourante) });
       if (reponse.status === 401 || reponse.status === 403) {
         deconnexion(true);
         return;
       }
       if (!reponse.ok) return;
       const data = (await reponse.json()) as ProfilMoi;
+      retenirProfil(data);
       setMoi(data);
       if (data.identifiant) localStorage.setItem(CLE_IDENTIFIANT, data.identifiant);
     } catch {
@@ -331,6 +426,7 @@ export function App() {
 
   function deconnexion(silencieux = false) {
     localStorage.removeItem(CLE_JETON);
+    oublierProfil();
     setConnecte(false);
     setMoi(null);
     setCampagnes([]);
@@ -458,7 +554,7 @@ export function App() {
       const data = (await reponse.json()) as { access_token: string };
       localStorage.setItem(CLE_JETON, data.access_token);
       localStorage.setItem(CLE_IDENTIFIANT, user);
-      localStorage.setItem('sigp-entite', ENTITE_PILOTE);
+
       setIdentifiant(user);
       setMotDePasse('');
       setConfirmationMdp('');
@@ -488,7 +584,7 @@ export function App() {
     }
     setMessage(null);
     setChargement(true);
-    localStorage.setItem('sigp-entite', entiteId);
+    localStorage.setItem(CLE_ENTITE, entiteCourante);
     localStorage.setItem('sigp-campagne', campagneId);
     localStorage.setItem('sigp-zone', zoneId);
     try {
@@ -497,7 +593,7 @@ export function App() {
         return;
       }
       const reponse = await fetchApi(`/api/v1/zones-inventaire/${zoneId}/paquet-synchronisation`, {
-        headers: entetesApi(entiteId),
+        headers: entetesApi(entiteCourante),
       });
       if (reponse.status === 401) {
         localStorage.removeItem(CLE_JETON);
@@ -533,7 +629,7 @@ export function App() {
         campagneId: data.campagneId,
         versionPaquet: data.versionPaquet,
         expireLe: data.expireLe,
-        entiteId,
+        entiteId: entiteCourante,
         biens: biensAttendus.map((b) => ({
           bienId: b.bienId,
           codeBien: b.codeBien,
@@ -570,7 +666,7 @@ export function App() {
     if (!bien && enLigne && connecte) {
       try {
         const r = await fetchApi(`/api/v1/biens/par-etiquette/${encodeURIComponent(code)}`, {
-          headers: entetesApi(entiteId),
+          headers: entetesApi(entiteCourante),
         });
         if (r.ok) {
           const distant = (await r.json()) as {
@@ -646,6 +742,11 @@ export function App() {
       setChargement(false);
       return;
     }
+    if (!agentCourant) {
+      setMessage('Profil agent inconnu : reconnectez-vous en ligne avant de synchroniser.');
+      setChargement(false);
+      return;
+    }
     try {
       const lotId = crypto.randomUUID();
       const reponse = await fetchApi(`/api/v1/zones-inventaire/${paquet.zoneId}/constats:synchroniser`, {
@@ -664,7 +765,7 @@ export function App() {
             localisationId: c.localisationId,
             numeroComptage: c.numeroComptage,
             horodatage: c.horodatage,
-            agentId: '40000000-0000-0000-0000-000000000002',
+            agentId: agentCourant,
             ...(c.bienId ? { bienId: c.bienId } : {}),
             ...(c.identifiantEtiquetteScanne
               ? { identifiantEtiquetteScanne: c.identifiantEtiquetteScanne }
@@ -682,6 +783,10 @@ export function App() {
         }),
       });
       if (!reponse.ok) {
+        // 402 : essai terminé / impayé — motif explicite, les constats restent sur l'appareil.
+        if (reponse.status === 402) {
+          throw new Error(await messageErreurHttp(reponse, 'Envoi refusé'));
+        }
         throw new Error('Envoi refusé. Réessayez quand le réseau est stable.');
       }
       await marquerEnvoyes(aEnvoyer.map((c) => c.id));
@@ -708,14 +813,20 @@ export function App() {
   const listeZonesSelect = zonesUtiles.length > 0 ? zonesUtiles : zones;
   const paquetPourZone = pretACompter && paquet?.zoneId === zoneId;
 
+  const prenom = moi?.nomComplet.split(' ')[0] ?? '';
+  const initiales = moi
+    ? moi.nomComplet
+        .split(' ')
+        .filter(Boolean)
+        .map((m) => m[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase()
+    : '';
   const titres: Record<Vue, { titre: string; sous: string }> = {
     accueil: {
-      titre: connecte ? 'Mission' : 'Connexion',
-      sous: connecte
-        ? moi
-          ? moi.nomComplet
-          : 'Choisissez la zone à compter'
-        : 'Identifiant agent inventaire',
+      titre: prenom ? `Bonjour, ${prenom}` : 'Mission',
+      sous: 'Votre mission d’inventaire',
     },
     scan: {
       titre: 'Scanner',
@@ -725,34 +836,145 @@ export function App() {
       titre: 'Envois',
       sous: pending > 0 ? `${pending} à synchroniser` : 'Tout est à jour',
     },
-    ots: { titre: 'GMAO', sous: 'Fiche d’un bien' },
+    ots: { titre: 'Fiche d’un bien', sous: 'Recherche par code ou RFID' },
+    compte: { titre: 'Mon compte', sous: moi?.identifiant ?? '' },
   };
   const enTete = titres[vue];
+  const progression = pretACompter
+    ? Math.min(100, (biensComptes / Math.max(1, paquet!.biens.length)) * 100)
+    : 0;
+  const choisirCampagne = (id: string) => {
+    setCampagneId(id);
+    localStorage.setItem('sigp-campagne', id);
+    setZoneId('');
+    setZones([]);
+  };
+  // Navigation par l'utilisateur : le message affiché ne le suit pas d'un onglet à l'autre.
+  const naviguer = (v: Vue) => {
+    setMessage(null);
+    setVue(v);
+  };
+  const choisirZone = (id: string) => {
+    setZoneId(id);
+    localStorage.setItem('sigp-zone', id);
+  };
+  const etatReseau = (
+    <span className={enLigne ? 'etat-reseau' : 'etat-reseau hors'} aria-live="polite">
+      <i aria-hidden />
+      {enLigne ? 'En ligne' : 'Hors ligne'}
+    </span>
+  );
 
   return (
-    <div className="ecran">
-      <header className="bandeau-vue">
-        <div className="bandeau-haut">
-          <div>
-            <p className="marque">SIGP Inventaire</p>
-            <h1>{enTete.titre}</h1>
-            <p className="sous-titre">{enTete.sous}</p>
+    <div className={connecte ? 'ecran' : 'ecran ecran-connexion'}>
+      {connecte && vue === 'accueil' ? (
+        <header className="entete-app entete-accueil">
+          <div className="entete-ligne">
+            <span className="avatar" aria-hidden>
+              {initiales || <LogoSigp />}
+            </span>
+            <p className="salutation">{prenom ? `Bonjour, ${prenom}` : 'Bonjour'}</p>
+            {etatReseau}
           </div>
-          <div className="pilules-statut" aria-live="polite">
-            <span className={enLigne ? 'pilule' : 'pilule warn'}>{enLigne ? 'En ligne' : 'Hors ligne'}</span>
-            {pending > 0 && <span className="pilule accent">{pending}</span>}
+          <h1>Quelle zone inventorier aujourd’hui&nbsp;?</h1>
+          <div className="entete-actions">
+            <button
+              type="button"
+              className="bouton-rond"
+              aria-label="Actualiser les campagnes"
+              disabled={!enLigne || chargement}
+              onClick={() => void chargerCampagnes()}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden>
+                <path d="M20 11a8 8 0 1 0-2.3 5.7" />
+                <path d="M20 4v7h-7" />
+              </svg>
+            </button>
+            <label className="sr-only" htmlFor="campagne">
+              Campagne
+            </label>
+            <select
+              id="campagne"
+              className="select-pilule"
+              value={campagneId}
+              onChange={(e) => choisirCampagne(e.target.value)}
+              disabled={chargement || campagnes.length === 0}
+            >
+              {campagnes.length === 0 ? (
+                <option value="">{chargement ? 'Chargement…' : 'Aucune campagne'}</option>
+              ) : (
+                campagnes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.code} — {c.libelle}
+                  </option>
+                ))
+              )}
+            </select>
+            <button
+              type="button"
+              className="bouton-rond"
+              aria-label="Rechercher un bien"
+              onClick={() => naviguer('ots')}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden>
+                <circle cx="11" cy="11" r="6.5" />
+                <path d="m16 16 4.5 4.5" />
+              </svg>
+            </button>
           </div>
-        </div>
-      </header>
+        </header>
+      ) : connecte ? (
+        <header className="entete-app">
+          <div className="entete-ligne">
+            <button
+              type="button"
+              className="bouton-retour"
+              aria-label="Retour à la mission"
+              onClick={() => naviguer('accueil')}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden>
+                <path d="M15 5l-7 7 7 7" />
+              </svg>
+            </button>
+            <div className="entete-textes">
+              <h1>{enTete.titre}</h1>
+              <p className="sous-titre">{enTete.sous}</p>
+            </div>
+            {etatReseau}
+          </div>
+          {vue === 'scan' && pretACompter && zone && (
+            <div className="entete-pastilles">
+              <span className="pastille-bleue">{zone.code}</span>
+              <span className="entete-meta">
+                {biensComptes}/{paquet!.biens.length} comptés
+              </span>
+            </div>
+          )}
+        </header>
+      ) : (
+        <header className="hero-connexion">
+          {etatReseau}
+          <span className="hero-logo" aria-hidden>
+            <LogoSigp />
+          </span>
+          <p className="marque">SIGP Inventaire</p>
+          <h1>L’inventaire terrain, simplement.</h1>
+          <p className="sous-titre">Scannez, comptez et synchronisez vos biens — même sans réseau.</p>
+        </header>
+      )}
 
-      <main className="feuille" key={vue}>
+      <main className={connecte ? 'contenu' : 'feuille carte-connexion'} key={connecte ? vue : 'connexion'}>
+        {connecte && <BandeauAbonnement abonnement={moi?.abonnement} />}
         {message && (
           <p className={messageEstErreur(message) ? 'toast alerte' : 'toast ok'} role="status">
-            {message}
+            <span className="toast-icone" aria-hidden>
+              {messageEstErreur(message) ? '!' : '✓'}
+            </span>
+            <span>{message}</span>
           </p>
         )}
 
-        {vue === 'accueil' && !connecte && (
+        {!connecte && (
           <form
             className="form-login"
             onSubmit={(e) => {
@@ -767,8 +989,14 @@ export function App() {
                 ? `Bienvenue${nomPremiereConnexion ? ` ${nomPremiereConnexion}` : ''}. Créez votre mot de passe pour activer le compte.`
                 : etapeConnexion === 'mot-de-passe'
                   ? `Bonjour${nomPremiereConnexion ? ` ${nomPremiereConnexion}` : ''}. Saisissez votre mot de passe.`
-                  : 'Saisissez votre identifiant agent pour accéder aux missions d’inventaire.'}
+                  : 'Connectez-vous avec votre identifiant SIGP pour accéder à vos missions d’inventaire.'}
             </p>
+            <ol className="etapes-connexion" aria-label="Étapes de connexion">
+              <li className={etapeConnexion === 'identifiant' ? 'courant' : 'fait'}>Identifiant</li>
+              <li className={etapeConnexion === 'identifiant' ? '' : 'courant'}>
+                {etapeConnexion === 'creer-mot-de-passe' ? 'Activation' : 'Mot de passe'}
+              </li>
+            </ol>
 
             {etapeConnexion === 'identifiant' && (
               <>
@@ -778,7 +1006,7 @@ export function App() {
                   value={identifiant}
                   onChange={(e) => setIdentifiant(e.target.value)}
                   autoComplete="username"
-                  placeholder="ex. j.ahoulou"
+                  placeholder="Identifiant ou e-mail"
                   disabled={chargement}
                 />
                 <button
@@ -788,37 +1016,25 @@ export function App() {
                 >
                   {chargement ? 'Vérification…' : 'Continuer'}
                 </button>
-                <p className="aide">
-                  Agent inventaire :{' '}
-                  <button
-                    type="button"
-                    className="lien"
-                    onClick={() => {
-                      setIdentifiant('j.ahoulou');
-                      setEtapeConnexion('identifiant');
-                      setMotDePasse('');
-                      setConfirmationMdp('');
-                      setNomPremiereConnexion(null);
-                    }}
-                  >
-                    j.ahoulou
-                  </button>
-                  {' · '}
-                  Superviseur / gestionnaire :{' '}
-                  <button
-                    type="button"
-                    className="lien"
-                    onClick={() => {
-                      setIdentifiant('a.bamba');
-                      setEtapeConnexion('identifiant');
-                      setMotDePasse('');
-                      setConfirmationMdp('');
-                      setNomPremiereConnexion(null);
-                    }}
-                  >
-                    a.bamba
-                  </button>
-                </p>
+                {/* Raccourcis vers les comptes de démonstration : développement uniquement. */}
+                {import.meta.env.DEV && (
+                  <p className="aide">
+                    Démo :{' '}
+                    <button
+                      type="button"
+                      className="lien"
+                      onClick={() => {
+                        setIdentifiant('a.bamba');
+                        setEtapeConnexion('identifiant');
+                        setMotDePasse('');
+                        setConfirmationMdp('');
+                        setNomPremiereConnexion(null);
+                      }}
+                    >
+                      a.bamba
+                    </button>
+                  </p>
+                )}
               </>
             )}
 
@@ -915,95 +1131,120 @@ export function App() {
                 </button>
               </>
             )}
+            <p className="signature-editeur">
+              Une solution <strong>Burinfort SA</strong>
+            </p>
           </form>
         )}
 
         {vue === 'accueil' && connecte && (
           <>
-            <label htmlFor="campagne">Campagne</label>
-            <select
-              id="campagne"
-              value={campagneId}
-              onChange={(e) => {
-                setCampagneId(e.target.value);
-                localStorage.setItem('sigp-campagne', e.target.value);
-                setZoneId('');
-                setZones([]);
-              }}
-              disabled={!connecte || chargement || campagnes.length === 0}
-            >
-              {campagnes.length === 0 ? (
-                <option value="">{chargement ? 'Chargement…' : 'Aucune campagne ouverte'}</option>
-              ) : (
-                campagnes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.code} — {c.libelle}
-                  </option>
-                ))
-              )}
-            </select>
-
-            <label htmlFor="zone">Zone</label>
-            <select
-              id="zone"
-              value={zoneId}
-              onChange={(e) => {
-                setZoneId(e.target.value);
-                localStorage.setItem('sigp-zone', e.target.value);
-              }}
-              disabled={!connecte || chargement || listeZonesSelect.length === 0}
-            >
-              {listeZonesSelect.length === 0 ? (
-                <option value="">Aucune zone</option>
-              ) : (
-                listeZonesSelect.map((z) => (
-                  <option key={z.id} value={z.id}>
-                    {z.code} — {z.libelle}
-                  </option>
-                ))
-              )}
-            </select>
-
-            {zone && (
-              <div className={`zone-hero${nbBiensZone === 0 ? ' vide' : ''}`} aria-live="polite">
-                <p className="zone-hero-label">Biens à compter</p>
-                <p className="zone-hero-nombre">{nbBiensZone}</p>
-                <p className="zone-hero-meta">
-                  <strong>{zone.code}</strong> · {zone.libelle}
-                  {campagne ? ` · ${campagne.code}` : ''}
-                </p>
-                {paquetPourZone && (
-                  <div className="jauge compacte" style={{ marginTop: '0.85rem', marginBottom: 0 }}>
-                    <div className="jauge-texte">
-                      Déjà comptés :{' '}
-                      <strong>
-                        {biensComptes}/{paquet!.biens.length}
-                      </strong>
-                    </div>
-                    <div className="jauge-barre">
-                      <span
-                        style={{
-                          width: `${Math.min(100, (biensComptes / Math.max(1, paquet!.biens.length)) * 100)}%`,
-                        }}
-                      />
-                    </div>
+            {campagnes.length === 0 && !chargement && (
+              <EtatVide
+                titre="Aucune campagne d’inventaire ouverte"
+                texte="Votre gestionnaire doit ouvrir une campagne depuis l’espace web SIGP. Elle apparaîtra ici automatiquement."
+                action={
+                  enLigne ? { libelle: 'Actualiser', onClick: () => void chargerCampagnes() } : undefined
+                }
+              />
+            )}
+            {campagnes.length > 0 && (
+              <section className="section">
+                <div className="section-tete">
+                  <h2>Zones à inventorier</h2>
+                  <p className="section-sous">
+                    {campagne ? `${campagne.libelle} · ` : ''}
+                    {listeZonesSelect.length} zone{listeZonesSelect.length > 1 ? 's' : ''}
+                  </p>
+                </div>
+                {listeZonesSelect.length === 0 ? (
+                  <p className="vide">Aucune zone dans cette campagne.</p>
+                ) : (
+                  <div className="carrousel" aria-label="Zones de la campagne">
+                    {listeZonesSelect.map((z) => (
+                      <button
+                        type="button"
+                        key={z.id}
+                        className={`carte-zone${z.id === zoneId ? ' choisie' : ''}${z.nombreBiensAttendus === 0 ? ' sans-bien' : ''}`}
+                        aria-pressed={z.id === zoneId}
+                        onClick={() => choisirZone(z.id)}
+                      >
+                        <span className="carte-zone-tete">
+                          <strong>{z.code}</strong>
+                          <span className="carte-zone-nb">{z.nombreBiensAttendus}</span>
+                        </span>
+                        <small>{z.libelle}</small>
+                        <span className="carte-zone-visuel" aria-hidden>
+                          <svg viewBox="0 0 24 24">
+                            <path d="M4 20V8l8-4 8 4v12" />
+                            <path d="M9 20v-5h6v5M8 10h.01M12 10h.01M16 10h.01" />
+                          </svg>
+                        </span>
+                        <span className="carte-zone-pied">
+                          <span>bien{z.nombreBiensAttendus > 1 ? 's' : ''}</span>
+                          <span className="carte-zone-choix">{z.id === zoneId ? 'Choisie' : 'Choisir'}</span>
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 )}
-              </div>
+              </section>
             )}
 
-            <button
-              type="button"
-              className="plein"
-              disabled={!enLigne || chargement || !zoneId || nbBiensZone === 0}
-              onClick={() => void chargerZone({ allerAuScan: true })}
-            >
-              {chargement
-                ? 'Préparation…'
-                : paquetPourZone
-                  ? 'Continuer le scan'
-                  : `Commencer · ${nbBiensZone} bien${nbBiensZone > 1 ? 's' : ''}`}
-            </button>
+            {zone && (
+              <section className="section">
+                <div className="section-tete">
+                  <h2>Ma mission</h2>
+                  <p className="section-sous">Zone sélectionnée</p>
+                </div>
+                <div className={`carte-mission${nbBiensZone === 0 ? ' sans-bien' : ''}`} aria-live="polite">
+                  <div className="carte-mission-tete">
+                    <div>
+                      <strong>{zone.libelle}</strong>
+                      <small>
+                        {zone.code}
+                        {campagne ? ` · ${campagne.code}` : ''}
+                      </small>
+                    </div>
+                    <span className="carte-mission-nb">
+                      {nbBiensZone}
+                      <small>bien{nbBiensZone > 1 ? 's' : ''}</small>
+                    </span>
+                  </div>
+                  {paquetPourZone ? (
+                    <div className="jauge">
+                      <div className="jauge-texte">
+                        Déjà comptés :{' '}
+                        <strong>
+                          {biensComptes}/{paquet!.biens.length}
+                        </strong>
+                      </div>
+                      <div className="jauge-barre">
+                        <span style={{ width: `${progression}%` }} />
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="carte-mission-texte">
+                      {nbBiensZone === 0
+                        ? 'Aucun bien attendu dans cette zone : choisissez-en une autre.'
+                        : 'La liste des biens sera enregistrée sur le téléphone : vous pourrez compter même sans réseau.'}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className="plein"
+                    disabled={!enLigne || chargement || !zoneId || nbBiensZone === 0}
+                    onClick={() => void chargerZone({ allerAuScan: true })}
+                  >
+                    {chargement
+                      ? 'Préparation…'
+                      : paquetPourZone
+                        ? 'Continuer le scan'
+                        : `Commencer · ${nbBiensZone} bien${nbBiensZone > 1 ? 's' : ''}`}
+                  </button>
+                </div>
+              </section>
+            )}
 
             {pending > 0 && (
               <button
@@ -1016,89 +1257,164 @@ export function App() {
               </button>
             )}
 
-            <button type="button" className="lien-plus" onClick={() => setPlusOuvert((v) => !v)}>
-              {plusOuvert ? 'Masquer les options' : 'Options'}
-            </button>
-            {plusOuvert && (
-              <div className="menu-plus">
-                {moi && (
-                  <p className="aide" style={{ marginBottom: '0.35rem' }}>
-                    Connecté : <strong>{moi.nomComplet}</strong> ({moi.identifiant})
-                    {moi.profils.includes('AGENT_INVENTAIRE') ? ' · Inventoriste' : ''}
-                  </p>
-                )}
+            <section className="section">
+              <div className="section-tete">
+                <h2>Raccourcis</h2>
+                <p className="section-sous">Accès rapide</p>
+              </div>
+              <div className="raccourcis">
+                <button type="button" className="raccourci" onClick={() => naviguer('scan')}>
+                  <span className="raccourci-rond" aria-hidden>
+                    <svg viewBox="0 0 24 24">
+                      <path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3M7 12h10" />
+                    </svg>
+                  </span>
+                  Scanner
+                </button>
+                <button type="button" className="raccourci" onClick={() => naviguer('file')}>
+                  <span className="raccourci-rond" aria-hidden>
+                    <svg viewBox="0 0 24 24">
+                      <path d="M12 16V4M7 9l5-5 5 5M5 20h14" />
+                    </svg>
+                    {pending > 0 && <i className="raccourci-badge">{pending > 9 ? '9+' : pending}</i>}
+                  </span>
+                  Envois
+                </button>
+                <button type="button" className="raccourci" onClick={() => naviguer('ots')}>
+                  <span className="raccourci-rond" aria-hidden>
+                    <svg viewBox="0 0 24 24">
+                      <rect x="5" y="3" width="14" height="18" rx="2" />
+                      <path d="M9 8h6M9 12h6M9 16h3" />
+                    </svg>
+                  </span>
+                  Fiche bien
+                </button>
                 <button
                   type="button"
-                  className="plein secondaire"
-                  disabled={!enLigne || chargement}
-                  onClick={() => void chargerCampagnes()}
+                  className="raccourci"
+                  disabled={!enLigne || chargement || !paquetPourZone}
+                  onClick={() => void chargerZone({ allerAuScan: false })}
                 >
-                  Actualiser campagnes
+                  <span className="raccourci-rond" aria-hidden>
+                    <svg viewBox="0 0 24 24">
+                      <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
+                    </svg>
+                  </span>
+                  Recharger
                 </button>
-                {paquetPourZone && (
-                  <button
-                    type="button"
-                    className="plein secondaire"
-                    disabled={!enLigne || chargement}
-                    onClick={() => void chargerZone({ allerAuScan: false })}
-                  >
-                    Recharger le paquet
-                  </button>
-                )}
-                <button type="button" className="plein secondaire" onClick={() => setVue('ots')}>
-                  Ouvrir une fiche GMAO
-                </button>
-                <button type="button" className="plein secondaire" onClick={() => deconnexion()}>
-                  Se déconnecter
-                </button>
-                {!installee && !masquerInstall && (
-                  <>
-                    {peutInstaller ? (
-                      <button
-                        type="button"
-                        className="plein secondaire"
-                        onClick={() => {
-                          void obtenirInviteInstallation()
-                            .installer()
-                            .then((ok) => {
-                              if (ok) setMessage('Application installée.');
-                              setPeutInstaller(obtenirInviteInstallation().disponible);
-                            });
-                        }}
-                      >
-                        Installer l’application
-                      </button>
-                    ) : (
-                      <p className="aide">
-                        Android : menu ⋮ → Installer. iPhone : Partager → Sur l’écran d’accueil.
-                      </p>
-                    )}
-                    <button
-                      type="button"
-                      className="lien"
-                      onClick={() => {
-                        localStorage.setItem('sigp-masquer-install', '1');
-                        setMasquerInstall(true);
-                      }}
-                    >
-                      Ne plus afficher l’installation
-                    </button>
-                  </>
-                )}
               </div>
-            )}
+            </section>
           </>
         )}
 
-        {vue === 'scan' && (
+        {connecte && vue === 'compte' && (
+          <>
+            <div className="carte-profil">
+              <span className="avatar grand" aria-hidden>
+                {initiales || <LogoSigp />}
+              </span>
+              <div>
+                <strong>{moi?.nomComplet ?? identifiant}</strong>
+                <small>
+                  {moi?.identifiant}
+                  {moi?.profils.includes('AGENT_INVENTAIRE') ? ' · Inventoriste' : ''}
+                </small>
+              </div>
+            </div>
+
+            <div className="section-tete">
+              <h2>Application</h2>
+              <p className="section-sous">Données et installation</p>
+            </div>
+            <div className="liste-options">
+              <button type="button" disabled={!enLigne || chargement} onClick={() => void chargerCampagnes()}>
+                <span className="option-icone" aria-hidden>
+                  <svg viewBox="0 0 24 24">
+                    <path d="M20 11a8 8 0 1 0-2.3 5.7" />
+                    <path d="M20 4v7h-7" />
+                  </svg>
+                </span>
+                <span className="option-texte">
+                  Actualiser les campagnes
+                  <small>Récupérer les dernières zones ouvertes</small>
+                </span>
+              </button>
+              <a href={URL_ESPACE_WEB} target="_blank" rel="noreferrer">
+                <span className="option-icone" aria-hidden>
+                  <svg viewBox="0 0 24 24">
+                    <rect x="3" y="4" width="18" height="13" rx="2" />
+                    <path d="M8 21h8M12 17v4" />
+                  </svg>
+                </span>
+                <span className="option-texte">
+                  Ouvrir l’espace web
+                  <small>Rapprochement, rapports et paramètres</small>
+                </span>
+              </a>
+              {!installee && !masquerInstall && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!peutInstaller) {
+                      setMessage('Android : menu ⋮ → Installer. iPhone : Partager → Sur l’écran d’accueil.');
+                      return;
+                    }
+                    void obtenirInviteInstallation()
+                      .installer()
+                      .then((ok) => {
+                        if (ok) setMessage('Application installée.');
+                        setPeutInstaller(obtenirInviteInstallation().disponible);
+                      });
+                  }}
+                >
+                  <span className="option-icone" aria-hidden>
+                    <svg viewBox="0 0 24 24">
+                      <rect x="7" y="2" width="10" height="20" rx="2" />
+                      <path d="M12 7v7M9 11l3 3 3-3" />
+                    </svg>
+                  </span>
+                  <span className="option-texte">
+                    Installer l’application
+                    <small>Icône sur l’écran d’accueil, usage hors ligne</small>
+                  </span>
+                </button>
+              )}
+              <button type="button" className="danger" onClick={() => deconnexion()}>
+                <span className="option-icone" aria-hidden>
+                  <svg viewBox="0 0 24 24">
+                    <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11" />
+                  </svg>
+                </span>
+                <span className="option-texte">Se déconnecter</span>
+              </button>
+            </div>
+            {!installee && !masquerInstall && (
+              <button
+                type="button"
+                className="lien-plus"
+                onClick={() => {
+                  localStorage.setItem('sigp-masquer-install', '1');
+                  setMasquerInstall(true);
+                }}
+              >
+                Ne plus proposer l’installation
+              </button>
+            )}
+            <p className="signature-editeur">
+              SIGP Inventaire · une solution <strong>Burinfort SA</strong>
+            </p>
+          </>
+        )}
+
+        {connecte && vue === 'scan' && (
           <>
             {!pretACompter ? (
-              <p className="aide">
-                Aucune zone chargée.{' '}
-                <button type="button" className="lien" onClick={() => setVue('accueil')}>
-                  Choisir une zone
-                </button>
-              </p>
+              <EtatVide
+                icone="scan"
+                titre="Aucune zone chargée"
+                texte="Choisissez une campagne et une zone dans votre mission : la liste des biens à compter sera enregistrée sur le téléphone."
+                action={{ libelle: 'Choisir une zone', onClick: () => setVue('accueil') }}
+              />
             ) : (
               <>
                 <div className="compteur-scan">
@@ -1175,12 +1491,14 @@ export function App() {
                     >
                       Valider
                     </button>
-                    <p className="exemple">
-                      Essai :{' '}
-                      <button type="button" className="lien" onClick={() => setScan(exempleScan)}>
-                        {exempleScan}
-                      </button>
-                    </p>
+                    {import.meta.env.DEV && (
+                      <p className="exemple">
+                        Essai :{' '}
+                        <button type="button" className="lien" onClick={() => setScan(exempleScan)}>
+                          {exempleScan}
+                        </button>
+                      </p>
+                    )}
                   </div>
                 )}
 
@@ -1232,7 +1550,7 @@ export function App() {
           </>
         )}
 
-        {vue === 'file' && (
+        {connecte && vue === 'file' && (
           <>
             {pending > 0 && (
               <button
@@ -1244,9 +1562,16 @@ export function App() {
                 Envoyer {pending} en attente
               </button>
             )}
-            <p className="aide">
-              {pending} en attente · {envoyes} envoyé{envoyes > 1 ? 's' : ''}
-            </p>
+            <div className="resume-envois">
+              <div className={pending > 0 ? 'attente' : ''}>
+                <strong>{pending}</strong>
+                <span>en attente</span>
+              </div>
+              <div>
+                <strong>{envoyes}</strong>
+                <span>envoyé{envoyes > 1 ? 's' : ''}</span>
+              </div>
+            </div>
             <ul className="liste">
               {constats.map((c) => (
                 <li key={c.id}>
@@ -1266,11 +1591,17 @@ export function App() {
                 </li>
               ))}
             </ul>
-            {constats.length === 0 && <p className="vide">Aucun constat pour l’instant.</p>}
+            {constats.length === 0 && (
+              <EtatVide
+                icone="liste"
+                titre="Aucun constat pour l’instant"
+                texte="Chaque bien scanné est enregistré ici, puis envoyé au serveur dès que le réseau est disponible."
+              />
+            )}
           </>
         )}
 
-        {vue === 'ots' && (
+        {connecte && vue === 'ots' && (
           <>
             <p className="intro-courte">Saisissez le code d’un bien pour ouvrir sa fiche GMAO.</p>
             <label htmlFor="scan-ot">Code / RFID</label>
@@ -1287,65 +1618,58 @@ export function App() {
               disabled={!scan.trim() || !enLigne || chargement}
               onClick={() => {
                 void fetchApi(`/api/v1/biens/par-etiquette/${encodeURIComponent(scan.trim())}`, {
-                  headers: entetesApi(entiteId),
+                  headers: entetesApi(entiteCourante),
                 })
                   .then(async (r) => {
                     if (!r.ok) throw new Error('Bien introuvable.');
                     const bien = (await r.json()) as { id: string; codeBien: string; libelle: string };
                     setMessage(`${bien.codeBien} — ${bien.libelle}`);
-                    window.open(`http://localhost:5173/?vue=gmao&bien=${bien.id}`, '_blank');
+                    window.open(`${URL_ESPACE_WEB}/?vue=gmao&bien=${bien.id}`, '_blank');
                   })
                   .catch((e: unknown) => setMessage(e instanceof Error ? e.message : 'Lecture impossible.'));
               }}
             >
               Ouvrir la fiche
             </button>
-            <button type="button" className="lien-plus" onClick={() => setVue('accueil')}>
-              Retour à la mission
-            </button>
           </>
         )}
       </main>
 
-      <nav className="nav-bas nav-3" aria-label="Navigation principale">
-        <button
-          type="button"
-          className={vue === 'accueil' || vue === 'ots' ? 'actif' : ''}
-          onClick={() => setVue('accueil')}
-          aria-label="Mission"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden>
-            <path d="M3 10.5 12 3l9 7.5" />
-            <path d="M5.5 9.5V21h13V9.5" />
-          </svg>
-          <span className="sr-only">Mission</span>
-        </button>
-        <button
-          type="button"
-          className={vue === 'scan' ? 'actif' : ''}
-          onClick={() => setVue('scan')}
-          aria-label="Scanner"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden>
-            <path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3" />
-            <path d="M7 12h10" />
-          </svg>
-          <span className="sr-only">Scanner</span>
-        </button>
-        <button
-          type="button"
-          className={vue === 'file' ? 'actif' : ''}
-          onClick={() => setVue('file')}
-          aria-label={pending > 0 ? `Envois, ${pending} en attente` : 'Envois'}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden>
-            <path d="M8 6h13M8 12h13M8 18h13" />
-            <path d="M3 6h.01M3 12h.01M3 18h.01" />
-          </svg>
-          {pending > 0 && <span className="nav-badge">{pending > 9 ? '9+' : pending}</span>}
-          <span className="sr-only">Envois</span>
-        </button>
-      </nav>
+      {connecte && (
+        <nav className="nav-bas" aria-label="Navigation principale">
+          {(
+            [
+              { cle: 'accueil', libelle: 'Mission', trace: 'M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5' },
+              { cle: 'scan', libelle: 'Scanner', trace: 'M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3M7 12h10' },
+              { cle: 'file', libelle: 'Envois', trace: 'M12 16V4M7 9l5-5 5 5M5 20h14' },
+              {
+                cle: 'compte',
+                libelle: 'Compte',
+                trace: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
+              },
+            ] as const
+          ).map((o) => {
+            const actif = vue === o.cle || (o.cle === 'accueil' && vue === 'ots');
+            return (
+              <button
+                key={o.cle}
+                type="button"
+                className={actif ? 'actif' : ''}
+                aria-current={actif ? 'page' : undefined}
+                aria-label={o.cle === 'file' && pending > 0 ? `Envois, ${pending} en attente` : o.libelle}
+                onClick={() => naviguer(o.cle)}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden>
+                  <path d={o.trace} />
+                </svg>
+                {o.cle === 'file' && pending > 0 && (
+                  <span className="nav-badge">{pending > 9 ? '9+' : pending}</span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      )}
     </div>
   );
 }

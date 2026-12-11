@@ -157,8 +157,8 @@ export function TraitementsDotation({
           <div>
             <h1>Dotations</h1>
             <p>
-              Sur la période de l’exercice ouvert : simulation puis définitif (US-053). Validation DPAT →
-              écritures.
+              Calcul des dotations de l’exercice ouvert : simulation, puis calcul définitif et validation
+              avant génération des écritures.
             </p>
           </div>
           {peutCreer && (

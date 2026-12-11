@@ -90,7 +90,38 @@ export class LotsExportController {
     @EntiteDeTravail(false) contexte: ContexteEntite,
     @Param('id') id: string,
     @Res({ passthrough: true }) reponse: FastifyReply,
-  ): Promise<string> {
+    @Query('format') format = 'CSV',
+    @Query('longueurCompte') longueurCompte?: string,
+    @Query('separateur') separateur = 'TAB',
+    @Query('encodage') encodage = 'UTF8',
+  ): Promise<string | Buffer> {
+    const formatFichier = format.toUpperCase();
+    if (formatFichier === 'FEC') {
+      const sep = separateur.toUpperCase();
+      const enc = encodage.toUpperCase();
+      if (sep !== 'TAB' && sep !== 'PIPE') {
+        throw new ErreurMetier('REQUETE_INVALIDE', 'separateur : TAB ou PIPE.');
+      }
+      if (enc !== 'UTF8' && enc !== 'ANSI') {
+        throw new ErreurMetier('REQUETE_INVALIDE', 'encodage : UTF8 ou ANSI.');
+      }
+      const longueur = longueurCompte ? Number(longueurCompte) : undefined;
+      if (longueur !== undefined && (!Number.isInteger(longueur) || longueur < 4 || longueur > 20)) {
+        throw new ErreurMetier('REQUETE_INVALIDE', 'longueurCompte : entier entre 4 et 20.');
+      }
+      const fichier = await this.lots.telechargerFec(contexte.entiteIds[0]!, uuid(id, 'id'), {
+        separateur: sep,
+        encodage: enc,
+        ...(longueur ? { longueurCompte: longueur } : {}),
+      });
+      void reponse
+        .header('content-type', `text/plain; charset=${enc === 'ANSI' ? 'windows-1252' : 'utf-8'}`)
+        .header('content-disposition', `attachment; filename="${fichier.nomFichier}"`);
+      return fichier.contenu;
+    }
+    if (formatFichier !== 'CSV') {
+      throw new ErreurMetier('REQUETE_INVALIDE', 'format : CSV ou FEC.');
+    }
     const fichier = await this.lots.telechargerCsv(contexte.entiteIds[0]!, uuid(id, 'id'));
     void reponse
       .header('content-type', 'text/csv; charset=utf-8')

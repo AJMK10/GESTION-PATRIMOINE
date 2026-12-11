@@ -33,7 +33,11 @@ import {
   PermissionExigee,
   type ContexteEntite,
 } from '../../socle/identite/entite-de-travail.js';
-import { type CreationPieceEntreeComplete, PiecesEntreeService } from './pieces-entree.service.js';
+import {
+  type BordereauTransfertRecu,
+  type CreationPieceEntreeComplete,
+  PiecesEntreeService,
+} from './pieces-entree.service.js';
 
 /** Pièces d'entrée : PV (US-021) et hors achat (US-022). */
 @Controller('api/v1/pieces-entree')
@@ -58,6 +62,13 @@ export class PiecesEntreeController {
       ...(commandeId ? { commandeId } : {}),
       ...(typePiece ? { typePiece } : {}),
     });
+  }
+
+  /** Bordereaux inter-entités reçus, pas encore repris en transfert entrant (ENT-01, Q-36). */
+  @Get('bordereaux-transfert-recus')
+  @PermissionExigee('piece-entree:creer')
+  async bordereauxRecus(@EntiteDeTravail(false) contexte: ContexteEntite): Promise<BordereauTransfertRecu[]> {
+    return this.pieces.bordereauxTransfertRecus(contexte.entiteIds[0]!);
   }
 
   @Get(':id')
@@ -218,6 +229,9 @@ function creation(corps: unknown): CreationPieceEntreeComplete {
       : {}),
     ...(corps.bienOrigineId !== undefined
       ? { bienOrigineId: uuid(corps.bienOrigineId, 'bienOrigineId') }
+      : {}),
+    ...(corps.pieceMouvementOrigineId !== undefined && corps.pieceMouvementOrigineId !== null
+      ? { pieceMouvementOrigineId: uuid(corps.pieceMouvementOrigineId, 'pieceMouvementOrigineId') }
       : {}),
     lignes: corps.lignes.map((l) => ligne(l)),
   };

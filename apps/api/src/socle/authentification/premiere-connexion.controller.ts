@@ -12,6 +12,9 @@ type StatutPremiereConnexion = {
   doitDefinirMotDePasse: boolean;
 };
 
+/** Hash SHA-256 hex du jeton démo « SIGP-INIT-DEV » (seed V041 — interdit en production). */
+export const HASH_JETON_DEMO_SIGP_INIT = '4157416f89e4b98ca9b8bb6b4d924a0c3cd3f7d8e147ff3cd87a5f6e471b906a';
+
 /** Première connexion mobile / terrain : statut + définition du mot de passe (jeton one-shot). */
 @Controller('api/v1/auth-mobile')
 export class PremiereConnexionController {
@@ -66,6 +69,12 @@ export class PremiereConnexionController {
     }
     validerMotDePasse(motDePasse);
     const empreinte = empreinteJeton(jeton);
+    if (jetonDemoInterditEnProduction(jeton, empreinte)) {
+      throw new ErreurMetier(
+        'REQUETE_INVALIDE',
+        'Invitation invalide ou expirée. Contactez votre administrateur.',
+      );
+    }
 
     const utilisateur = await this.base.avecEntites([], async (client) => {
       const r = await client.query<{
@@ -159,6 +168,13 @@ export function empreinteJeton(jeton: string): string {
   return createHash('sha256').update(jeton, 'utf8').digest('hex');
 }
 
+/** Refuse le jeton de démonstration figé hors environnement de développement. */
+export function jetonDemoInterditEnProduction(jeton: string, empreinte: string): boolean {
+  if (process.env['NODE_ENV'] !== 'production') return false;
+  if (process.env['SIGP_AUTORISER_JETON_DEMO'] === 'true') return false;
+  return jeton === 'SIGP-INIT-DEV' || empreinte === HASH_JETON_DEMO_SIGP_INIT;
+}
+
 function empreintesEgales(stockee: string, candidate: string): boolean {
   try {
     const a = Buffer.from(stockee, 'utf8');
@@ -181,7 +197,8 @@ function texte(corps: unknown, cle: string): string {
   return valeur.trim();
 }
 
-function validerMotDePasse(motDePasse: string): void {
+/** Politique de mot de passe SIGP (première connexion, inscription SaaS). */
+export function validerMotDePasse(motDePasse: string): void {
   if (motDePasse.length < 12) {
     throw new ErreurMetier('REQUETE_INVALIDE', 'Le mot de passe doit contenir au moins 12 caractères.');
   }

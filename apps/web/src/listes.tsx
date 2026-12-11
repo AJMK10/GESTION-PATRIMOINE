@@ -147,7 +147,7 @@ export function Listes({ entiteId, peutGererListes, peutSaisirTaux, peutLireTaux
           <div className="ak-card-header">
             <div>
               <h1>Listes de valeurs</h1>
-              <p>Codes métier réutilisés dans les formulaires patrimoniaux (US-016).</p>
+              <p>Listes de valeurs et taux utilisés dans les formulaires.</p>
             </div>
             {peutGererListes ? (
               <BoutonIcone

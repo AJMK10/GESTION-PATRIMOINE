@@ -1,6 +1,16 @@
 {
   "realm": "sigp",
   "displayName": "SIGP — Gestion du patrimoine",
+  "loginTheme": "sigp",
+  "resetPasswordAllowed": true,
+  "verifyEmail": true,
+  "loginWithEmailAllowed": true,
+  "smtpServer": {
+    "host": "mailpit",
+    "port": "1025",
+    "from": "no-reply@sigp.local",
+    "fromDisplayName": "SIGP - Burinfort SA"
+  },
   "enabled": true,
   "sslRequired": "external",
   "internationalizationEnabled": true,

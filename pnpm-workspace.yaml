@@ -1,3 +1,6 @@
 packages:
   - apps/*
   - packages/*
+
+# AgentShield / supply-chain: ignore packages younger than 1 day (minutes)
+minimumReleaseAge: 1440

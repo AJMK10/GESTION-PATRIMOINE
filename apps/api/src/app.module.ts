@@ -9,6 +9,7 @@ import { MouvementModule } from './mouvement/mouvement.module.js';
 import { PatrimoineModule } from './patrimoine/patrimoine.module.js';
 import { ReferentielModule } from './referentiel/referentiel.module.js';
 import { ReportingModule } from './reporting/reporting.module.js';
+import { SaasModule } from './saas/saas.module.js';
 import { SocleModule } from './socle/socle.module.js';
 import { SortieModule } from './sortie/sortie.module.js';
 
@@ -25,6 +26,7 @@ import { SortieModule } from './sortie/sortie.module.js';
     ReportingModule,
     MaintenanceModule,
     ExploitationModule,
+    SaasModule,
   ],
 })
 export class AppModule {}

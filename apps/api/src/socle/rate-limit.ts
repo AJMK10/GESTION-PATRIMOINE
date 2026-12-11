@@ -1,0 +1,150 @@
+import rateLimit from '@fastify/rate-limit';
+import { Logger } from '@nestjs/common';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import type { FastifyRequest } from 'fastify';
+import { Redis } from 'ioredis';
+
+import { NOM_COOKIE } from './authentification/garde-authentification.js';
+
+/** Limites alignées sur docs/07-securite/exigences-securite-asvs.md §17. */
+export const LIMITES_DEBIT = {
+  apiGeneraleParMinute: 600,
+  authMobileParMinute: 20,
+  rechercheParMinute: 120,
+  /** Site vitrine : lecture du catalogue (offres, pays). */
+  publicLectureParMinute: 60,
+  /** Site vitrine : inscriptions et demandes de démo (compteur séparé, par IP). */
+  publicEcritureParMinute: 5,
+} as const;
+
+const PREFIXE_PUBLIC = '/api/v1/public/';
+
+/** Webhooks des prestataires (une seule IP émettrice) : hors du compteur strict des formulaires. */
+const PREFIXE_WEBHOOKS = '/api/v1/public/webhooks/';
+
+function estEcriturePublique(chemin: string, methode: string): boolean {
+  return (
+    chemin.startsWith(PREFIXE_PUBLIC) &&
+    !chemin.startsWith(PREFIXE_WEBHOOKS) &&
+    methode !== 'GET' &&
+    methode !== 'HEAD'
+  );
+}
+
+export function rateLimitDesactive(): boolean {
+  return (
+    process.env['RATE_LIMIT_DISABLED'] === 'true' ||
+    process.env['VITEST'] === 'true' ||
+    process.env['NODE_ENV'] === 'test'
+  );
+}
+
+export function maxPourRequete(requete: Pick<FastifyRequest, 'url' | 'method' | 'query'>): number {
+  const chemin = requete.url.split('?')[0] ?? '';
+  if (chemin.startsWith('/api/v1/auth-mobile/')) {
+    return LIMITES_DEBIT.authMobileParMinute;
+  }
+  if (chemin.startsWith(PREFIXE_WEBHOOKS)) return LIMITES_DEBIT.apiGeneraleParMinute;
+  if (chemin.startsWith(PREFIXE_PUBLIC)) {
+    return estEcriturePublique(chemin, requete.method)
+      ? LIMITES_DEBIT.publicEcritureParMinute
+      : LIMITES_DEBIT.publicLectureParMinute;
+  }
+  const query = (requete.query ?? {}) as Record<string, unknown>;
+  if (
+    chemin.includes('/recherches') ||
+    (chemin === '/api/v1/biens' && requete.method === 'GET' && typeof query['q'] === 'string')
+  ) {
+    return LIMITES_DEBIT.rechercheParMinute;
+  }
+  return LIMITES_DEBIT.apiGeneraleParMinute;
+}
+
+/** Routes appelées sans session : le cookie n'y est pas vérifié, il ne peut donc pas servir de clé. */
+const PREFIXES_NON_AUTHENTIFIES = ['/auth/', '/api/v1/auth-mobile/', PREFIXE_PUBLIC] as const;
+
+/**
+ * Clé du compteur. Sur les routes non authentifiées, toujours l'IP : sinon un attaquant
+ * enverrait un cookie aléatoire par requête pour repartir de zéro (force brute des jetons).
+ * Les écritures publiques (inscriptions, démos) ont leur propre compteur, plus strict.
+ */
+export function cleDebit(
+  requete: Pick<FastifyRequest, 'url' | 'ip'> & {
+    method?: string;
+    cookies?: Record<string, string | undefined>;
+  },
+): string {
+  const chemin = requete.url.split('?')[0] ?? '';
+  if (estEcriturePublique(chemin, requete.method ?? 'GET')) {
+    return `ip-public-ecriture:${requete.ip}`;
+  }
+  if (PREFIXES_NON_AUTHENTIFIES.some((prefixe) => chemin.startsWith(prefixe))) {
+    return `ip:${requete.ip}`;
+  }
+  const cookie = requete.cookies?.[NOM_COOKIE];
+  if (typeof cookie === 'string' && cookie.length > 0) {
+    return `session:${cookie}`;
+  }
+  return `ip:${requete.ip}`;
+}
+
+/**
+ * Limitation de débit Fastify (ENF-API-01 / ASVS §17).
+ * Stockage Valkey si `VALKEY_URL` / config fournie ; sinon mémoire process.
+ */
+export async function enregistrerRateLimit(
+  application: NestFastifyApplication,
+  valkeyUrl?: string,
+): Promise<Redis | undefined> {
+  if (rateLimitDesactive()) {
+    return undefined;
+  }
+
+  let redis: Redis | undefined;
+  if (valkeyUrl) {
+    redis = new Redis(valkeyUrl, {
+      maxRetriesPerRequest: 1,
+      lazyConnect: true,
+      enableOfflineQueue: false,
+    });
+    try {
+      await redis.connect();
+    } catch (erreur) {
+      new Logger('RateLimit').warn(
+        `Valkey injoignable (${erreur instanceof Error ? erreur.message : String(erreur)}) : ` +
+          'compteurs en mémoire, propres à chaque instance.',
+      );
+      redis.disconnect();
+      redis = undefined;
+    }
+  }
+
+  await application.register(rateLimit, {
+    global: true,
+    timeWindow: '1 minute',
+    hook: 'onRequest',
+    enableDraftSpec: true,
+    addHeadersOnExceeding: {
+      'x-ratelimit-limit': true,
+      'x-ratelimit-remaining': true,
+      'x-ratelimit-reset': true,
+    },
+    addHeaders: {
+      'x-ratelimit-limit': true,
+      'x-ratelimit-remaining': true,
+      'x-ratelimit-reset': true,
+      'retry-after': true,
+    },
+    redis,
+    nameSpace: 'sigp-rl:',
+    keyGenerator: (requete) => cleDebit(requete as FastifyRequest),
+    max: (requete) => maxPourRequete(requete as FastifyRequest),
+    errorResponseBuilder: (_requete, contexte) => ({
+      statusCode: 429,
+      error: 'Too Many Requests',
+      message: `Limitation de débit : réessayez dans ${Math.ceil(contexte.ttl / 1000)} s.`,
+    }),
+  });
+
+  return redis;
+}

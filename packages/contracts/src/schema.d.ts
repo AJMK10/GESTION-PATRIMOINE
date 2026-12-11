@@ -2213,6 +2213,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/pieces-entree/bordereaux-transfert-recus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bordereaux inter-entités reçus à reprendre en transfert entrant
+         * @description Permission : `piece-entree:creer`. ENT-01, Q-36 : bordereaux validés, expédiés ou réceptionnés destinés à l'entité et pas encore repris.
+         */
+        get: operations["listerBordereauxTransfertRecus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pieces-entree/{id}": {
         parameters: {
             query?: never;
@@ -5194,7 +5214,7 @@ export interface paths {
         };
         /**
          * Télécharger le fichier du lot (ERP ou DAF)
-         * @description Permission : `ecriture:generer`. Stories : US-057.
+         * @description Permission : `ecriture:generer`. Stories : US-057. format=CSV (défaut) ou FEC (Fichier des Écritures Comptables, art. A47 A-1 LPF : 18 colonnes, dates AAAAMMJJ, virgule décimale), importable notamment par Sage 100 via son modèle d'import FEC.
          */
         get: operations["telechargerLotExport"];
         put?: never;
@@ -8767,6 +8787,31 @@ export interface components {
             /** Format: uuid */
             projetId?: string | null;
             readonly centreCout?: string;
+            /**
+             * @description Domanialité (PUB-03, organismes publics). PUBLIC = inaliénable (cession, enchères, don refusés) ; passage au privé par déclassement uniquement.
+             * @enum {string|null}
+             */
+            domaine?: "PUBLIC" | "PRIVE" | null;
+            /** @description Acte de déclassement du domaine public vers le domaine privé (PUB-03) */
+            readonly declassement?: {
+                acteReference: string;
+                /** Format: date */
+                dateActe: string;
+                motif?: string | null;
+                /** Format: date-time */
+                declasseLe?: string;
+            } | null;
+            /**
+             * @description Régime de détention (AJ-09, ACQ-05) : un bien en crédit-bail ou mis à disposition se restitue (POST /biens/{id}/restitution) ; le crédit-bail devient propriété par levée d'option (POST /biens/{id}/levee-option).
+             * @enum {string}
+             */
+            readonly regimeDetention?: "PROPRIETE" | "CREDIT_BAIL" | "MISE_A_DISPOSITION";
+            readonly optionLevee?: {
+                /** Format: date */
+                date: string;
+                reference: string;
+                prix: string | null;
+            } | null;
             /** @description Surcharge de la durée de la catégorie (Q-21) */
             dureeUtiliteMois?: number;
             garantie?: {
@@ -9841,6 +9886,19 @@ export interface components {
             justification: string;
             documentIds?: string[];
         };
+        BordereauTransfertRecu: {
+            /** Format: uuid */
+            id: string;
+            numero: string | null;
+            /** Format: uuid */
+            entiteCedanteId: string;
+            statut: string;
+            /** Format: date */
+            dateEffet: string;
+            /** Format: date */
+            dateReception: string | null;
+            nombreBiens: number;
+        };
         CreationPieceEntree: {
             typePiece: components["schemas"]["TypePieceEntree"];
             /** @description Obligatoire pour distinguer DON et LEGS (même typePiece) */
@@ -9873,6 +9931,11 @@ export interface components {
             methodeEstimationId?: string;
             /** Format: uuid */
             bienOrigineId?: string;
+            /**
+             * Format: uuid
+             * @description Transfert entrant : bordereau inter-entités du cédant repris (ENT-01, Q-36). Une seule entrée active par bordereau.
+             */
+            pieceMouvementOrigineId?: string;
             /** @description Frais répartis au prorata de la valeur HT */
             fraisCommuns?: components["schemas"]["Montant"];
             lignes: components["schemas"]["LignePieceEntree"][];
@@ -12172,6 +12235,11 @@ export interface components {
             };
             /** Format: uuid */
             photoPrincipaleDocumentId?: string | null;
+            /**
+             * @description Qualification domaniale (PUB-03) ; le passage PUBLIC → PRIVE exige POST /biens/{id}/declassement.
+             * @enum {string|null}
+             */
+            domaine?: "PUBLIC" | "PRIVE" | null;
         };
         /** @description Modifiable au statut PREPARATION uniquement (périmètre) ; dates et commission jusqu'à la validation */
         ModificationCampagneInventaire: {
@@ -12409,6 +12477,19 @@ export interface components {
             profils?: string[];
             /** @description Vrai si l'utilisateur détient au moins un bien (accès au portail) */
             detenteur?: boolean;
+            /** @description Modules de l'offre SaaS par entité (clé = identifiant d'entité). null = pas d'abonnement (aucune restriction). Les permissions sont déjà filtrées en conséquence. */
+            modulesParEntite?: {
+                [key: string]: string[] | null;
+            };
+            /** @description Vrai pour l'équipe d'exploitation de la plateforme (console Burinfort, SAAS_ADMINS_PLATEFORME) */
+            adminPlateforme?: boolean;
+            /** @description Essai / abonnement SaaS de l'entité courante (null : espace sans abonnement, aucune restriction). Sert aux bandeaux d'essai des applications web et mobile. */
+            abonnement?: null | {
+                /** @enum {string} */
+                etat: "ESSAI" | "ESSAI_EXPIRE" | "ACTIF" | "A_RENOUVELER" | "IMPAYE" | "SUSPENDU" | "RESILIE";
+                lectureSeule: boolean;
+                joursRestants: number | null;
+            };
         };
         /**
          * @description Montant décimal exact transmis en chaîne (D-10, ADR-010) ; toujours accompagné du code devise de la ressource. L'arrondi dépend de la devise (0 décimale en XOF, 2 sinon — Q-03).
@@ -12816,6 +12897,8 @@ export interface components {
             compteAmortissement?: string;
             compteDotation?: string;
             compteDepreciation?: string;
+            /** @description Faux : TVA sur achat non récupérable, capitalisée dans la valeur d'origine (RG-CPT-11). Par défaut vrai. */
+            tvaRecuperable?: boolean;
             planComptable: {
                 methode: components["schemas"]["MethodeAmortissement"];
                 dureeMois?: number;
@@ -13188,6 +13271,16 @@ export interface components {
             referenceActe?: string;
             /** Format: uuid */
             bienOrigineId?: string | null;
+            /**
+             * Format: uuid
+             * @description Bordereau inter-entités repris (ENT-01)
+             */
+            readonly pieceMouvementOrigineId?: string;
+            /**
+             * Format: uuid
+             * @description Entité cédante recopiée du bordereau (ENT-01)
+             */
+            readonly entiteCedanteId?: string;
             lignes: components["schemas"]["LignePieceEntree"][];
             readonly totalValeurOrigine?: components["schemas"]["Montant"];
             /** @description Code ISO 4217 de la devise du montant */
@@ -15020,7 +15113,7 @@ export interface components {
         CheminTypeReferentiel: string;
         /** @description Devise source */
         CheminCodeDevise: components["schemas"]["CodeDevise"];
-        /** @description Code de l'état standard (E01 à E18) */
+        /** @description Code de l'état standard (E01 à E21). E19, E20, E21 = notes 3A, 3C, 3D de la liasse SYSCOHADA (paramètres exercice, plan COMPTABLE ou FISCAL). */
         CheminCodeEtat: string;
         /** @description UUID de la photo généré par le terminal (idempotence du dépôt) */
         CheminPhotoId: string;
@@ -20790,6 +20883,33 @@ export interface operations {
             409: components["responses"]["Conflit"];
             422: components["responses"]["RegleViolee"];
             429: components["responses"]["TropDeRequetes"];
+        };
+    };
+    listerBordereauxTransfertRecus: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entité de travail, transmise explicitement à chaque requête (US-007). Jamais déduite de la session ; hors périmètre → 403 ENTITE_DE_TRAVAIL_NON_AUTORISEE. */
+                "X-Entite-Id": components["parameters"]["XEntiteId"];
+                /** @description Identifiant de corrélation fourni par le client ; généré sinon et renvoyé */
+                "X-Correlation-Id"?: components["parameters"]["XCorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bordereaux disponibles */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BordereauTransfertRecu"][];
+                };
+            };
+            401: components["responses"]["NonAuthentifie"];
+            403: components["responses"]["Interdit"];
         };
     };
     lirePieceEntree: {
@@ -27306,7 +27426,16 @@ export interface operations {
     };
     telechargerLotExport: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Format du fichier. */
+                format?: "CSV" | "FEC";
+                /** @description FEC uniquement. Longueur cible des comptes généraux, complétés à droite par des zéros (doit égaler la longueur paramétrée dans le logiciel cible). Un compte plus long est refusé (400). */
+                longueurCompte?: number;
+                /** @description FEC uniquement. Séparateur de zones. */
+                separateur?: "TAB" | "PIPE";
+                /** @description FEC uniquement. ANSI (Latin-1) recommandé pour Sage. */
+                encodage?: "UTF8" | "ANSI";
+            };
             header: {
                 /** @description Entité de travail, transmise explicitement à chaque requête (US-007). Jamais déduite de la session ; hors périmètre → 403 ENTITE_DE_TRAVAIL_NON_AUTORISEE. */
                 "X-Entite-Id": components["parameters"]["XEntiteId"];
@@ -27329,6 +27458,7 @@ export interface operations {
                 };
                 content: {
                     "text/csv": string;
+                    "text/plain": string;
                 };
             };
             400: components["responses"]["RequeteInvalide"];
@@ -31889,7 +32019,7 @@ export interface operations {
                 "X-Correlation-Id"?: components["parameters"]["XCorrelationId"];
             };
             path: {
-                /** @description Code de l'état standard (E01 à E18) */
+                /** @description Code de l'état standard (E01 à E21). E19, E20, E21 = notes 3A, 3C, 3D de la liasse SYSCOHADA (paramètres exercice, plan COMPTABLE ou FISCAL). */
                 codeEtat: components["parameters"]["CheminCodeEtat"];
             };
             cookie?: never;

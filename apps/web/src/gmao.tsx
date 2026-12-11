@@ -207,16 +207,16 @@ export function Gmao({
 
   function ouvrirModalPlan() {
     const suffixe = Date.now().toString().slice(-4);
-    setCode(`PM-DEMO-${suffixe}`);
-    setLibelle('Plan préventif trimestriel (démo)');
+    setCode(`PM-${suffixe}`);
+    setLibelle('');
     setBienId(bienCible || biens[0]?.id || '');
     setModalPlan(true);
   }
 
   function ouvrirModalEx() {
     const suffixe = Date.now().toString().slice(-4);
-    setCode(`EX-DEMO-${suffixe}`);
-    setLibelle('Contrôle périodique conformité (démo)');
+    setCode(`EX-${suffixe}`);
+    setLibelle('');
     setDomaine('ELECTRIQUE');
     setModalEx(true);
   }
@@ -228,8 +228,7 @@ export function Gmao({
           <div>
             <h1>Maintenance / GMAO</h1>
             <p>
-              Parcours démo : OT (créer → soumettre → valider → démarrer → clôturer) · plans préventifs ·
-              conformité CI.
+              Ordres de travail, plans de maintenance préventive et contrôles réglementaires de conformité.
             </p>
           </div>
           <div className="ak-btn-group">

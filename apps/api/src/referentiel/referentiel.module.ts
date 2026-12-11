@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 
 import { SocleModule } from '../socle/socle.module.js';
 import { AgentsController } from './agents/agents.controller.js';
+import { AxesAnalytiquesController } from './axes-analytiques/axes-analytiques.controller.js';
+import { AxesAnalytiquesService } from './axes-analytiques/axes-analytiques.service.js';
 import { AgentsService } from './agents/agents.service.js';
 import { AttributsController } from './categories/attributs.controller.js';
 import { AttributsService } from './categories/attributs.service.js';
@@ -33,6 +35,7 @@ import { TauxService } from './taux/taux.service.js';
   imports: [SocleModule],
   controllers: [
     StructuresController,
+    AxesAnalytiquesController,
     LocalisationsController,
     CategoriesController,
     AttributsController,
@@ -48,6 +51,7 @@ import { TauxService } from './taux/taux.service.js';
     ModelesEtiquettesController,
   ],
   providers: [
+    AxesAnalytiquesService,
     StructuresService,
     LocalisationsService,
     CategoriesService,

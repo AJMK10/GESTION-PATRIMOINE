@@ -3,7 +3,7 @@
 Conception : `docs/` (méthode `SKILL_SIGP_COMPLET.md`, phases 1 à 7 terminées, synthèse dans
 `docs/00-pilotage/synthese-conception.md`). Réalisation en cours : itération 0 (socle).
 
-## Démarrage en développement
+# Démarrage en développement
 
 Prérequis : Node.js 24, pnpm 10 (`npm install -g pnpm`), Docker, Python 3.12.
 
@@ -17,7 +17,7 @@ pnpm dev                                            # API sur :3300, web sur :51
 Ouvrir http://localhost:5173 et se connecter. Comptes de démonstration (mot de passe
 `Patrimoine-Dev-2026`) : `k.traore` (directeur du patrimoine), `a.bamba` (gestionnaire),
 `m.ouedraogo` (directrice financière), `f.konate` (administratrice fonctionnelle),
-`admin.kone` (administrateur système). Première connexion : jeton démo `SIGP-INIT-DEV` si demandé.
+`admin.kone` (administrateur système). Première connexion : jeton démo `SIGP-INIT-DEV` si demandé (interdit en production).
 
 Parcours guidé : [`docs/DEMO.md`](docs/DEMO.md) (Assurances séparées, flotte, SoD réservations).
 

@@ -143,21 +143,6 @@ function libelleNiveau(niveau: NiveauValidation): string {
   }
 }
 
-function badgeNiveau(niveau: NiveauValidation): string {
-  switch (niveau) {
-    case 'valide':
-      return 'badge-ok';
-    case 'en_validation':
-      return 'badge-warn';
-    case 'en_cours':
-      return 'badge-info';
-    case 'bloque':
-      return 'badge-danger';
-    default:
-      return 'badge-info';
-  }
-}
-
 function niveauDepuisStatuts(
   statut: string,
   groupes: {
@@ -184,7 +169,7 @@ function libellePhase(id: PhaseId): string {
     case 'suite-terrain':
       return 'Suite terrain';
     case 'iec':
-      return 'IEC';
+      return 'Immobilisations en cours';
     case 'ecritures':
       return 'Écritures';
     case 'dotation':
@@ -192,7 +177,7 @@ function libellePhase(id: PhaseId): string {
     case 'lot-export':
       return 'Lot / export';
     case 'gmao':
-      return 'GMAO';
+      return 'Maintenance';
     default:
       return id;
   }
@@ -203,7 +188,7 @@ export function construireRegistreOperations(data: ContexteDonnees, bienIdFiltre
   const bienDe = (bienId?: string | null) => {
     if (!bienId) return undefined;
     const b = data.biens.find((x) => x.id === bienId);
-    return b ? `${b.codeBien} — ${b.libelle}` : bienId.slice(0, 8);
+    return b ? `${b.codeBien} — ${b.libelle}` : 'Bien associé';
   };
 
   const lignes: OperationSuivi[] = [];
@@ -517,11 +502,64 @@ function dateIso(valeur?: string | null): string | undefined {
   return valeur || undefined;
 }
 
+const TERMES: Record<string, string> = {
+  BROUILLON: 'brouillon',
+  SOUMIS: 'soumis',
+  SOUMISE: 'soumise',
+  VALIDE: 'validé',
+  VALIDEE: 'validée',
+  REJETE: 'rejeté',
+  REJETEE: 'rejetée',
+  EN_COURS: 'en cours',
+  EN_VALIDATION: 'en validation',
+  OUVERTE: 'ouverte',
+  CLOTURE: 'clôturé',
+  CLOTUREE: 'clôturée',
+  COMPTAGE_TERMINE: 'comptage terminé',
+  APPROUVE: 'approuvé',
+  APPROUVEE: 'approuvée',
+  EXECUTE: 'exécuté',
+  EXECUTEE: 'exécutée',
+  ANNULE: 'annulé',
+  ANNULEE: 'annulée',
+  SOLDEE: 'soldée',
+  EXPORTE: 'exporté',
+  EXPORTEE: 'exportée',
+  GENERE: 'généré',
+  GENEREE: 'générée',
+  DEFINITIF: 'définitif',
+  SIMULATION: 'simulation',
+  REVISION_DUREE: 'révision de durée',
+  REEVALUATION: 'réévaluation',
+  DEPRECIATION: 'dépréciation',
+  REFORME: 'réforme',
+  CESSION: 'cession',
+  PERTE: 'perte',
+  VOL: 'vol',
+};
+
+/** « REVISION_DUREE · VALIDEE » → « Révision de durée · validée ». */
+function humaniser(texte: string): string {
+  // Seuls les codes connus ou en SNAKE_CASE sont traduits : « BIEN-000001 » reste intact.
+  const resultat = texte.replace(
+    /(?<![\w-])[A-Z][A-Z_]{2,}(?![\w-])/g,
+    (code) => TERMES[code] ?? (code.includes('_') ? code.replace(/_/g, ' ').toLowerCase() : code),
+  );
+  return resultat.charAt(0).toUpperCase() + resultat.slice(1);
+}
+
+function formaterDateCourte(valeur?: string): string {
+  if (!valeur) return '';
+  const d = new Date(valeur);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+}
+
 function formaterDate(valeur?: string): string {
   if (!valeur) return '—';
   const d = new Date(valeur);
   if (Number.isNaN(d.getTime())) return valeur;
-  return d.toLocaleString('fr-FR');
+  return d.toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 async function safeListe<T>(entiteId: string, chemin: string): Promise<T[]> {
@@ -1176,397 +1214,397 @@ export function PipelineParcours({ entiteId, filtresInitiaux, onNaviguer }: Prop
     setFiltreListeBien('');
   }
 
+  const niveauxFiltres = [
+    { id: 'tous', libelle: 'Opérations', n: statsOps.total, ton: 'neutre' },
+    { id: 'en_validation', libelle: 'En validation', n: statsOps.en_validation, ton: 'ambre' },
+    { id: 'en_cours', libelle: 'En cours', n: statsOps.en_cours, ton: 'bleu' },
+    { id: 'valide', libelle: 'Validées', n: statsOps.valide, ton: 'vert' },
+    { id: 'bloque', libelle: 'Bloquées', n: statsOps.bloque, ton: 'rouge' },
+  ] as const;
+
   return (
-    <div className="contenu">
-      <div className="ak-card">
-        <div className="ak-card-header">
-          <div>
-            <h1>Cockpit opérations</h1>
-            <p>Schéma du parcours : chaque étape et les opérations qui s’y trouvent, avec leur validation.</p>
-          </div>
-          <div className="pipeline-schema-meta">
-            {procedure?.certifiee ? (
-              <span className="pipeline-cert-badge" title="Procédure validée de bout en bout">
-                Certifiée
-              </span>
-            ) : null}
-            <span>{statsOps.total} op.</span>
-            <span>{procedure ? `${procedure.pct}% parcours` : '—'}</span>
-            {majLe ? <span>maj {majLe}</span> : null}
-          </div>
+    <div className="contenu cp">
+      <header className="cp-entete">
+        <div>
+          <h1>Cockpit opérations</h1>
+          <p>Suivez chaque opération du cycle patrimonial, de l’inventaire jusqu’à l’export comptable.</p>
         </div>
-        <div className="ak-card-body">
-          <AlerteFlash message={message} />
+        <div className="cp-entete-actions">
+          {majLe && <span className="cp-maj">Mis à jour à {majLe}</span>}
+          <button
+            type="button"
+            className="bouton bouton-secondaire cp-bouton"
+            onClick={() => {
+              setChargement(true);
+              void charger();
+            }}
+            disabled={chargement}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden>
+              <path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
+            </svg>
+            {chargement ? 'Actualisation…' : 'Actualiser'}
+          </button>
+        </div>
+      </header>
 
-          {chargement && !procedure ? (
-            <p className="etat">Chargement de la procédure…</p>
-          ) : !procedure ? (
-            <div className="empty-state">
-              <strong>Procédure indisponible</strong>
-              <span>Impossible d’agréger les objets métier.</span>
-            </div>
-          ) : (
-            <>
-              <div
-                className={`pipeline-bien-resume ${
-                  procedure.certifiee ? 'pipeline-bien-certifiee' : 'notif-info'
-                }`}
-              >
-                <div className="pipeline-bien-resume-top">
-                  <div>
-                    <strong>{procedure.libelle}</strong>
-                    <span>
-                      {procedure.certifiee
-                        ? `Procédure validée${
-                            procedure.dateCertification
-                              ? ` le ${formaterDate(procedure.dateCertification)}`
-                              : ''
-                          }`
-                        : procedure.phaseCourante
-                          ? `Phase courante : ${procedure.phaseCourante.libelle}`
-                          : 'Procédure en cours'}
-                      {bienZoom ? ' · zoom bien' : ' · vue entité'}
-                    </span>
-                  </div>
-                  {procedure.certifiee ? (
-                    <div className="pipeline-cert-seal" aria-label="Certification procédure">
-                      <IconCertificatBadge size={64} />
-                      <em>Certifiée</em>
-                    </div>
-                  ) : null}
-                </div>
-                <div className="avancement-barre" style={{ marginTop: '0.55rem' }} aria-hidden>
-                  <span style={{ width: `${procedure.pct}%` }} />
-                </div>
+      <AlerteFlash message={message} />
+
+      {chargement && !procedure ? (
+        <div className="cp-squelette" aria-busy="true" aria-label="Chargement du cockpit">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div key={i} />
+          ))}
+        </div>
+      ) : !procedure ? (
+        <div className="cp-vide-global">
+          <strong>Cockpit indisponible</strong>
+          <p>Les opérations n’ont pas pu être chargées. Réessayez dans un instant.</p>
+        </div>
+      ) : (
+        <>
+          <section className={`cp-synthese${procedure.certifiee ? ' certifiee' : ''}`}>
+            <div className="cp-avancement">
+              <div className="cp-anneau" style={{ ['--pct' as string]: `${procedure.pct}` }} aria-hidden>
+                <span>{procedure.pct}%</span>
               </div>
-
-              <div className="ops-schema">
-                <div className="ops-schema-toolbar">
-                  <div className="ops-schema-legend" role="group" aria-label="Filtrer par validation">
-                    {(
-                      [
-                        ['tous', 'Toutes', statsOps.total],
-                        ['en_validation', 'En validation', statsOps.en_validation],
-                        ['en_cours', 'En cours', statsOps.en_cours],
-                        ['valide', 'Validées', statsOps.valide],
-                        ['bloque', 'Bloquées', statsOps.bloque],
-                      ] as const
-                    ).map(([id, label, n]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        className={`ops-leg-chip ops-leg-${id}${filtreNiveauOp === id ? ' actif' : ''}`}
-                        onClick={() => setFiltreNiveauOp(id)}
-                      >
-                        {label} <em>{n}</em>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="ops-schema-tools">
-                    <select
-                      value={filtreTypeOp}
-                      onChange={(e) => setFiltreTypeOp(e.target.value as 'tous' | TypeOperation)}
-                      aria-label="Type d’opération"
-                    >
-                      <option value="tous">Tous types</option>
-                      <option value="campagne">Campagnes</option>
-                      <option value="sortie">Sorties</option>
-                      <option value="valorisation">Valorisations</option>
-                      <option value="iec">IEC</option>
-                      <option value="ecriture">Écritures</option>
-                      <option value="dotation">Dotations</option>
-                      <option value="ot">OT</option>
-                    </select>
-                    <div
-                      className={`ops-bien-picker${
-                        bienZoom && biensPartitionnes.certifies.some((b) => b.id === bienZoom)
-                          ? ' certifie'
-                          : ''
-                      }`}
-                      ref={bienPickerRef}
-                    >
-                      <button
-                        type="button"
-                        className="ops-bien-picker-trigger"
-                        aria-haspopup="listbox"
-                        aria-expanded={listeBiensOuverte}
-                        onClick={() => setListeBiensOuverte((v) => !v)}
-                      >
-                        <span>{bienZoomLibelle}</span>
-                        <em aria-hidden>▾</em>
-                      </button>
-                      {listeBiensOuverte ? (
-                        <div className="ops-bien-picker-panel" role="listbox">
-                          <input
-                            autoFocus
-                            className="ops-bien-picker-search"
-                            value={filtreListeBien}
-                            onChange={(e) => setFiltreListeBien(e.target.value)}
-                            placeholder="Rechercher un bien…"
-                          />
-                          <button
-                            type="button"
-                            role="option"
-                            className={`ops-bien-option${bienZoom === '' ? ' actif' : ''}`}
-                            onClick={() => choisirBien('')}
-                          >
-                            Tous les biens
-                          </button>
-                          <div className="ops-bien-groupe">
-                            <header>En cours ({biensPartitionnes.actifs.length})</header>
-                            {biensPartitionnes.actifs.length === 0 ? (
-                              <p className="etat">Aucun</p>
-                            ) : (
-                              biensPartitionnes.actifs.map((b) => (
-                                <button
-                                  key={b.id}
-                                  type="button"
-                                  role="option"
-                                  className={`ops-bien-option${bienZoom === b.id ? ' actif' : ''}`}
-                                  onClick={() => choisirBien(b.id)}
-                                >
-                                  {b.codeBien} — {b.libelle}
-                                </button>
-                              ))
-                            )}
-                          </div>
-                          <div className="ops-bien-groupe ops-bien-groupe-certifie">
-                            <header>
-                              Certifiés ({biensPartitionnes.certifies.length})<span>parcours validé</span>
-                            </header>
-                            {biensPartitionnes.certifies.length === 0 ? (
-                              <p className="etat">Aucun bien certifié</p>
-                            ) : (
-                              biensPartitionnes.certifies.map((b) => (
-                                <button
-                                  key={b.id}
-                                  type="button"
-                                  role="option"
-                                  className={`ops-bien-option certifie${bienZoom === b.id ? ' actif' : ''}`}
-                                  onClick={() => choisirBien(b.id)}
-                                >
-                                  <span className="ops-bien-cert-mark" aria-hidden>
-                                    ✓
-                                  </span>
-                                  <span>
-                                    {b.codeBien} — {b.libelle}
-                                  </span>
-                                </button>
-                              ))
-                            )}
-                          </div>
-                        </div>
-                      ) : null}
-                    </div>
-                    <input
-                      className="ops-schema-search"
-                      value={rechercheOp}
-                      onChange={(e) => setRechercheOp(e.target.value)}
-                      placeholder="Référence, bien…"
-                    />
-                  </div>
+              <div>
+                <p className="cp-surtitre">{bienZoom ? 'Parcours du bien' : 'Parcours de l’entité'}</p>
+                <strong>{procedure.libelle}</strong>
+                <span>
+                  {procedure.certifiee
+                    ? `Procédure certifiée${
+                        procedure.dateCertification ? ` le ${formaterDate(procedure.dateCertification)}` : ''
+                      }`
+                    : procedure.phaseCourante
+                      ? `Étape en cours : ${procedure.phaseCourante.libelle}`
+                      : 'Procédure en cours'}
+                </span>
+              </div>
+              {procedure.certifiee && (
+                <div className="cp-sceau" aria-label="Procédure certifiée">
+                  <IconCertificatBadge size={52} />
                 </div>
+              )}
+            </div>
+            <div className="cp-compteurs" role="group" aria-label="Filtrer par état de validation">
+              {niveauxFiltres.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  aria-pressed={filtreNiveauOp === f.id}
+                  className={`cp-compteur ton-${f.ton}${filtreNiveauOp === f.id ? ' actif' : ''}`}
+                  onClick={() => setFiltreNiveauOp(f.id)}
+                >
+                  <strong>{f.n}</strong>
+                  <span>
+                    {f.id !== 'tous' && <i aria-hidden />}
+                    {f.libelle}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
 
-                <div className="ops-schema-rail" aria-hidden>
-                  {schemaParPhase.map((col, index) => (
-                    <div key={col.phaseId} className="ops-schema-rail-item">
-                      {index > 0 ? <i className="ops-schema-rail-line" /> : null}
-                      <button
-                        type="button"
-                        className={`ops-schema-rail-dot ops-rail-${col.etatColonne}${
-                          opSelectionnee?.phaseId === col.phaseId ? ' focus' : ''
-                        }`}
-                        title={col.libelle}
-                        onClick={() => {
-                          const el = document.getElementById(`ops-col-${col.phaseId}`);
-                          el?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-                        }}
-                      >
-                        <span>{index + 1}</span>
-                      </button>
-                      <em>{col.libelle}</em>
-                    </div>
-                  ))}
-                </div>
+          <nav className="cp-etapes" aria-label="Étapes du parcours">
+            {schemaParPhase.map((col, index) => (
+              <button
+                key={col.phaseId}
+                type="button"
+                className={`cp-etape etat-${col.etatColonne}${
+                  opSelectionnee?.phaseId === col.phaseId ? ' focus' : ''
+                }`}
+                onClick={() => {
+                  document
+                    .getElementById(`ops-col-${col.phaseId}`)
+                    ?.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
+                }}
+              >
+                <span className="cp-etape-pastille">
+                  {col.etatColonne === 'ok' ? (
+                    <svg viewBox="0 0 24 24" aria-hidden>
+                      <path d="M5 12.5l4.5 4.5L19 7.5" />
+                    </svg>
+                  ) : (
+                    index + 1
+                  )}
+                </span>
+                <span className="cp-etape-texte">
+                  <strong>{col.libelle}</strong>
+                  <small>{col.ops.length === 0 ? 'À venir' : `${col.ops.length} op.`}</small>
+                </span>
+              </button>
+            ))}
+          </nav>
 
-                <div className="ops-schema-scroll" aria-label="Schéma multi-opérations">
-                  <div className="ops-schema-track">
-                    {schemaParPhase.map((col, index) => {
-                      const limite = phaseDepliee === col.phaseId ? col.ops.length : 5;
-                      const visibles = col.ops.slice(0, limite);
-                      const reste = col.ops.length - visibles.length;
-                      return (
-                        <div key={col.phaseId} className="ops-schema-etape">
-                          {index > 0 ? <div className="ops-schema-fleche" aria-hidden /> : null}
-                          <section
-                            id={`ops-col-${col.phaseId}`}
-                            className={`ops-schema-col ops-col-${col.etatColonne}${
-                              opSelectionnee?.phaseId === col.phaseId ? ' focus' : ''
-                            }`}
-                          >
-                            <header className="ops-schema-col-head">
-                              <span className="ops-schema-ordre">{index + 1}</span>
-                              <div>
-                                <strong>{col.libelle}</strong>
-                                <span>
-                                  {col.ops.length === 0
-                                    ? 'Aucune opération'
-                                    : `${col.ops.length} op. · ${col.validees} validée(s)`}
-                                </span>
-                              </div>
-                              <span className="ops-schema-icon">
-                                <IconPhase id={col.phaseId} />
-                              </span>
-                            </header>
-                            {col.ops.length > 0 ? (
-                              <div className="ops-schema-meters" aria-hidden>
-                                <span className="ok" style={{ flex: Math.max(col.validees, 0.01) }} />
-                                <span className="cours" style={{ flex: Math.max(col.actives, 0.01) }} />
-                                <span className="bloque" style={{ flex: Math.max(col.bloquees, 0.01) }} />
-                              </div>
-                            ) : null}
-                            <div className="ops-schema-cards">
-                              {col.ops.length === 0 ? (
-                                <p className="ops-schema-empty">En attente</p>
-                              ) : (
-                                visibles.map((op) => (
-                                  <button
-                                    key={op.id}
-                                    type="button"
-                                    className={`ops-card ops-card-${op.niveau}${
-                                      opSelectionneeId === op.id ? ' actif' : ''
-                                    }`}
-                                    onClick={() => setOpSelectionneeId(op.id)}
-                                    onDoubleClick={() => onNaviguer(op.vue, op.filtres)}
-                                    title={`${op.typeLibelle} · ${op.statut} — double-clic pour ouvrir`}
-                                  >
-                                    <span className="ops-card-type">{op.typeLibelle}</span>
-                                    <strong>{op.reference}</strong>
-                                    {op.bienLabel ? (
-                                      <span className="ops-card-bien">{op.bienLabel}</span>
-                                    ) : null}
-                                    <span className={`badge ${badgeNiveau(op.niveau)}`}>
-                                      {libelleNiveau(op.niveau)}
-                                    </span>
-                                    <time>{formaterDate(op.date)}</time>
-                                  </button>
-                                ))
-                              )}
-                              {reste > 0 ? (
-                                <button
-                                  type="button"
-                                  className="ops-schema-more"
-                                  onClick={() => setPhaseDepliee(col.phaseId)}
-                                >
-                                  +{reste} autres
-                                </button>
-                              ) : null}
-                              {phaseDepliee === col.phaseId && col.ops.length > 5 ? (
-                                <button
-                                  type="button"
-                                  className="ops-schema-more"
-                                  onClick={() => setPhaseDepliee(null)}
-                                >
-                                  Réduire
-                                </button>
-                              ) : null}
-                            </div>
-                          </section>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {opSelectionnee ? (
-                  <div className="ops-detail">
-                    <div className="ops-detail-main">
-                      <span className="ops-card-type">{opSelectionnee.typeLibelle}</span>
-                      <h2>{opSelectionnee.reference}</h2>
-                      <p className="etat">{opSelectionnee.detail}</p>
-                      <div className="ops-detail-meta">
-                        <span className="pipeline-ops-phase">{opSelectionnee.phaseLibelle}</span>
-                        <span className={`badge ${badgeNiveau(opSelectionnee.niveau)}`}>
-                          {libelleNiveau(opSelectionnee.niveau)}
-                        </span>
-                        <code>{opSelectionnee.statut}</code>
-                        <time>{formaterDate(opSelectionnee.date)}</time>
-                      </div>
-                      {opSelectionnee.bienLabel ? (
-                        <p className="ops-detail-bien">
-                          Bien lié : <strong>{opSelectionnee.bienLabel}</strong>
-                        </p>
-                      ) : null}
-                    </div>
-                    <div className="ops-detail-actions">
-                      <button
-                        type="button"
-                        className="bouton bouton-primaire"
-                        onClick={() => onNaviguer(opSelectionnee.vue, opSelectionnee.filtres)}
-                      >
-                        Ouvrir l’opération
-                      </button>
-                      {opSelectionnee.bienId ? (
+          <div className="cp-outils">
+            <div className="cp-recherche">
+              <svg viewBox="0 0 24 24" aria-hidden>
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5" />
+              </svg>
+              <input
+                value={rechercheOp}
+                onChange={(e) => setRechercheOp(e.target.value)}
+                placeholder="Rechercher une référence, un bien…"
+                aria-label="Rechercher une opération"
+              />
+            </div>
+            <select
+              className="cp-select"
+              value={filtreTypeOp}
+              onChange={(e) => setFiltreTypeOp(e.target.value as 'tous' | TypeOperation)}
+              aria-label="Type d’opération"
+            >
+              <option value="tous">Tous les types</option>
+              <option value="campagne">Campagnes d’inventaire</option>
+              <option value="sortie">Sorties</option>
+              <option value="valorisation">Valorisations</option>
+              <option value="iec">Immobilisations en cours</option>
+              <option value="ecriture">Écritures</option>
+              <option value="dotation">Dotations</option>
+              <option value="ot">Ordres de travail</option>
+            </select>
+            <div
+              className={`ops-bien-picker cp-bien${
+                bienZoom && biensPartitionnes.certifies.some((b) => b.id === bienZoom) ? ' certifie' : ''
+              }`}
+              ref={bienPickerRef}
+            >
+              <button
+                type="button"
+                className="ops-bien-picker-trigger"
+                aria-haspopup="listbox"
+                aria-expanded={listeBiensOuverte}
+                onClick={() => setListeBiensOuverte((v) => !v)}
+              >
+                <span>{bienZoomLibelle}</span>
+                <svg viewBox="0 0 24 24" aria-hidden>
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </button>
+              {listeBiensOuverte ? (
+                <div className="ops-bien-picker-panel" role="listbox">
+                  <input
+                    autoFocus
+                    className="ops-bien-picker-search"
+                    value={filtreListeBien}
+                    onChange={(e) => setFiltreListeBien(e.target.value)}
+                    placeholder="Rechercher un bien…"
+                  />
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={bienZoom === ''}
+                    className={`ops-bien-option${bienZoom === '' ? ' actif' : ''}`}
+                    onClick={() => choisirBien('')}
+                  >
+                    Tous les biens
+                  </button>
+                  <div className="ops-bien-groupe">
+                    <header>En cours ({biensPartitionnes.actifs.length})</header>
+                    {biensPartitionnes.actifs.length === 0 ? (
+                      <p className="etat">Aucun</p>
+                    ) : (
+                      biensPartitionnes.actifs.map((b) => (
                         <button
+                          key={b.id}
                           type="button"
-                          className="bouton bouton-secondaire"
-                          onClick={() => {
-                            setBienZoom(opSelectionnee.bienId!);
-                            onNaviguer('biens', { bienId: opSelectionnee.bienId! });
-                          }}
+                          role="option"
+                          aria-selected={bienZoom === b.id}
+                          className={`ops-bien-option${bienZoom === b.id ? ' actif' : ''}`}
+                          onClick={() => choisirBien(b.id)}
                         >
-                          Fiche bien
+                          {b.codeBien} — {b.libelle}
                         </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        className="bouton bouton-secondaire"
-                        onClick={() => setOpSelectionneeId(null)}
-                      >
-                        Fermer
-                      </button>
-                    </div>
+                      ))
+                    )}
                   </div>
-                ) : (
-                  <p className="ops-schema-hint etat">
-                    Cliquez une opération pour voir le détail · double-clic pour ouvrir directement.
-                  </p>
-                )}
+                  <div className="ops-bien-groupe ops-bien-groupe-certifie">
+                    <header>
+                      Certifiés ({biensPartitionnes.certifies.length})<span>parcours validé</span>
+                    </header>
+                    {biensPartitionnes.certifies.length === 0 ? (
+                      <p className="etat">Aucun bien certifié</p>
+                    ) : (
+                      biensPartitionnes.certifies.map((b) => (
+                        <button
+                          key={b.id}
+                          type="button"
+                          role="option"
+                          aria-selected={bienZoom === b.id}
+                          className={`ops-bien-option certifie${bienZoom === b.id ? ' actif' : ''}`}
+                          onClick={() => choisirBien(b.id)}
+                        >
+                          <span className="ops-bien-cert-mark" aria-hidden>
+                            ✓
+                          </span>
+                          <span>
+                            {b.codeBien} — {b.libelle}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+            <span className="cp-astuce">Clic : détail · double-clic : ouvrir</span>
+          </div>
 
-                {procedure.certifiee ? (
-                  <div className="pipeline-done-banner pipeline-certification">
-                    <div className="pipeline-certification-head">
-                      <div className="pipeline-cert-seal pipeline-cert-seal-sm" aria-hidden>
-                        <IconCertificatBadge size={48} />
-                      </div>
-                      <div>
-                        <strong>Procédure certifiée</strong>
-                        <p className="etat">
-                          Parcours couvert
-                          {procedure.dateCertification
-                            ? ` · clôturée le ${formaterDate(procedure.dateCertification)}`
-                            : ''}
-                        </p>
-                      </div>
+          <div className="cp-tableau" aria-label="Opérations par étape">
+            {schemaParPhase.map((col, index) => {
+              const limite = phaseDepliee === col.phaseId ? col.ops.length : 5;
+              const visibles = col.ops.slice(0, limite);
+              const reste = col.ops.length - visibles.length;
+              const total = Math.max(1, col.ops.length);
+              return (
+                <section
+                  key={col.phaseId}
+                  id={`ops-col-${col.phaseId}`}
+                  className={`cp-colonne etat-${col.etatColonne}${
+                    opSelectionnee?.phaseId === col.phaseId ? ' focus' : ''
+                  }`}
+                >
+                  <header className="cp-colonne-tete">
+                    <span className="cp-colonne-num">{index + 1}</span>
+                    <div>
+                      <strong>{col.libelle}</strong>
+                      <small>
+                        {col.ops.length === 0
+                          ? 'Aucune opération'
+                          : `${col.ops.length} op. · ${col.validees} validée${col.validees > 1 ? 's' : ''}`}
+                      </small>
                     </div>
-                    <div className="pipeline-cert-dates">
-                      <p className="pipeline-next-label">Jalons validés</p>
-                      <ul>
-                        {procedure.jalons.map((j) => (
-                          <li key={j.phaseId}>
-                            <span>{j.libelle}</span>
-                            <time dateTime={j.date || undefined}>{formaterDate(j.date)}</time>
-                          </li>
-                        ))}
-                      </ul>
+                    <span className="cp-colonne-icone">
+                      <IconPhase id={col.phaseId} />
+                    </span>
+                  </header>
+                  {col.ops.length > 0 && (
+                    <div className="cp-jauge" aria-hidden>
+                      <span className="ok" style={{ width: `${(col.validees / total) * 100}%` }} />
+                      <span className="cours" style={{ width: `${(col.actives / total) * 100}%` }} />
+                      <span className="bloque" style={{ width: `${(col.bloquees / total) * 100}%` }} />
                     </div>
+                  )}
+                  <div className="cp-cartes">
+                    {col.ops.length === 0 ? (
+                      <p className="cp-colonne-vide">Aucune opération à cette étape</p>
+                    ) : (
+                      visibles.map((op) => (
+                        <button
+                          key={op.id}
+                          type="button"
+                          className={`cp-carte niveau-${op.niveau}${opSelectionneeId === op.id ? ' actif' : ''}`}
+                          onClick={() => setOpSelectionneeId(op.id)}
+                          onDoubleClick={() => onNaviguer(op.vue, op.filtres)}
+                          title={`${op.typeLibelle} · ${op.statut}`}
+                        >
+                          <span className="cp-carte-type">{op.typeLibelle}</span>
+                          <strong>{op.reference}</strong>
+                          {op.bienLabel ? <span className="cp-carte-bien">{op.bienLabel}</span> : null}
+                          <span className="cp-carte-pied">
+                            <span className={`cp-statut niveau-${op.niveau}`}>
+                              {libelleNiveau(op.niveau)}
+                            </span>
+                            <time>{formaterDateCourte(op.date)}</time>
+                          </span>
+                        </button>
+                      ))
+                    )}
+                    {reste > 0 ? (
+                      <button type="button" className="cp-plus" onClick={() => setPhaseDepliee(col.phaseId)}>
+                        Voir {reste} de plus
+                      </button>
+                    ) : null}
+                    {phaseDepliee === col.phaseId && col.ops.length > 5 ? (
+                      <button type="button" className="cp-plus" onClick={() => setPhaseDepliee(null)}>
+                        Réduire
+                      </button>
+                    ) : null}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+
+          {procedure.certifiee ? (
+            <section className="cp-jalons">
+              <h2>Jalons validés</h2>
+              <ol>
+                {procedure.jalons.map((j) => (
+                  <li key={j.phaseId}>
+                    <span>{j.libelle}</span>
+                    <time dateTime={j.date || undefined}>{formaterDate(j.date)}</time>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ) : null}
+
+          {opSelectionnee ? (
+            <aside className="cp-detail" aria-label="Détail de l’opération">
+              <header>
+                <span className={`cp-statut niveau-${opSelectionnee.niveau}`}>
+                  {libelleNiveau(opSelectionnee.niveau)}
+                </span>
+                <button
+                  type="button"
+                  className="cp-fermer"
+                  aria-label="Fermer le détail"
+                  onClick={() => setOpSelectionneeId(null)}
+                >
+                  ×
+                </button>
+              </header>
+              <p className="cp-carte-type">{opSelectionnee.typeLibelle}</p>
+              <h2>{opSelectionnee.reference}</h2>
+              {opSelectionnee.detail && <p className="cp-detail-texte">{humaniser(opSelectionnee.detail)}</p>}
+              <dl>
+                <div>
+                  <dt>Étape</dt>
+                  <dd>{opSelectionnee.phaseLibelle}</dd>
+                </div>
+                <div>
+                  <dt>Statut</dt>
+                  <dd>{humaniser(opSelectionnee.statut)}</dd>
+                </div>
+                <div>
+                  <dt>Date</dt>
+                  <dd>{formaterDate(opSelectionnee.date)}</dd>
+                </div>
+                {opSelectionnee.bienLabel ? (
+                  <div>
+                    <dt>Bien</dt>
+                    <dd>{opSelectionnee.bienLabel}</dd>
                   </div>
                 ) : null}
+              </dl>
+              <div className="cp-detail-actions">
+                <button
+                  type="button"
+                  className="bouton"
+                  onClick={() => onNaviguer(opSelectionnee.vue, opSelectionnee.filtres)}
+                >
+                  Ouvrir l’opération
+                </button>
+                {opSelectionnee.bienId ? (
+                  <button
+                    type="button"
+                    className="bouton bouton-secondaire"
+                    onClick={() => {
+                      setBienZoom(opSelectionnee.bienId!);
+                      onNaviguer('biens', { bienId: opSelectionnee.bienId! });
+                    }}
+                  >
+                    Fiche du bien
+                  </button>
+                ) : null}
               </div>
-            </>
-          )}
-        </div>
-      </div>
+            </aside>
+          ) : null}
+        </>
+      )}
     </div>
   );
 }

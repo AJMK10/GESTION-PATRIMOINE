@@ -10,6 +10,8 @@ COPY packages/shared-kernel/package.json packages/shared-kernel/
 RUN pnpm install --frozen-lockfile
 COPY apps/web apps/web
 COPY packages packages
+# Adresse publique de l'application mobile d'inventaire (QR code de l'écran « Application mobile »).
+ARG VITE_URL_MOBILE
 RUN pnpm --filter @sigp/web... run build
 
 FROM nginx:1.28-alpine

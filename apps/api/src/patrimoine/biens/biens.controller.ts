@@ -28,7 +28,16 @@ import type {
 import { ErreurMetier } from '@sigp/shared-kernel';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-import { dateIso, entierQuery, estObjet, motif, texte, uuid, versionLue } from '../../referentiel/http.js';
+import {
+  dateIso,
+  entierQuery,
+  estObjet,
+  montant,
+  motif,
+  texte,
+  uuid,
+  versionLue,
+} from '../../referentiel/http.js';
 import { contexteTrace } from '../../socle/audit/journal.service.js';
 import { GardeAuthentification } from '../../socle/authentification/garde-authentification.js';
 import {
@@ -347,6 +356,96 @@ export class BiensController {
     return bien;
   }
 
+  /** Déclassement du domaine public vers le domaine privé, sur acte (PUB-03). */
+  @Post(':id/declassement')
+  @HttpCode(200)
+  @PermissionExigee('bien:declasser')
+  async declasser(
+    @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Param('id') id: string,
+    @Req() requete: FastifyRequest,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Body() corps: unknown,
+    @Res({ passthrough: true }) reponse: FastifyReply,
+  ): Promise<Bien> {
+    if (!estObjet(corps)) throw new ErreurMetier('REQUETE_INVALIDE', 'Corps JSON attendu.');
+    const bien = await this.biens.declasser(
+      contexte.entiteIds[0]!,
+      uuid(id, 'id'),
+      versionLue(ifMatch),
+      requete.acteur!.utilisateurId,
+      {
+        acteReference: texte(corps['acteReference'], 120, true),
+        dateActe: dateIso(corps['dateActe']),
+        motif: corps['motif'] === undefined || corps['motif'] === null ? null : motif(corps['motif']),
+      },
+      contexteTrace(requete),
+    );
+    void reponse.header('ETag', `"${bien.version}"`);
+    return bien;
+  }
+
+  /** Levée de l'option d'achat d'un bien en crédit-bail (AJ-09, ACQ-05). */
+  @Post(':id/levee-option')
+  @HttpCode(200)
+  @PermissionExigee('bien:regime')
+  async leverOption(
+    @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Param('id') id: string,
+    @Req() requete: FastifyRequest,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Body() corps: unknown,
+    @Res({ passthrough: true }) reponse: FastifyReply,
+  ): Promise<Bien> {
+    if (!estObjet(corps)) throw new ErreurMetier('REQUETE_INVALIDE', 'Corps JSON attendu.');
+    const bien = await this.biens.leverOption(
+      contexte.entiteIds[0]!,
+      uuid(id, 'id'),
+      versionLue(ifMatch),
+      requete.acteur!.utilisateurId,
+      {
+        dateLevee: dateIso(corps['dateLevee']),
+        reference: texte(corps['reference'], 120, true),
+        prix:
+          corps['prix'] === undefined || corps['prix'] === null || corps['prix'] === ''
+            ? null
+            : montant(corps['prix'], 'prix'),
+      },
+      contexteTrace(requete),
+    );
+    void reponse.header('ETag', `"${bien.version}"`);
+    return bien;
+  }
+
+  /** Restitution au bailleur ou au propriétaire en fin de contrat (AJ-09, ACQ-05). */
+  @Post(':id/restitution')
+  @HttpCode(200)
+  @PermissionExigee('bien:regime')
+  async restituer(
+    @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Param('id') id: string,
+    @Req() requete: FastifyRequest,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Body() corps: unknown,
+    @Res({ passthrough: true }) reponse: FastifyReply,
+  ): Promise<Bien> {
+    if (!estObjet(corps)) throw new ErreurMetier('REQUETE_INVALIDE', 'Corps JSON attendu.');
+    const bien = await this.biens.restituer(
+      contexte.entiteIds[0]!,
+      uuid(id, 'id'),
+      versionLue(ifMatch),
+      requete.acteur!.utilisateurId,
+      {
+        dateRestitution: dateIso(corps['dateRestitution']),
+        reference: texte(corps['reference'], 120, true),
+        motif: corps['motif'] === undefined || corps['motif'] === null ? null : motif(corps['motif']),
+      },
+      contexteTrace(requete),
+    );
+    void reponse.header('ETag', `"${bien.version}"`);
+    return bien;
+  }
+
   @Post(':id/confirmation-etiquetage')
   @HttpCode(200)
   @PermissionExigee('etiquette:confirmer')
@@ -462,6 +561,13 @@ function modificationBien(corps: unknown): ModificationBien {
         ? null
         : uuid(corps['photoPrincipaleDocumentId'], 'photoPrincipaleDocumentId');
   }
+  if (corps['domaine'] !== undefined) {
+    const d = corps['domaine'];
+    if (d !== null && d !== 'PUBLIC' && d !== 'PRIVE') {
+      throw new ErreurMetier('REQUETE_INVALIDE', 'domaine : PUBLIC, PRIVE ou null.');
+    }
+    patch.domaine = d;
+  }
   for (const cle of Object.keys(corps)) {
     if (
       ![
@@ -474,6 +580,7 @@ function modificationBien(corps: unknown): ModificationBien {
         'garantie',
         'attributs',
         'photoPrincipaleDocumentId',
+        'domaine',
       ].includes(cle)
     ) {
       throw new ErreurMetier(

@@ -299,7 +299,7 @@ export function DossiersSortie({
           corps: {
             avis: 'REFORMER',
             modeRecommande: d.type === 'PERTE' || d.type === 'VOL' ? 'PERTE' : 'CESSION',
-            justification: 'Avis saisi depuis l’écran réforme (démo)',
+            justification: 'Avis de la commission de réforme',
           },
         },
       );
@@ -415,8 +415,8 @@ export function DossiersSortie({
           <div>
             <h1>Dossiers de sortie</h1>
             <p>
-              Parcours démo réforme : créer → soumettre → examen → avis/PV → approuver → exécuter → valider
-              DAF (US-080 → US-082).
+              Réforme, cession ou mise au rebut : création, examen en commission, procès-verbal, approbation,
+              exécution puis validation financière.
             </p>
           </div>
           {peutCreer && (

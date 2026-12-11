@@ -11,6 +11,7 @@ import type { PoolClient } from 'pg';
 
 import { type ContexteTrace, JournalService } from '../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
+import { MoteurEcritures } from '../socle/comptabilite/moteur-ecritures.service.js';
 import { NotificationsService } from '../socle/notifications/notifications.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
 
@@ -32,6 +33,7 @@ export class OperationsValorisationService {
     @Inject(JournalService) private readonly journal: JournalService,
     @Inject(NumerotationService) private readonly numeros: NumerotationService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
+    @Inject(MoteurEcritures) private readonly ecritures: MoteurEcritures,
   ) {}
 
   async lister(entiteId: string, page: number, taille: number): Promise<PageOperationValorisation> {
@@ -285,6 +287,24 @@ export class OperationsValorisationService {
       const nouvelleValeur = o['nouvelle_valeur'] != null ? Number(o['nouvelle_valeur']) : null;
       const montantOp = o['montant'] != null ? Number(o['montant']) : null;
 
+      // État comptable avant l'opération, pour l'écriture (CPT-05).
+      const avantOp = await client.query<{
+        categorie_id: string;
+        code_bien: string;
+        libelle: string;
+        valeur_origine: string;
+        cumul: string;
+      }>(
+        `SELECT b.categorie_id, b.code_bien, b.libelle, coalesce(b.valeur_origine, 0)::text AS valeur_origine,
+                coalesce((SELECT p.cumul_initial + coalesce((
+                            SELECT sum(l.dotation) FROM comptabilite.ligne_amortissement l
+                            WHERE l.plan_id = p.id AND l.statut = 'COMPTABILISEE'), 0)
+                          FROM comptabilite.plan_amortissement p
+                          WHERE p.bien_id = b.id AND p.type_plan = 'COMPTABLE' AND p.courant LIMIT 1), 0)::text AS cumul
+         FROM patrimoine.bien b WHERE b.id = $1`,
+        [bienId],
+      );
+
       if ((typeOp === 'VALORISATION_BIEN_ANCIEN' || typeOp === 'REEVALUATION') && nouvelleValeur != null) {
         await client.query(
           `UPDATE patrimoine.bien
@@ -392,6 +412,33 @@ export class OperationsValorisationService {
             ],
           );
         }
+      }
+
+      const etat = avantOp.rows[0];
+      if (etat && typesPlan.includes('COMPTABLE') && typeOp !== 'REVISION_DUREE') {
+        const brut = Number(etat.valeur_origine);
+        const cumul = Math.min(Number(etat.cumul), brut);
+        const montants =
+          typeOp === 'REEVALUATION' && nouvelleValeur != null
+            ? {
+                CUMUL_AMORTISSEMENTS: cumul.toFixed(2),
+                ECART_REEVALUATION: (nouvelleValeur - (brut - cumul)).toFixed(2),
+              }
+            : typeOp === 'VALORISATION_BIEN_ANCIEN'
+              ? { VALEUR_RETENUE: nouvelleValeur ?? 0 }
+              : { MONTANT_OPERATION: montantOp ?? 0 };
+        await this.ecritures.generer(client, {
+          entiteId,
+          evenement: typeOp,
+          categorieId: etat.categorie_id,
+          bienId,
+          dateComptable: dateEffet,
+          sourceType: 'OPERATION_VALORISATION',
+          sourceId: id,
+          libelle: `${etat.code_bien} ${etat.libelle}`,
+          montants,
+          utilisateurId,
+        });
       }
 
       const annee = dateEffet.slice(0, 4);

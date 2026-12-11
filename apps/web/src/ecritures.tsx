@@ -42,6 +42,8 @@ export function Ecritures({
   const [fin, setFin] = useState(filtresInitiaux?.fin ?? '');
   const [enCours, setEnCours] = useState(false);
   const [lotCibleId, setLotCibleId] = useState<string | null>(filtresInitiaux?.lotId ?? null);
+  /** Longueur des comptes paramétrée dans le dossier Sage (vide = comptes tels quels). */
+  const [longueurCompte, setLongueurCompte] = useState('');
 
   const charger = useCallback(async () => {
     const [pageE, pageL] = await Promise.all([
@@ -135,22 +137,37 @@ export function Ecritures({
     }
   }
 
-  async function telecharger(lotId: string, numero: string) {
-    const reponse = await fetch(`/api/v1/lots-export/${lotId}/fichier`, {
+  async function telecharger(lotId: string, numero: string, format: 'CSV' | 'FEC' = 'CSV') {
+    const params = new URLSearchParams({ format });
+    if (format === 'FEC') {
+      // ANSI : encodage recommandé pour le modèle d'import FEC de Sage 100.
+      params.set('encodage', 'ANSI');
+      if (longueurCompte.trim()) params.set('longueurCompte', longueurCompte.trim());
+    }
+    const reponse = await fetch(`/api/v1/lots-export/${lotId}/fichier?${params}`, {
       headers: { 'x-entite-id': entiteId },
     });
     if (!reponse.ok) {
-      setMessage(`Téléchargement impossible (${reponse.status}).`);
+      let detail = '';
+      try {
+        const probleme = (await reponse.json()) as { detail?: string };
+        detail = probleme.detail ? ` — ${probleme.detail}` : '';
+      } catch {
+        // corps non JSON : on garde le code HTTP seul
+      }
+      setMessage(`Téléchargement impossible (${reponse.status})${detail}.`);
       return;
     }
+    const nomServeur = /filename="([^"]+)"/.exec(reponse.headers.get('content-disposition') ?? '')?.[1];
+    const nom = nomServeur ?? `${numero}.${format === 'FEC' ? 'txt' : 'csv'}`;
     const blob = await reponse.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${numero}.csv`;
+    a.download = nom;
     a.click();
     URL.revokeObjectURL(url);
-    setMessage(`Fichier ${numero}.csv téléchargé.`);
+    setMessage(`Fichier ${nom} téléchargé.`);
   }
 
   async function transmettre(lot: LotExport) {
@@ -179,7 +196,10 @@ export function Ecritures({
         <div className="ak-card-header">
           <div>
             <h1>Écritures comptables</h1>
-            <p>Après Dotations validées : lot CSV ERP (US-057). Période prise sur l’exercice ouvert.</p>
+            <p>
+              Lots d’écritures à transmettre à votre logiciel comptable, après validation des dotations de
+              l’exercice ouvert.
+            </p>
           </div>
           <div className="actions-groupe">
             <BoutonIcone
@@ -271,6 +291,26 @@ export function Ecritures({
           )}
 
           <h2>Lots d’export</h2>
+          {lots.length > 0 && peutGenerer && (
+            <div className="toolbar-inline" style={{ marginBottom: '0.75rem' }}>
+              <label>
+                Longueur des comptes (FEC / Sage)
+                <input
+                  type="number"
+                  min={4}
+                  max={20}
+                  placeholder="ex. 8"
+                  value={longueurCompte}
+                  onChange={(e) => setLongueurCompte(e.target.value)}
+                  style={{ width: '6rem' }}
+                />
+              </label>
+              <span className="etat">
+                Le FEC s’importe dans Sage 100 via son modèle d’import FEC ; la longueur doit être celle du
+                dossier Sage.
+              </span>
+            </div>
+          )}
           {lots.length === 0 ? (
             <div className="empty-state">
               <strong>Aucun lot</strong>
@@ -330,11 +370,20 @@ export function Ecritures({
                       <td className="col-actions">
                         <div className="org-actions" role="group" aria-label={`Actions lot ${l.numero}`}>
                           {peutGenerer && (
-                            <BoutonIcone
-                              action="imprimer"
-                              title="Télécharger CSV"
-                              onClick={() => void telecharger(l.id, l.numero)}
-                            />
+                            <>
+                              <BoutonIcone
+                                action="imprimer"
+                                title="Télécharger CSV"
+                                onClick={() => void telecharger(l.id, l.numero)}
+                              />
+                              <BoutonIcone
+                                action="imprimer"
+                                avecLibelle
+                                libelle="FEC"
+                                title="Télécharger au format FEC (Sage 100, autres logiciels)"
+                                onClick={() => void telecharger(l.id, l.numero, 'FEC')}
+                              />
+                            </>
                           )}
                           {peutTransmettre && l.statut === 'GENERE' && (
                             <BoutonIcone

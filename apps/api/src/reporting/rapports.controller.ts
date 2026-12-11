@@ -1,6 +1,7 @@
-import { Controller, Get, Inject, Param, Query, Res, UseGuards } from '@nestjs/common';
+import { Controller, Get, Inject, Param, Query, Req, Res, UseGuards } from '@nestjs/common';
 import type { DefinitionEtat } from '@sigp/contracts';
-import type { FastifyReply } from 'fastify';
+import { ErreurMetier } from '@sigp/shared-kernel';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { texte } from '../referentiel/http.js';
 import { GardeAuthentification } from '../socle/authentification/garde-authentification.js';
@@ -9,7 +10,14 @@ import {
   PermissionExigee,
   type ContexteEntite,
 } from '../socle/identite/entite-de-travail.js';
+import { etatAutorise, LIBELLES_MODULES, MODULE_PAR_ETAT } from '../socle/modules-offre.js';
 import { RapportsService } from './rapports.service.js';
+
+/** Modules de l'offre pour l'entité de travail (null : pas d'abonnement, aucune restriction). */
+function modulesDeLEntite(requete: FastifyRequest, entiteId: string): ReadonlySet<string> | null {
+  const modules = requete.acteur?.modulesParEntite?.[entiteId];
+  return modules ? new Set(modules) : null;
+}
 
 /** États standards (US-101). */
 @Controller('api/v1/rapports')
@@ -19,14 +27,16 @@ export class RapportsController {
 
   @Get()
   @PermissionExigee('etat:produire')
-  lister(): DefinitionEtat[] {
-    return this.rapports.lister();
+  lister(@EntiteDeTravail(false) contexte: ContexteEntite, @Req() requete: FastifyRequest): DefinitionEtat[] {
+    const modules = modulesDeLEntite(requete, contexte.entiteIds[0]!);
+    return this.rapports.lister().filter((e) => etatAutorise(e.code, modules));
   }
 
   @Get(':codeEtat')
   @PermissionExigee('etat:produire')
   async produire(
     @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Req() requete: FastifyRequest,
     @Param('codeEtat') codeEtat: string,
     @Res({ passthrough: true }) reponse: FastifyReply,
     @Query('format') format = 'csv',
@@ -39,21 +49,25 @@ export class RapportsController {
     @Query('localisationId') localisationId?: string,
     @Query('detenteurId') detenteurId?: string,
   ): Promise<string | Buffer> {
-    const fichier = await this.rapports.produire(
-      contexte.entiteIds[0]!,
-      texte(codeEtat, 10, true).toUpperCase(),
-      texte(format, 10, true),
-      {
-        ...(exercice ? { exercice } : {}),
-        ...(plan ? { plan: plan.toUpperCase() } : {}),
-        ...(bienId ? { bienId } : {}),
-        ...(du ? { du } : {}),
-        ...(au ? { au } : {}),
-        ...(campagneId ? { campagneId } : {}),
-        ...(localisationId ? { localisationId } : {}),
-        ...(detenteurId ? { detenteurId } : {}),
-      },
-    );
+    const code = texte(codeEtat, 10, true).toUpperCase();
+    if (!etatAutorise(code, modulesDeLEntite(requete, contexte.entiteIds[0]!))) {
+      const module = MODULE_PAR_ETAT[code] ?? '';
+      throw new ErreurMetier(
+        'MODULE_NON_INCLUS',
+        `L’état ${code} fait partie du module « ${LIBELLES_MODULES[module] ?? module} », non inclus dans votre offre.`,
+        { complements: { module } },
+      );
+    }
+    const fichier = await this.rapports.produire(contexte.entiteIds[0]!, code, texte(format, 10, true), {
+      ...(exercice ? { exercice } : {}),
+      ...(plan ? { plan: plan.toUpperCase() } : {}),
+      ...(bienId ? { bienId } : {}),
+      ...(du ? { du } : {}),
+      ...(au ? { au } : {}),
+      ...(campagneId ? { campagneId } : {}),
+      ...(localisationId ? { localisationId } : {}),
+      ...(detenteurId ? { detenteurId } : {}),
+    });
     void reponse
       .header('content-type', fichier.contentType)
       .header('content-disposition', `attachment; filename="${fichier.nomFichier}"`);

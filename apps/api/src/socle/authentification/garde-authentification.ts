@@ -2,8 +2,11 @@ import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@ne
 import { ErreurMetier } from '@sigp/shared-kernel';
 import type { FastifyRequest } from 'fastify';
 
+import { ecritureAutoriseeEnLectureSeule } from '../abonnement-etat.js';
+import { AbonnementGardeService } from '../abonnement-garde.service.js';
 import { contexteTrace, JournalService } from '../audit/journal.service.js';
 import { IdentiteService } from '../identite/identite.service.js';
+import { DoubleAuthentificationService } from './double-authentification.service.js';
 import { type JetonVerifie, JetonService } from './jeton.service.js';
 import { SessionService } from './session.service.js';
 
@@ -17,6 +20,8 @@ export class GardeAuthentification implements CanActivate {
     @Inject(JetonService) private readonly jetons: JetonService,
     @Inject(IdentiteService) private readonly identite: IdentiteService,
     @Inject(JournalService) private readonly journal: JournalService,
+    @Inject(AbonnementGardeService) private readonly abonnements: AbonnementGardeService,
+    @Inject(DoubleAuthentificationService) private readonly mfa: DoubleAuthentificationService,
   ) {}
 
   async canActivate(contexte: ExecutionContext): Promise<boolean> {
@@ -49,7 +54,37 @@ export class GardeAuthentification implements CanActivate {
         true,
       );
     }
+    await this.mfa.verifier(requete.acteur);
+    await this.verifierAbonnement(requete);
     return true;
+  }
+
+  /**
+   * SaaS : essai expiré, impayé, suspendu → l'espace passe en lecture seule. Les lectures et
+   * exports restent permis (réversibilité) ; seules les écritures sont refusées, sauf le paiement.
+   */
+  private async verifierAbonnement(requete: FastifyRequest): Promise<void> {
+    const methode = requete.method.toUpperCase();
+    if (methode === 'GET' || methode === 'HEAD' || methode === 'OPTIONS') return;
+    const chemin = requete.url.split('?')[0] ?? '';
+    if (ecritureAutoriseeEnLectureSeule(chemin)) return;
+    const acteur = requete.acteur!;
+    const demandee = requete.headers['x-entite-id'];
+    const entiteId =
+      (typeof demandee === 'string' && acteur.entites.some((e) => e.id === demandee) ? demandee : null) ??
+      acteur.derniereEntiteId ??
+      acteur.entites[0]?.id;
+    if (!entiteId) return;
+    const etat = await this.abonnements.etat(entiteId);
+    if (etat?.lectureSeule) {
+      throw new ErreurMetier(
+        'ABONNEMENT_LECTURE_SEULE',
+        etat.etat === 'ESSAI_EXPIRE'
+          ? 'Votre période d’essai est terminée : souscrivez un abonnement pour continuer à modifier vos données.'
+          : 'Abonnement à régulariser : votre espace est en lecture seule jusqu’au paiement.',
+        { complements: { etatAbonnement: etat.etat } },
+      );
+    }
   }
 
   private async identifiantDeSession(

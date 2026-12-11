@@ -295,7 +295,7 @@ export function Circuits({ entiteId, permissions }: Proprietes) {
         <div className="ak-card-header">
           <div>
             <h1>Circuits de validation</h1>
-            <p>Paramétrage des circuits d’approbation — US-090.</p>
+            <p>Paramétrage des circuits d’approbation et de leurs étapes.</p>
           </div>
           {peutModifier ? (
             <button type="button" className="bouton bouton-primaire" onClick={demarrerCreation}>

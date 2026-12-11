@@ -4,6 +4,7 @@ import { ReferentielModule } from '../referentiel/referentiel.module.js';
 import { SocleModule } from '../socle/socle.module.js';
 import { BiensController } from './biens/biens.controller.js';
 import { BiensService } from './biens/biens.service.js';
+import { CycleDeVieController } from './biens/cycle-de-vie.controller.js';
 import { CorrectionsAcquisitionController } from './corrections-acquisition/corrections-acquisition.controller.js';
 import { CorrectionsAcquisitionService } from './corrections-acquisition/corrections-acquisition.service.js';
 import { DecompositionsController } from './decompositions/decompositions.controller.js';
@@ -18,6 +19,7 @@ import { ImmobilisationsEnCoursService } from './immobilisations-en-cours/iec.se
   imports: [SocleModule, ReferentielModule],
   controllers: [
     BiensController,
+    CycleDeVieController,
     ImmobilisationsEnCoursController,
     DecompositionsController,
     EclatementsController,

@@ -734,8 +734,8 @@ export function Campagnes({
           <div>
             <h1>Campagnes d’inventaire</h1>
             <p>
-              Parcours démo : créer → zones → ouvrir → scanner → valider zones → rapprocher → clôturer (US-070
-              à US-079).
+              Créez la campagne, découpez-la en zones, ouvrez-la, faites scanner les équipes, validez les
+              zones, rapprochez puis clôturez.
             </p>
           </div>
           {peutCreer ? (

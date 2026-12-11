@@ -6,6 +6,8 @@ import { AttestationsController } from './attestations.controller.js';
 import { AttestationsService } from './attestations.service.js';
 import { DetenteursController } from './detenteurs.controller.js';
 import { DetenteursService } from './detenteurs.service.js';
+import { DocumentsMouvementController } from './documents-mouvement.controller.js';
+import { DocumentsMouvementService } from './documents-mouvement.service.js';
 import { PaniersController } from './paniers.controller.js';
 import { PaniersService } from './paniers.service.js';
 import { PiecesMouvementController } from './pieces-mouvement.controller.js';
@@ -22,8 +24,16 @@ import { PortailService } from './portail.service.js';
     DetenteursController,
     AttestationsController,
     PortailController,
+    DocumentsMouvementController,
   ],
-  providers: [PiecesMouvementService, PaniersService, DetenteursService, AttestationsService, PortailService],
+  providers: [
+    DocumentsMouvementService,
+    PiecesMouvementService,
+    PaniersService,
+    DetenteursService,
+    AttestationsService,
+    PortailService,
+  ],
   exports: [PiecesMouvementService, PaniersService, DetenteursService, AttestationsService, PortailService],
 })
 export class MouvementModule {}

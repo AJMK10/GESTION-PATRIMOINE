@@ -27,13 +27,28 @@ interface Proprietes {
   entiteId: string;
   peutCreer?: boolean;
   peutGererAgents?: boolean;
+  /** Permission attribution:approuver — décider des profils sensibles (Q-46). */
+  peutApprouver?: boolean;
 }
+
+const STATUTS_ATTRIBUTION: Record<string, { libelle: string; ton: string }> = {
+  ACTIVE: { libelle: 'Actif', ton: 'succes' },
+  EN_ATTENTE_APPROBATION: { libelle: 'En attente d’approbation', ton: 'attente' },
+  REJETEE: { libelle: 'Refusé', ton: 'erreur' },
+  EXPIREE: { libelle: 'Expiré', ton: 'neutre' },
+  RETIREE: { libelle: 'Retiré', ton: 'neutre' },
+};
 
 type ModalMode = 'creer' | 'voir' | 'modifier' | null;
 type OngletListe = 'actifs' | 'corbeille';
 
 /** Administration des utilisateurs — UI AdminKit (US-002). */
-export function Utilisateurs({ entiteId, peutCreer = false, peutGererAgents = false }: Proprietes) {
+export function Utilisateurs({
+  entiteId,
+  peutCreer = false,
+  peutGererAgents = false,
+  peutApprouver = false,
+}: Proprietes) {
   const { demander, dialogue } = useConfirmation();
   const [page, setPage] = useState<PageUtilisateur | null>(null);
   const [profils, setProfils] = useState<ProfilOption[]>([]);
@@ -244,6 +259,32 @@ export function Utilisateurs({ entiteId, peutCreer = false, peutGererAgents = fa
     }
   }
 
+  async function deciderAttribution(
+    u: Utilisateur,
+    attributionId: string,
+    decision: 'approbation' | 'rejet',
+  ) {
+    let corps: Record<string, string> = {};
+    if (decision === 'rejet') {
+      const saisi = window.prompt('Motif du refus (obligatoire) :')?.trim();
+      if (!saisi) return;
+      corps = { motif: saisi };
+    }
+    setMessage(null);
+    try {
+      await appeler(`/api/v1/attributions/${attributionId}/${decision}`, { entiteId, method: 'POST', corps });
+      setMessage(
+        decision === 'approbation'
+          ? 'Profil approuvé : il est actif dès maintenant.'
+          : 'Attribution refusée.',
+      );
+      await chargerFiche(u.id);
+      await charger();
+    } catch (erreur: unknown) {
+      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Décision impossible.');
+    }
+  }
+
   function choisirPhoto(fichier: File | null) {
     setPhoto(fichier);
     if (apercuPhoto) URL.revokeObjectURL(apercuPhoto);
@@ -344,7 +385,11 @@ export function Utilisateurs({ entiteId, peutCreer = false, peutGererAgents = fa
       }
 
       resetForm();
-      setMessage('Compte créé.');
+      setMessage(
+        email.trim()
+          ? `Compte créé — invitation envoyée à ${email.trim()}.`
+          : 'Compte créé — invitation envoyée par e-mail.',
+      );
       await charger();
       await ouvrirVoir(user.id);
     } catch (erreur: unknown) {
@@ -380,10 +425,7 @@ export function Utilisateurs({ entiteId, peutCreer = false, peutGererAgents = fa
         <div className="ak-card-header">
           <div>
             <h1>Gestion des utilisateurs</h1>
-            <p>
-              Comptes, profils, suspension et photos — US-002. Créez un compte agent, attribuez un profil,
-              suspendez / réactivez.
-            </p>
+            <p>Créez les comptes, attribuez les profils, suspendez ou réactivez un accès.</p>
           </div>
           {peutCreer && onglet === 'actifs' && (
             <BoutonIcone
@@ -679,12 +721,36 @@ export function Utilisateurs({ entiteId, peutCreer = false, peutGererAgents = fa
                 <p className="etat">Aucun profil pour le moment.</p>
               ) : (
                 <ul className="chips-profils">
-                  {(selection.attributions ?? []).map((a) => (
-                    <li key={a.id}>
-                      <span className="chip">{a.profilCode ?? a.profilId}</span>
-                      <span className="etat">{a.statut}</span>
-                    </li>
-                  ))}
+                  {(selection.attributions ?? []).map((a) => {
+                    const statut = STATUTS_ATTRIBUTION[a.statut] ?? { libelle: a.statut, ton: 'neutre' };
+                    const profil = profils.find((p) => p.id === a.profilId || p.code === a.profilCode);
+                    return (
+                      <li key={a.id} className={`attribution-${statut.ton}`}>
+                        <span className="chip">{profil?.libelle ?? a.profilCode ?? a.profilId}</span>
+                        <span className={`badge-attribution badge-attribution-${statut.ton}`}>
+                          {statut.libelle}
+                        </span>
+                        {peutApprouver && a.statut === 'EN_ATTENTE_APPROBATION' && (
+                          <span className="attribution-actions">
+                            <button
+                              type="button"
+                              className="bouton bouton-petit"
+                              onClick={() => void deciderAttribution(selection, a.id, 'approbation')}
+                            >
+                              Approuver
+                            </button>
+                            <button
+                              type="button"
+                              className="bouton bouton-secondaire bouton-petit"
+                              onClick={() => void deciderAttribution(selection, a.id, 'rejet')}
+                            >
+                              Refuser
+                            </button>
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
               {peutCreer && (
@@ -875,8 +941,8 @@ export function Utilisateurs({ entiteId, peutCreer = false, peutGererAgents = fa
             />
           </label>
           <p className="etat">
-            À la première connexion mobile, l’agent devra créer son mot de passe (aucun mot de passe n’est
-            attribué ici).
+            Un e-mail d’invitation permettra à la personne de choisir elle-même son mot de passe (aucun mot de
+            passe n’est attribué ici).
           </p>
           <label>
             E-mail

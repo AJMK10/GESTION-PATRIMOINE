@@ -146,7 +146,7 @@ export function Organisation({ entiteId, peutGerer }: Proprietes) {
         <div className="ak-card-header">
           <div>
             <h1>Organisation</h1>
-            <p>Directions, services et sous-services de l’entité (US-010).</p>
+            <p>Directions, services et sous-services de l’entité.</p>
           </div>
           {peutGerer && (
             <BoutonIcone action="ajouter" avecLibelle libelle="Ajouter" onClick={() => ouvrirCreation()} />

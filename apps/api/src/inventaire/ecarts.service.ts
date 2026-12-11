@@ -414,7 +414,7 @@ export class EcartsService {
       await client.query(
         `UPDATE patrimoine.bien
          SET statut = 'MANQUANT', modifie_par = $2, modifie_le = now(), version = version + 1
-         WHERE id = $1 AND statut = 'EN_SERVICE'`,
+         WHERE id = $1 AND statut IN ('EN_SERVICE', 'EN_STOCK')`, // T11, T25 (AJ-09)
         [bienId, utilisateurId],
       );
     }

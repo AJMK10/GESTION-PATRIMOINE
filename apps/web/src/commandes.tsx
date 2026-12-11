@@ -52,6 +52,8 @@ export function Commandes({ entiteId, peutGerer }: Proprietes) {
   const [fournisseurId, setFournisseurId] = useState('');
   const [categorieId, setCategorieId] = useState('');
   const [devise, setDevise] = useState<'XOF' | 'EUR'>('XOF');
+  const [projets, setProjets] = useState<Array<{ id: string; code: string; libelle: string }>>([]);
+  const [projetId, setProjetId] = useState('');
   const [enCours, setEnCours] = useState(false);
 
   const categoriesFeuille = useMemo(
@@ -87,6 +89,13 @@ export function Commandes({ entiteId, peutGerer }: Proprietes) {
         const feuilles = cList.filter((c) => c.niveau === 'CATEGORIE');
         setCategorieId((prev) => prev || feuilles[0]?.id || '');
         setSelection((prev) => (prev ? (liste.find((cmd) => cmd.id === prev.id) ?? null) : null));
+        // REF-03 : projets actifs proposés à l'affectation (facultatif).
+        void appeler<Array<{ id: string; code: string; libelle: string }>>(
+          '/api/v1/axes-analytiques/projets?actifs=true',
+          { entiteId },
+        )
+          .then(setProjets)
+          .catch(() => setProjets([]));
       })
       .catch((erreur: unknown) => {
         setMessage(erreur instanceof ErreurApi ? erreur.message : 'Impossible de charger les commandes.');
@@ -138,6 +147,7 @@ export function Commandes({ entiteId, peutGerer }: Proprietes) {
           date: new Date().toISOString().slice(0, 10),
           fournisseurId,
           devise,
+          ...(projetId ? { projetId } : {}),
           lignes: [
             {
               designation,
@@ -172,8 +182,8 @@ export function Commandes({ entiteId, peutGerer }: Proprietes) {
           <div>
             <h1>Commandes</h1>
             <p>
-              Engagement d’achat (US-020). Enchaînement : <strong>Commande</strong> →{' '}
-              <strong>Réception</strong> → validation → biens en statut <code>RECEPTIONNE</code>.
+              Engagements d’achat. Enchaînement : <strong>Commande</strong> → <strong>Réception</strong> →
+              validation → biens en statut <code>RECEPTIONNE</code>.
             </p>
           </div>
           {peutGerer && (
@@ -393,6 +403,19 @@ export function Commandes({ entiteId, peutGerer }: Proprietes) {
               <option value="EUR">EUR (Euro)</option>
             </select>
           </label>
+          {projets.length > 0 && (
+            <label>
+              Projet (facultatif)
+              <select value={projetId} onChange={(e) => setProjetId(e.target.value)}>
+                <option value="">Aucun</option>
+                {projets.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.code} — {p.libelle}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
             Prix unitaire HT ({devise})
             <input value={prix} onChange={(e) => setPrix(e.target.value)} required />

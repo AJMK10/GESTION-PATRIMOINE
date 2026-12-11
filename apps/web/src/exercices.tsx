@@ -158,7 +158,7 @@ export function Exercices({
         <div className="ak-card-header">
           <div>
             <h1>Exercices & périodes</h1>
-            <p>Point de départ Comptabilité : exercice ouvert + périodes (US-050 / US-058).</p>
+            <p>Exercices comptables et leurs périodes : point de départ de la comptabilité.</p>
           </div>
           {peutGerer && (
             <BoutonIcone

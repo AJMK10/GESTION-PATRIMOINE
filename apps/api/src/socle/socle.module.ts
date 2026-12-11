@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 
+import { AbonnementGardeService } from './abonnement-garde.service.js';
+import { CourrielService } from './courriel.service.js';
 import { JournalService } from './audit/journal.service.js';
 import { JETON_CONFIGURATION, lireConfiguration } from './configuration.js';
 import { BaseDeDonnees } from './base-de-donnees.service.js';
@@ -20,6 +22,14 @@ import { ImportsController } from './imports/imports.controller.js';
 import { ImportsService } from './imports/imports.service.js';
 import { NotificationsController } from './notifications/notifications.controller.js';
 import { NotificationsService } from './notifications/notifications.service.js';
+import { DoubleAuthentificationService } from './authentification/double-authentification.service.js';
+import { MoteurEcritures } from './comptabilite/moteur-ecritures.service.js';
+import { DonneesPersonnellesController } from './donnees-personnelles/donnees-personnelles.controller.js';
+import { DonneesPersonnellesService } from './donnees-personnelles/donnees-personnelles.service.js';
+import { ModelesDocumentsController } from './documents/modeles-documents.controller.js';
+import { ModelesDocumentsService } from './documents/modeles-documents.service.js';
+import { RelaisNotifications } from './notifications/relais-notifications.service.js';
+import { SmsService } from './notifications/sms.service.js';
 import { NumerotationService } from './numerotation/numerotation.service.js';
 import { OutboxService } from './outbox/outbox.service.js';
 import { RelaisOutbox } from './outbox/relais-outbox.service.js';
@@ -43,6 +53,8 @@ import { WorkflowService } from './workflow/workflow.service.js';
     IdentiteController,
     UtilisateursController,
     DocumentsController,
+    ModelesDocumentsController,
+    DonneesPersonnellesController,
     NotificationsController,
     TachesController,
     TableauDeBordController,
@@ -52,6 +64,12 @@ import { WorkflowService } from './workflow/workflow.service.js';
     ReprisesController,
   ],
   providers: [
+    MoteurEcritures,
+    ModelesDocumentsService,
+    DonneesPersonnellesService,
+    SmsService,
+    RelaisNotifications,
+    DoubleAuthentificationService,
     { provide: JETON_CONFIGURATION, useFactory: lireConfiguration },
     BaseDeDonnees,
     SessionService,
@@ -71,10 +89,16 @@ import { WorkflowService } from './workflow/workflow.service.js';
     CircuitsService,
     ReprisesService,
     TableauDeBordService,
+    AbonnementGardeService,
+    CourrielService,
     GardeAuthentification,
     ImportsService,
   ],
   exports: [
+    MoteurEcritures,
+    ModelesDocumentsService,
+    SmsService,
+    DoubleAuthentificationService,
     BaseDeDonnees,
     JournalService,
     NumerotationService,
@@ -86,6 +110,9 @@ import { WorkflowService } from './workflow/workflow.service.js';
     ImportsService,
     DocumentsService,
     NotificationsService,
+    KeycloakAdminService,
+    AbonnementGardeService,
+    CourrielService,
   ],
 })
 export class SocleModule {}

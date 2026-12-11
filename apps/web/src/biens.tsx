@@ -24,10 +24,15 @@ import {
   type PieceMouvement,
   type PlanAmortissement,
 } from './api.js';
+import { LIBELLES_REGIME, libelleStatutBien } from './cycle-de-vie.js';
+import { ApercuDocument, type DocumentGenere } from './document-imprimable.js';
 import { EtiquetteVisuel } from './etiquette-visuel.js';
 import { BoutonIcone } from './icones.js';
 import { AlerteFlash } from './flash.js';
 import { Modal } from './modal.js';
+import { DetteLocativeBien } from './dette-locative-bien.js';
+import { PhotosBien } from './photos-bien.js';
+import { SubventionsBien } from './subventions-bien.js';
 
 type BienFiche = Bien & {
   localisation?: { id: string; code?: string; libelle?: string } | null;
@@ -63,6 +68,12 @@ interface Proprietes {
   peutSignerMouvement?: boolean;
   peutImprimerEtiquette?: boolean;
   peutConfirmerEtiquette?: boolean;
+  peutLireSubventions?: boolean;
+  peutGererSubventions?: boolean;
+  peutLireDetteLocative?: boolean;
+  peutGererDetteLocative?: boolean;
+  peutDeclasser?: boolean;
+  peutGererRegime?: boolean;
 }
 
 type Onglet =
@@ -73,6 +84,7 @@ type Onglet =
   | 'decomposition'
   | 'eclatement'
   | 'documents'
+  | 'photos'
   | 'amortissement'
   | 'historique'
   | 'maintenance';
@@ -104,6 +116,12 @@ const STATUTS = [
 /** Liste et fiche biens — US-027 / US-028 / US-025 / US-029 / US-040. */
 export function Biens({
   entiteId,
+  peutLireSubventions = false,
+  peutGererSubventions = false,
+  peutLireDetteLocative = false,
+  peutGererDetteLocative = false,
+  peutDeclasser = false,
+  peutGererRegime = false,
   filtresInitiaux,
   onNaviguer,
   peutRattacher = false,
@@ -153,6 +171,17 @@ export function Biens({
   const [libelleEdit, setLibelleEdit] = useState('');
   const [descriptionEdit, setDescriptionEdit] = useState('');
   const [numeroSerieEdit, setNumeroSerieEdit] = useState('');
+  const [domaineEdit, setDomaineEdit] = useState<'' | 'PUBLIC' | 'PRIVE'>('');
+  const [actionRegime, setActionRegime] = useState<{
+    type: 'LEVEE' | 'RESTITUTION';
+    date: string;
+    reference: string;
+    prix: string;
+    motif: string;
+  } | null>(null);
+  const [declassement, setDeclassement] = useState<{ acte: string; date: string; motif: string } | null>(
+    null,
+  );
   const [correctionValeurHt, setCorrectionValeurHt] = useState('');
   const [motifCorrection, setMotifCorrection] = useState('Avoir fournisseur');
   const [correctionActive, setCorrectionActive] = useState<CorrectionAcquisition | null>(null);
@@ -160,6 +189,7 @@ export function Biens({
   const [historique, setHistorique] = useState<EvenementHistorique[]>([]);
   const [plansAmortissement, setPlansAmortissement] = useState<PlanAmortissement[]>([]);
   const [pvActif, setPvActif] = useState<PieceMouvement | null>(null);
+  const [documentPv, setDocumentPv] = useState<DocumentGenere | null>(null);
   const [dateAffectation, setDateAffectation] = useState(() => new Date().toISOString().slice(0, 10));
   const [agentAffectation, setAgentAffectation] = useState('');
   const [localAffectation, setLocalAffectation] = useState('');
@@ -294,6 +324,7 @@ export function Biens({
       setLibelleEdit(bien.libelle);
       setDescriptionEdit(bien.description ?? '');
       setNumeroSerieEdit(bien.numeroSerie ?? '');
+      setDomaineEdit(bien.domaine ?? '');
       setCorrectionValeurHt(bien.valeurAcquisitionHt ?? bien.valeurOrigine);
       const cat = bien.categorieId || categories[0]?.id || '';
       const demi = (Number(bien.valeurOrigine) / 2).toFixed(2);
@@ -347,6 +378,7 @@ export function Biens({
     setLibelleEdit(bien.libelle);
     setDescriptionEdit(bien.description ?? '');
     setNumeroSerieEdit(bien.numeroSerie ?? '');
+    setDomaineEdit(bien.domaine ?? '');
     setCorrectionValeurHt(bien.valeurAcquisitionHt ?? bien.valeurOrigine);
     await Promise.allSettled([
       appeler<BienResume[]>(`/api/v1/biens/${id}/composants`, { entiteId })
@@ -692,13 +724,82 @@ export function Biens({
           libelle: libelleEdit.trim(),
           description: descriptionEdit,
           numeroSerie: numeroSerieEdit,
+          ...(domaineEdit !== (selection.domaine ?? '') ? { domaine: domaineEdit || null } : {}),
         },
       });
       setSelection(bien);
+      setDomaineEdit(bien.domaine ?? '');
       setMessage('Fiche descriptive enregistrée.');
       await chargerListe();
     } catch (erreur: unknown) {
       setMessage(erreur instanceof ErreurApi ? erreur.message : 'Enregistrement refusé.');
+    } finally {
+      setEnCours(false);
+    }
+  }
+
+  /** Déclassement du domaine public (PUB-03) : rend le bien aliénable, sur la base d'un acte. */
+  async function declasser() {
+    if (!selection || !declassement) return;
+    setEnCours(true);
+    setMessage(null);
+    try {
+      const bien = await appeler<Bien>(`/api/v1/biens/${selection.id}/declassement`, {
+        entiteId,
+        method: 'POST',
+        ifMatch: `"${selection.version}"`,
+        corps: {
+          acteReference: declassement.acte.trim(),
+          dateActe: declassement.date,
+          ...(declassement.motif.trim() ? { motif: declassement.motif.trim() } : {}),
+        },
+      });
+      setSelection(bien);
+      setDomaineEdit(bien.domaine ?? '');
+      setDeclassement(null);
+      setMessage('Déclassement enregistré : le bien relève désormais du domaine privé.');
+    } catch (erreur: unknown) {
+      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Déclassement refusé.');
+    } finally {
+      setEnCours(false);
+    }
+  }
+
+  /** Levée d'option (crédit-bail → propriété) ou restitution en fin de contrat (AJ-09). */
+  async function executerActionRegime() {
+    if (!selection || !actionRegime) return;
+    setEnCours(true);
+    setMessage(null);
+    const levee = actionRegime.type === 'LEVEE';
+    try {
+      const bien = await appeler<Bien>(
+        `/api/v1/biens/${selection.id}/${levee ? 'levee-option' : 'restitution'}`,
+        {
+          entiteId,
+          method: 'POST',
+          ifMatch: `"${selection.version}"`,
+          corps: levee
+            ? {
+                dateLevee: actionRegime.date,
+                reference: actionRegime.reference.trim(),
+                ...(actionRegime.prix.trim() ? { prix: actionRegime.prix.trim() } : {}),
+              }
+            : {
+                dateRestitution: actionRegime.date,
+                reference: actionRegime.reference.trim(),
+                ...(actionRegime.motif.trim() ? { motif: actionRegime.motif.trim() } : {}),
+              },
+        },
+      );
+      setSelection(bien);
+      setActionRegime(null);
+      setMessage(
+        levee
+          ? 'Option levée : le bien est désormais détenu en pleine propriété.'
+          : 'Restitution enregistrée : le bien est sorti de l’actif (mode « restitution »).',
+      );
+    } catch (erreur: unknown) {
+      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Opération refusée.');
     } finally {
       setEnCours(false);
     }
@@ -860,6 +961,26 @@ export function Biens({
     }
   }
 
+  /** Réception d'un transfert inter-sites / inter-entités (MVT-02). */
+  async function receptionnerTransfert() {
+    if (!selection) return;
+    setEnCours(true);
+    setMessage(null);
+    try {
+      const piece = await appeler<PieceMouvement>(`/api/v1/biens/${selection.id}/reception-transfert`, {
+        entiteId,
+        method: 'POST',
+        corps: {},
+      });
+      setMessage(`Transfert ${piece.numero ?? ''} réceptionné.`);
+      await ouvrirFiche(selection.id);
+    } catch (erreur: unknown) {
+      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Réception refusée.');
+    } finally {
+      setEnCours(false);
+    }
+  }
+
   async function validerPv() {
     if (!pvActif || !selection) return;
     setEnCours(true);
@@ -879,14 +1000,26 @@ export function Biens({
     }
   }
 
+  async function ouvrirDocumentPv() {
+    if (!pvActif) return;
+    try {
+      setDocumentPv(
+        await appeler<DocumentGenere>(`/api/v1/pieces-mouvement/${pvActif.id}/document`, { entiteId }),
+      );
+    } catch (erreur: unknown) {
+      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Document indisponible.');
+    }
+  }
+
   async function signerPv() {
     if (!pvActif || !selection) return;
     setEnCours(true);
     setMessage(null);
     try {
-      const empreinte = Array.from(crypto.getRandomValues(new Uint8Array(32)))
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
+      // Empreinte du PV tel qu'il est produit (WKF-03) : signature papier recueillie par le gestionnaire.
+      const { empreinte } = await appeler<DocumentGenere>(`/api/v1/pieces-mouvement/${pvActif.id}/document`, {
+        entiteId,
+      });
       const piece = await appeler<PieceMouvement>(`/api/v1/pieces-mouvement/${pvActif.id}/signatures`, {
         entiteId,
         method: 'POST',
@@ -922,8 +1055,8 @@ export function Biens({
         <div>
           <h1>Biens</h1>
           <p className="etat">
-            Inventaire patrimonial — liste, fiche, composants, documents (US-027 / 028 / 025 / 026). Les
-            créations passent par les réceptions, la reprise ou les IEC.
+            Consultez le parc, ouvrez une fiche, ses composants et ses documents. Les biens sont créés par les
+            réceptions, la reprise de l’existant ou les immobilisations en cours.
           </p>
         </div>
         <div className="page-actions" style={{ marginBottom: 0 }}>
@@ -964,7 +1097,7 @@ export function Biens({
                 <option value="">Tous les statuts</option>
                 {STATUTS.map((s) => (
                   <option key={s} value={s}>
-                    {s}
+                    {libelleStatutBien(s)}
                   </option>
                 ))}
               </select>
@@ -1024,7 +1157,7 @@ export function Biens({
                         <td>{b.categorie?.libelle ?? b.categorie?.code ?? '—'}</td>
                         <td>{b.localisation?.libelle ?? b.localisation?.code ?? '—'}</td>
                         <td>
-                          <span className="badge">{b.statut}</span>
+                          <span className="badge">{libelleStatutBien(b.statut)}</span>
                         </td>
                         <td>
                           <span
@@ -1050,7 +1183,8 @@ export function Biens({
           <div className="ak-card-header">
             <div>
               <h2>
-                <code>{selection.codeBien}</code> <span className="badge">{selection.statut}</span>{' '}
+                <code>{selection.codeBien}</code>{' '}
+                <span className="badge">{libelleStatutBien(selection.statut)}</span>{' '}
                 <span
                   className={
                     selection.statutEtiquetage === 'CONFIRMEE' ? 'badge badge-ok' : 'badge badge-warn'
@@ -1121,6 +1255,13 @@ export function Biens({
               </button>
               <button
                 type="button"
+                className={onglet === 'photos' ? 'actif' : undefined}
+                onClick={() => setOnglet('photos')}
+              >
+                Photos
+              </button>
+              <button
+                type="button"
                 className={onglet === 'amortissement' ? 'actif' : undefined}
                 onClick={() => {
                   setOnglet('amortissement');
@@ -1178,6 +1319,101 @@ export function Biens({
                   <div>
                     <dt>N° de série</dt>
                     <dd>{selection.numeroSerie ?? '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>Domanialité</dt>
+                    <dd>
+                      {selection.domaine === 'PUBLIC'
+                        ? 'Domaine public (inaliénable)'
+                        : selection.domaine === 'PRIVE'
+                          ? 'Domaine privé'
+                          : 'Non qualifiée'}
+                      {selection.declassement && (
+                        <span className="muted">
+                          {' '}
+                          · déclassé par l’acte {selection.declassement.acteReference} du{' '}
+                          {new Date(selection.declassement.dateActe).toLocaleDateString('fr-FR')}
+                        </span>
+                      )}
+                      {selection.domaine === 'PUBLIC' && peutDeclasser && selection.statut !== 'SORTI' && (
+                        <>
+                          {' '}
+                          <button
+                            type="button"
+                            className="lien-inline"
+                            onClick={() =>
+                              setDeclassement({
+                                acte: '',
+                                date: new Date().toISOString().slice(0, 10),
+                                motif: '',
+                              })
+                            }
+                          >
+                            Déclasser…
+                          </button>
+                        </>
+                      )}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Régime de détention</dt>
+                    <dd>
+                      {LIBELLES_REGIME[selection.regimeDetention ?? 'PROPRIETE']}
+                      {selection.optionLevee && (
+                        <span className="muted">
+                          {' '}
+                          · option levée le {new Date(selection.optionLevee.date).toLocaleDateString(
+                            'fr-FR',
+                          )}{' '}
+                          ({selection.optionLevee.reference})
+                        </span>
+                      )}
+                      {peutGererRegime && selection.statut !== 'SORTI' && (
+                        <>
+                          {selection.regimeDetention === 'CREDIT_BAIL' && (
+                            <>
+                              {' '}
+                              <button
+                                type="button"
+                                className="lien-inline"
+                                onClick={() =>
+                                  setActionRegime({
+                                    type: 'LEVEE',
+                                    date: new Date().toISOString().slice(0, 10),
+                                    reference: '',
+                                    prix: '',
+                                    motif: '',
+                                  })
+                                }
+                              >
+                                Lever l’option…
+                              </button>
+                            </>
+                          )}
+                          {selection.regimeDetention !== 'PROPRIETE' &&
+                            (selection.statut === 'EN_SERVICE' || selection.statut === 'EN_STOCK') && (
+                              <>
+                                {' '}
+                                <button
+                                  type="button"
+                                  className="lien-inline"
+                                  onClick={() =>
+                                    setActionRegime({
+                                      type: 'RESTITUTION',
+                                      date: new Date().toISOString().slice(0, 10),
+                                      reference: '',
+                                      prix: '',
+                                      motif: '',
+                                    })
+                                  }
+                                >
+                                  Restituer…
+                                </button>
+                              </>
+                            )}
+                        </>
+                      )}
+                    </dd>
                   </div>
                   <div>
                     <dt>Quantité</dt>
@@ -1278,6 +1514,23 @@ export function Biens({
                     <label>
                       N° de série
                       <input value={numeroSerieEdit} onChange={(e) => setNumeroSerieEdit(e.target.value)} />
+                    </label>
+                    <label>
+                      Domanialité (organismes publics)
+                      <select
+                        value={domaineEdit}
+                        onChange={(e) => setDomaineEdit(e.target.value as '' | 'PUBLIC' | 'PRIVE')}
+                        disabled={selection.domaine === 'PUBLIC'}
+                        title={
+                          selection.domaine === 'PUBLIC'
+                            ? 'Un bien du domaine public n’en sort que par un acte de déclassement.'
+                            : undefined
+                        }
+                      >
+                        <option value="">Non qualifiée</option>
+                        <option value="PUBLIC">Domaine public (inaliénable)</option>
+                        <option value="PRIVE">Domaine privé</option>
+                      </select>
                     </label>
                     <button type="submit" className="bouton" disabled={enCours}>
                       Enregistrer
@@ -1583,6 +1836,20 @@ export function Biens({
                   </form>
                 )}
 
+                {peutValiderMouvement && selection.statut === 'EN_TRANSIT' && (
+                  <div className="etat" style={{ marginTop: '1rem' }}>
+                    Ce bien est en cours d’acheminement.{' '}
+                    <button
+                      type="button"
+                      className="bouton"
+                      disabled={enCours}
+                      onClick={() => void receptionnerTransfert()}
+                    >
+                      Réceptionner le transfert
+                    </button>
+                  </div>
+                )}
+
                 {peutCreerMouvement && selection.statut === 'EN_SERVICE' && (
                   <form
                     className="formulaire"
@@ -1658,6 +1925,18 @@ export function Biens({
                         ) : null}
                       </p>
                       <div className="page-actions">
+                        {pvActif.statut !== 'ANNULEE' && (
+                          <BoutonIcone
+                            action="imprimer"
+                            avecLibelle
+                            libelle={
+                              pvActif.typePiece === 'BORDEREAU_TRANSFERT'
+                                ? 'Voir le bordereau'
+                                : 'Voir / imprimer le PV'
+                            }
+                            onClick={() => void ouvrirDocumentPv()}
+                          />
+                        )}
                         {peutCreerMouvement && pvActif.statut === 'BROUILLON' && (
                           <button
                             type="button"
@@ -1750,7 +2029,7 @@ export function Biens({
               <div className="ak-card" style={{ boxShadow: 'none' }}>
                 <div className="ak-card-body">
                   <p>
-                    Éclate un lot (quantité ≥ 2) en unités individuelles — valeur conservée (US-030 / Q-31).
+                    Éclate un lot (quantité ≥ 2) en unités individuelles ; la valeur totale est conservée.
                   </p>
                   <p>
                     Quantité actuelle : <strong>{selection.quantite}</strong>
@@ -2100,6 +2379,25 @@ export function Biens({
               </>
             )}
 
+            {onglet === 'photos' && selection && (
+              <PhotosBien entiteId={entiteId} bienId={selection.id} peutGerer={peutDeposerDocument} />
+            )}
+
+            {onglet === 'amortissement' && selection && peutLireSubventions && (
+              <SubventionsBien entiteId={entiteId} bienId={selection.id} peutGerer={peutGererSubventions} />
+            )}
+
+            {onglet === 'amortissement' &&
+              selection &&
+              peutLireDetteLocative &&
+              selection.regimeDetention === 'CREDIT_BAIL' && (
+                <DetteLocativeBien
+                  entiteId={entiteId}
+                  bienId={selection.id}
+                  peutGerer={peutGererDetteLocative}
+                />
+              )}
+
             {onglet === 'amortissement' && selection && (
               <>
                 <p>Plans d’amortissement du bien — continuité des révisions de durée (valorisation).</p>
@@ -2249,7 +2547,7 @@ export function Biens({
 
             {onglet === 'historique' && (
               <>
-                <p>Historique reconstituté des mouvements et événements (US-044).</p>
+                <p>Historique des mouvements et des événements du bien.</p>
                 {historique.length === 0 ? (
                   <p className="etat">Aucun événement.</p>
                 ) : (
@@ -2338,10 +2636,156 @@ export function Biens({
       )}
 
       <Modal
+        ouvert={actionRegime != null}
+        onFermer={() => setActionRegime(null)}
+        titre={actionRegime?.type === 'LEVEE' ? 'Levée de l’option d’achat' : 'Restitution en fin de contrat'}
+        sousTitre={selection ? `${selection.codeBien} — ${selection.libelle}` : undefined}
+      >
+        {actionRegime && (
+          <form
+            className="formulaire"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void executerActionRegime();
+            }}
+          >
+            <p className="muted">
+              {actionRegime.type === 'LEVEE'
+                ? 'La levée de l’option fait passer le bien du crédit-bail à la pleine propriété : il pourra ensuite être réformé et cédé.'
+                : selection?.regimeDetention === 'CREDIT_BAIL'
+                  ? 'Le bien est rendu au crédit-bailleur : il sort de l’actif, son plan d’amortissement est arrêté et l’écriture de sortie est générée.'
+                  : 'Le bien mis à disposition est rendu à son propriétaire : il sort du registre (aucune écriture, il n’était pas à l’actif).'}
+            </p>
+            <label>
+              {actionRegime.type === 'LEVEE' ? 'Date de levée' : 'Date de restitution'}
+              <input
+                type="date"
+                value={actionRegime.date}
+                max={new Date().toISOString().slice(0, 10)}
+                onChange={(e) => setActionRegime({ ...actionRegime, date: e.target.value })}
+                required
+              />
+            </label>
+            <label>
+              {actionRegime.type === 'LEVEE'
+                ? 'Référence (avenant, facture de levée)'
+                : 'Référence (PV de restitution)'}
+              <input
+                value={actionRegime.reference}
+                onChange={(e) => setActionRegime({ ...actionRegime, reference: e.target.value })}
+                required
+                maxLength={120}
+              />
+            </label>
+            {actionRegime.type === 'LEVEE' ? (
+              <label>
+                Prix de levée (facultatif)
+                <input
+                  inputMode="decimal"
+                  value={actionRegime.prix}
+                  onChange={(e) => setActionRegime({ ...actionRegime, prix: e.target.value })}
+                />
+              </label>
+            ) : (
+              <label>
+                Motif
+                <textarea
+                  rows={2}
+                  value={actionRegime.motif}
+                  onChange={(e) => setActionRegime({ ...actionRegime, motif: e.target.value })}
+                  maxLength={500}
+                />
+              </label>
+            )}
+            <BoutonIcone
+              action="valider"
+              avecLibelle
+              libelle={
+                actionRegime.type === 'LEVEE' ? 'Enregistrer la levée d’option' : 'Enregistrer la restitution'
+              }
+              type="submit"
+              disabled={enCours}
+            />
+          </form>
+        )}
+      </Modal>
+
+      <Modal
+        ouvert={declassement != null}
+        onFermer={() => setDeclassement(null)}
+        titre="Déclassement du domaine public"
+        sousTitre={selection ? `${selection.codeBien} — ${selection.libelle}` : undefined}
+      >
+        {declassement && (
+          <form
+            className="formulaire"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void declasser();
+            }}
+          >
+            <p className="muted">
+              Le déclassement fait passer le bien au domaine privé : il pourra ensuite être cédé, vendu aux
+              enchères ou donné. Il doit reposer sur un acte de l’autorité compétente.
+            </p>
+            <label>
+              Référence de l’acte (arrêté, décision)
+              <input
+                value={declassement.acte}
+                onChange={(e) => setDeclassement({ ...declassement, acte: e.target.value })}
+                required
+                maxLength={120}
+              />
+            </label>
+            <label>
+              Date de l’acte
+              <input
+                type="date"
+                value={declassement.date}
+                max={new Date().toISOString().slice(0, 10)}
+                onChange={(e) => setDeclassement({ ...declassement, date: e.target.value })}
+                required
+              />
+            </label>
+            <label>
+              Motif
+              <textarea
+                rows={2}
+                value={declassement.motif}
+                onChange={(e) => setDeclassement({ ...declassement, motif: e.target.value })}
+                maxLength={500}
+              />
+            </label>
+            <BoutonIcone
+              action="valider"
+              avecLibelle
+              libelle="Enregistrer le déclassement"
+              type="submit"
+              disabled={enCours}
+            />
+          </form>
+        )}
+      </Modal>
+
+      <Modal
+        ouvert={documentPv != null}
+        onFermer={() => setDocumentPv(null)}
+        titre={documentPv?.titre ?? ''}
+        sousTitre={
+          documentPv
+            ? `Modèle ${documentPv.modele} · ${documentPv.signe ? 'signé' : 'à signer'} · empreinte ${documentPv.empreinte.slice(0, 12)}…`
+            : undefined
+        }
+        largeur="lg"
+      >
+        {documentPv && <ApercuDocument html={documentPv.html} titre={documentPv.titre} hauteur={640} />}
+      </Modal>
+
+      <Modal
         ouvert={modalReimpBien}
         onFermer={() => setModalReimpBien(false)}
         titre="Réimpression d’étiquette"
-        sousTitre="Motif obligatoire (US-023)"
+        sousTitre="Le motif est obligatoire"
       >
         <form
           className="formulaire"

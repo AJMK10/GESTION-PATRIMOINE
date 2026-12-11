@@ -222,7 +222,7 @@ export function Rapprochements({ entiteId, peutExecuter, filtresInitiaux, onNavi
         <div className="ak-card-header">
           <div>
             <h1>Rapprochement comptable</h1>
-            <p>Suite clôture / lot ERP : balance ↔ soldes SIGP (US-059).</p>
+            <p>Comparaison de la balance comptable avec les soldes du patrimoine, après clôture.</p>
           </div>
           {peutExecuter && (
             <BoutonIcone

@@ -13,6 +13,13 @@ import { ErreurMetier } from '@sigp/shared-kernel';
 import { type ContexteTrace, JournalService } from '../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
+import {
+  encoderFec,
+  ErreurExportFec,
+  genererFec,
+  type LigneEcritureFec,
+  nomFichierFec,
+} from './export-fec.js';
 
 /** Lots d'export ERP (US-057 T1). */
 @Injectable()
@@ -266,6 +273,57 @@ export class LotsExportService {
         ),
       ].join('\n');
       return { nomFichier: `${lot.rows[0]!.numero}.csv`, contenu: `${contenu}\n` };
+    });
+  }
+
+  /** Fichier FEC du lot (Sage 100 via son modèle d'import FEC, autres logiciels comptables). */
+  async telechargerFec(
+    entiteId: string,
+    id: string,
+    options: { longueurCompte?: number; separateur: 'TAB' | 'PIPE'; encodage: 'UTF8' | 'ANSI' },
+  ): Promise<{ nomFichier: string; contenu: Buffer }> {
+    return this.base.avecEntites([entiteId], async (client) => {
+      const lot = await client.query<{ numero: string; entite_code: string; devise_tenue: string }>(
+        `SELECT l.numero, e.code AS entite_code, e.devise_tenue
+         FROM comptabilite.lot_export l
+         JOIN referentiel.entite e ON e.id = l.entite_id
+         WHERE l.entite_id = $1 AND l.id = $2`,
+        [entiteId, id],
+      );
+      const entete = lot.rows[0];
+      if (!entete) throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Lot d’export introuvable.');
+      const lignes = await client.query<LigneEcritureFec>(
+        `SELECT e.journal, e.numero,
+                to_char(e.date_comptable, 'YYYY-MM-DD') AS date_comptable,
+                l.compte, l.code_tiers,
+                coalesce(l.libelle, e.libelle) AS libelle,
+                l.debit::text, l.credit::text,
+                to_char(e.cree_le, 'YYYY-MM-DD') AS date_validation,
+                e.devise
+         FROM comptabilite.ecriture e
+         JOIN comptabilite.ligne_ecriture l ON l.ecriture_id = e.id
+         WHERE e.entite_id = $1 AND e.lot_export_id = $2
+         ORDER BY e.date_comptable, e.numero, l.rang`,
+        [entiteId, id],
+      );
+      if (lignes.rows.length === 0) {
+        throw new ErreurMetier('REQUETE_INVALIDE', 'Le lot ne contient aucune écriture.');
+      }
+      try {
+        const texteFec = genererFec(lignes.rows, {
+          deviseTenue: entete.devise_tenue,
+          separateur: options.separateur,
+          ...(options.longueurCompte ? { longueurCompte: options.longueurCompte } : {}),
+        });
+        const derniereDate = lignes.rows.at(-1)!.date_comptable;
+        return {
+          nomFichier: nomFichierFec(`${entete.entite_code}-${entete.numero}`, derniereDate),
+          contenu: encoderFec(texteFec, options.encodage),
+        };
+      } catch (erreur) {
+        if (erreur instanceof ErreurExportFec) throw new ErreurMetier('REQUETE_INVALIDE', erreur.message);
+        throw erreur;
+      }
     });
   }
 
