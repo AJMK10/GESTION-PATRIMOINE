@@ -7,8 +7,12 @@ server {
     add_header Referrer-Policy strict-origin-when-cross-origin always;
     add_header X-Frame-Options DENY always;
 
+    # API_URL peut être une URL https:// (Render, plan gratuit : pas de réseau privé entrant) ;
+    # sans proxy_ssl_server_name, nginx n'envoie pas le SNI et la connexion TLS échoue (502) sur
+    # une plateforme qui route par SNI (plusieurs services partageant une même IP).
     # Le site n'expose que l'API publique (offres, inscriptions, démos). Rien d'autre n'est relayé.
     location /api/v1/public/ {
+        proxy_ssl_server_name on;
         proxy_pass ${API_URL};
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;

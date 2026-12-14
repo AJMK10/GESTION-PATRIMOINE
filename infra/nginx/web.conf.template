@@ -3,6 +3,13 @@ server {
     server_name _;
     root /usr/share/nginx/html;
 
+    # API_URL peut être une URL https:// (Render, plan gratuit : pas de réseau privé entrant) ;
+    # sans proxy_ssl_server_name, nginx n'envoie pas le SNI et la connexion TLS échoue (502) sur
+    # une plateforme qui route par SNI (plusieurs services partageant une même IP).
+    proxy_ssl_server_name on;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
     location /api/ {
         proxy_pass ${API_URL};
     }
