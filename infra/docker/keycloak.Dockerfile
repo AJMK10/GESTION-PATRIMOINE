@@ -16,4 +16,4 @@ RUN /opt/keycloak/bin/kc.sh build --db=postgres
 # pré-déploiement ni de shell sur le plan gratuit). Le `;` (pas `&&`) : un échec du bootstrap ne
 # doit jamais empêcher le serveur de démarrer.
 ENTRYPOINT []
-CMD ["/bin/sh", "-c", "/opt/keycloak/bin/kc.sh bootstrap-admin user --username:env KC_BOOTSTRAP_ADMIN_USERNAME --password:env KC_BOOTSTRAP_ADMIN_PASSWORD --no-prompt; exec /opt/keycloak/bin/kc.sh start --optimized --import-realm --http-enabled=true --proxy-headers=xforwarded --hostname-strict=false"]
+CMD ["/bin/sh", "-c", "/opt/keycloak/bin/kc.sh bootstrap-admin user --username:env KC_BOOTSTRAP_ADMIN_USERNAME --password:env KC_BOOTSTRAP_ADMIN_PASSWORD --no-prompt --optimized; exec /opt/keycloak/bin/kc.sh start --optimized --import-realm --http-enabled=true --proxy-headers=xforwarded --hostname-strict=false"]
