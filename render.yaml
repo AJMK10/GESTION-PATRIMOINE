@@ -138,6 +138,12 @@ services:
     envVars:
       - key: API_URL
         fromService: { type: web, name: api, envVarKey: RENDER_EXTERNAL_URL }
+      # URL de l'application (bouton « Se connecter » du site vitrine) : Render traduit les
+      # variables d'environnement d'un service Docker en build args, donc cette valeur atteint
+      # bien l'ARG VITE_URL_APPLICATION du Dockerfile (figée dans le JS par Vite à la compilation,
+      # contrairement à API_URL ci-dessus qui est substituée par nginx au démarrage du conteneur).
+      - key: VITE_URL_APPLICATION
+        value: https://sigp-web.onrender.com
 
   - type: web
     name: sigp-keycloak
