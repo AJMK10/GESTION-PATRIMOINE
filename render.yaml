@@ -144,6 +144,11 @@ services:
       # pourcentage de la RAM hôte (pas du conteneur) et dépasse la limite → service tué (OOM).
       - key: JAVA_OPTS_KC_HEAP
         value: '-Xms64m -Xmx192m'
+      # Une seule instance : pas de cache distribué (Infinispan/JGroups). Sans ça, Keycloak tente
+      # de former un cluster, échoue en boucle (logs JGroups/NioServer) et ça peut empêcher la
+      # création du compte admin temporaire (KC_BOOTSTRAP_ADMIN_*) au démarrage.
+      - key: KC_CACHE
+        value: local
       - key: KC_HOSTNAME
         value: https://sigp-keycloak.onrender.com
       - key: KC_BOOTSTRAP_ADMIN_USERNAME
