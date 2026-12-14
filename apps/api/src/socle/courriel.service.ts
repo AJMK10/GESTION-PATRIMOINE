@@ -35,8 +35,9 @@ export function lireConfigurationSmtp(env: NodeJS.ProcessEnv = process.env) {
 
 /** Sépare « Nom <email> » en ses deux parties (l'API Brevo exige l'adresse et le nom séparément). */
 export function analyserExpediteur(expediteur: string): { email: string; name?: string } {
-  const correspondance = /^(.*)<(.+)>$/.exec(expediteur);
-  if (!correspondance) return { email: expediteur.trim() };
+  const valeur = expediteur.trim();
+  const correspondance = /^(.*)<(.+)>$/.exec(valeur);
+  if (!correspondance) return { email: valeur };
   const nom = correspondance[1]!.trim();
   return { email: correspondance[2]!.trim(), ...(nom ? { name: nom } : {}) };
 }
