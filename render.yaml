@@ -131,6 +131,10 @@ services:
     dockerContext: .
     plan: free
     envVars:
+      # Instance gratuite = 512 Mo RAM total ; sans ce plafond, le tas Java de Keycloak vise un
+      # pourcentage de la RAM hôte (pas du conteneur) et dépasse la limite → service tué (OOM).
+      - key: JAVA_OPTS_KC_HEAP
+        value: '-Xms64m -Xmx192m'
       - key: KC_HOSTNAME
         value: https://sigp-keycloak.onrender.com
       - key: KC_BOOTSTRAP_ADMIN_USERNAME
