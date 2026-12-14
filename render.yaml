@@ -18,6 +18,13 @@
 #      https://sigp-web.onrender.com/api/v1/public/webhooks/jeko (HTTPS, joignable publiquement) ;
 #      copier le secret affiché UNE SEULE FOIS dans JEKO_WEBHOOK_SECRET. Un webhook désactivé après
 #      15 échecs consécutifs ne prévient pas : surveiller saas.notification_paiement.
+#   5. Plans `free` ci-dessous (démo/test gratuit, pas de carte facturée) : les services web se
+#      mettent en veille après 15 min d'inactivité (rechargement lent au réveil), sigp-postgres et
+#      sigp-keycloak-db expirent après un certain délai d'inactivité (sauvegarder/relancer si besoin
+#      de les garder), et l'API n'a plus de disque persistant — les documents déposés (pièces
+#      jointes, exports) sont perdus à chaque redémarrage du service. Avant une démo prolongée ou de
+#      vrais clients : repasser les `plan:` en `starter` (carte requise) et remettre le bloc `disk:`
+#      sur le service `api`.
 #
 # NB : les noms de service ci-dessous (api, sigp-web, sigp-site, sigp-keycloak) sont utilisés
 # tels quels par les reverse-proxy nginx d'apps/web et apps/site (infra/nginx/*.conf, qui
@@ -26,16 +33,16 @@
 
 databases:
   - name: sigp-postgres
-    plan: starter
+    plan: free
     postgresMajorVersion: '16'
 
   - name: sigp-keycloak-db
-    plan: starter
+    plan: free
 
 services:
   - type: redis
     name: sigp-redis
-    plan: starter
+    plan: free
     ipAllowList: []
 
   - type: web
@@ -43,12 +50,8 @@ services:
     runtime: docker
     dockerfilePath: ./apps/api/Dockerfile
     dockerContext: .
-    plan: starter
+    plan: free
     healthCheckPath: /sante
-    disk:
-      name: sigp-api-stockage
-      mountPath: /app/.data
-      sizeGB: 1
     envVars:
       - key: NODE_ENV
         value: production
@@ -112,21 +115,21 @@ services:
     runtime: docker
     dockerfilePath: ./apps/web/Dockerfile
     dockerContext: .
-    plan: starter
+    plan: free
 
   - type: web
     name: sigp-site
     runtime: docker
     dockerfilePath: ./apps/site/Dockerfile
     dockerContext: .
-    plan: starter
+    plan: free
 
   - type: web
     name: sigp-keycloak
     runtime: docker
     dockerfilePath: ./infra/docker/keycloak.Dockerfile
     dockerContext: .
-    plan: starter
+    plan: free
     envVars:
       - key: KC_HOSTNAME
         value: https://sigp-keycloak.onrender.com
