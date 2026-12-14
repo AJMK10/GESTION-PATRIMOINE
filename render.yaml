@@ -32,12 +32,12 @@
 # sans aussi changer ces fichiers.
 
 databases:
+  # Un seul Postgres gratuit par compte Render (limite plateforme) : Keycloak partage sigp-postgres
+  # (ses tables KC_*/REALM/CLIENT... cohabitent sans conflit avec les schémas SIGP). Avant une
+  # charge réelle, séparer sur une base dédiée (plan payant) pour isoler les deux usages.
   - name: sigp-postgres
     plan: free
     postgresMajorVersion: '16'
-
-  - name: sigp-keycloak-db
-    plan: free
 
 services:
   - type: redis
@@ -138,12 +138,12 @@ services:
       - key: KC_BOOTSTRAP_ADMIN_PASSWORD
         sync: false
       - key: KC_DB_URL_HOST
-        fromDatabase: { name: sigp-keycloak-db, property: host }
+        fromDatabase: { name: sigp-postgres, property: host }
       - key: KC_DB_URL_PORT
-        fromDatabase: { name: sigp-keycloak-db, property: port }
+        fromDatabase: { name: sigp-postgres, property: port }
       - key: KC_DB_URL_DATABASE
-        fromDatabase: { name: sigp-keycloak-db, property: database }
+        fromDatabase: { name: sigp-postgres, property: database }
       - key: KC_DB_USERNAME
-        fromDatabase: { name: sigp-keycloak-db, property: user }
+        fromDatabase: { name: sigp-postgres, property: user }
       - key: KC_DB_PASSWORD
-        fromDatabase: { name: sigp-keycloak-db, property: password }
+        fromDatabase: { name: sigp-postgres, property: password }
