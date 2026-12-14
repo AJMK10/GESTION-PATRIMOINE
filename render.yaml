@@ -98,8 +98,6 @@ services:
         sync: false
       - key: JEKO_WEBHOOK_SECRET
         sync: false
-      - key: SMTP_DESACTIVE
-        value: 'true'
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
@@ -107,6 +105,8 @@ services:
       - key: SMTP_USER
         sync: false
       - key: SMTP_PASS
+        sync: false
+      - key: SMTP_EXPEDITEUR
         sync: false
       - key: SAAS_ADMINS_PLATEFORME
         sync: false
