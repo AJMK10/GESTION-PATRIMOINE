@@ -23,6 +23,9 @@ interface EtatAbonnement {
   etat: 'ESSAI' | 'ESSAI_EXPIRE' | 'ACTIF' | 'A_RENOUVELER' | 'IMPAYE' | 'SUSPENDU' | 'RESILIE';
   lectureSeule: boolean;
   joursRestants: number | null;
+  /** Date d'effet d'une résiliation demandée (YYYY-MM-DD), NULL si aucune en cours. */
+  finPrevue: string | null;
+  resiliationDemandeeLe: string | null;
   offre: { code: string; libelle: string; plafondBiens: number | null; plafondUtilisateurs: number | null };
   periodicite: 'MENSUELLE' | 'ANNUELLE';
   finEssai: string | null;
@@ -49,6 +52,21 @@ interface Paiement {
   urlPaiement: string | null;
   motifEchec: string | null;
   numeroFacture: string | null;
+}
+
+/** Historique des transactions (abonnement passé comme actuel) : chaque tentative de paiement. */
+interface PaiementHistorique {
+  id: string;
+  creeLe: string;
+  statut: 'EN_ATTENTE' | 'REUSSI' | 'ECHOUE';
+  montant: number;
+  moyen: string;
+  motifEchec: string | null;
+  factureId: string;
+  numeroFacture: string | null;
+  offre: string;
+  periodeDebut: string;
+  periodeFin: string;
 }
 
 const MOYENS: Record<string, { libelle: string; couleur: string }> = {
@@ -90,6 +108,7 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux }: Proprietes)
   const [moyen, setMoyen] = useState('wave');
   const [envoi, setEnvoi] = useState(false);
   const [suivi, setSuivi] = useState<Paiement | null>(null);
+  const [historique, setHistorique] = useState<PaiementHistorique[]>([]);
 
   const charger = useCallback(async () => {
     try {
@@ -102,6 +121,18 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux }: Proprietes)
       setErreur(err instanceof ErreurApi ? err.message : 'Abonnement indisponible.');
     }
   }, [entiteId]);
+
+  const chargerHistorique = useCallback(async () => {
+    try {
+      setHistorique(await appeler<PaiementHistorique[]>('/api/v1/abonnement/paiements', { entiteId }));
+    } catch {
+      // L'historique est secondaire : une panne ne doit pas bloquer l'affichage de l'abonnement.
+    }
+  }, [entiteId]);
+
+  useEffect(() => {
+    void chargerHistorique();
+  }, [chargerHistorique]);
 
   useEffect(() => {
     void charger();
@@ -126,6 +157,7 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux }: Proprietes)
           setTimeout(() => void suivre(), 3000);
         } else {
           void charger();
+          void chargerHistorique();
         }
       } catch {
         if (actif) setErreur('Impossible de vérifier le paiement.');
@@ -135,7 +167,7 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux }: Proprietes)
     return () => {
       actif = false;
     };
-  }, [paiementRetour, entiteId, charger]);
+  }, [paiementRetour, entiteId, charger, chargerHistorique]);
 
   async function payer() {
     setEnvoi(true);
@@ -150,6 +182,59 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux }: Proprietes)
     } catch (err) {
       setErreur(err instanceof ErreurApi ? err.message : 'Paiement impossible.');
       setEnvoi(false);
+    }
+  }
+
+  /** Résiliation signée électroniquement : l'attestation s'ouvre pour lecture avant la signature. */
+  async function resilier() {
+    const motif = window.prompt('Pouvez-vous nous dire pourquoi vous résiliez (facultatif) ?', '') ?? null;
+    // Fenêtre ouverte dans le même tick que le clic : passé ce tick (par ex. après un await
+    // réseau), certains navigateurs ne considèrent plus l'appel comme déclenché par un geste
+    // utilisateur et bloquent la popup. Son contenu est injecté une fois l'aperçu reçu.
+    const fenetre = window.open('', '_blank');
+    if (!fenetre) {
+      setErreur('Autorisez les fenêtres pop-up pour lire l’attestation avant de la signer.');
+      return;
+    }
+    try {
+      const apercu = await appeler<{ html: string; empreinte: string }>(
+        '/api/v1/abonnement/resiliation/apercu',
+        {
+          entiteId,
+          method: 'POST',
+          corps: { motif },
+        },
+      );
+      fenetre.document.write(apercu.html);
+      fenetre.document.close();
+      if (
+        !window.confirm(
+          'Après lecture de l’attestation ouverte dans le nouvel onglet : confirmez-vous la résiliation par signature électronique ? Cette action est sans remboursement.',
+        )
+      ) {
+        return;
+      }
+      await appeler('/api/v1/abonnement/resiliation', {
+        entiteId,
+        method: 'POST',
+        corps: { motif, empreinte: apercu.empreinte, attestationLecture: true },
+      });
+      setMessage('Résiliation signée et enregistrée. Un e-mail de confirmation vous a été envoyé.');
+      await charger();
+    } catch (err) {
+      fenetre.close();
+      setErreur(err instanceof ErreurApi ? err.message : 'Résiliation impossible.');
+    }
+  }
+
+  async function annulerResiliation() {
+    if (!window.confirm('Annuler la résiliation en cours et poursuivre votre abonnement ?')) return;
+    try {
+      await appeler('/api/v1/abonnement/resiliation', { entiteId, method: 'DELETE' });
+      setMessage('Résiliation annulée : votre abonnement se poursuit normalement.');
+      await charger();
+    } catch (err) {
+      setErreur(err instanceof ErreurApi ? err.message : 'Annulation impossible.');
     }
   }
 
@@ -209,6 +294,19 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux }: Proprietes)
             : etat.etat === 'ESSAI'
               ? `Votre essai se termine dans ${etat.joursRestants} jour(s). Souscrivez pour ne pas être interrompu.`
               : 'Votre échéance est passée : réglez avant la fin du délai de grâce de 7 jours.'}
+        </div>
+      )}
+      {etat.finPrevue && etat.etat !== 'RESILIE' && (
+        <div className="abo-bandeau attente" role="status">
+          Résiliation enregistrée, à effet le <strong>{dateFr(etat.finPrevue)}</strong>. Aucun remboursement
+          sur la période en cours.
+          <button
+            type="button"
+            className="bouton bouton-secondaire"
+            onClick={() => void annulerResiliation()}
+          >
+            Annuler la résiliation
+          </button>
         </div>
       )}
 
@@ -275,6 +373,13 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux }: Proprietes)
                 </li>
               ))}
             </ul>
+            {peutPayer && etat.etat !== 'RESILIE' && !etat.finPrevue && (
+              <p className="abo-resilier">
+                <button type="button" className="bouton bouton-texte" onClick={() => void resilier()}>
+                  Résilier mon abonnement
+                </button>
+              </p>
+            )}
           </div>
         </section>
 
@@ -418,6 +523,70 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux }: Proprietes)
           )}
         </div>
       </section>
+
+      <section className="ak-card">
+        <div className="ak-card-header">
+          <div>
+            <h2>Historique des transactions</h2>
+            <p>Abonnement passé comme actuel : toutes les tentatives de paiement</p>
+          </div>
+        </div>
+        <div className="ak-card-body">
+          {historique.length === 0 ? (
+            <p className="etat">Aucune transaction pour le moment.</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="tableau">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Offre</th>
+                    <th>Période</th>
+                    <th>Moyen</th>
+                    <th>Montant</th>
+                    <th>Statut</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {historique.map((p) => (
+                    <tr key={p.id}>
+                      <td>{new Date(p.creeLe).toLocaleString('fr-FR')}</td>
+                      <td>{p.offre}</td>
+                      <td>
+                        {dateFr(p.periodeDebut)} → {dateFr(p.periodeFin)}
+                      </td>
+                      <td>{MOYENS[p.moyen]?.libelle ?? p.moyen}</td>
+                      <td>{fcfa(p.montant)}</td>
+                      <td>
+                        <span className={`badge abo-transaction-${p.statut.toLowerCase()}`}>
+                          {p.statut === 'REUSSI'
+                            ? 'Réussie'
+                            : p.statut === 'ECHOUE'
+                              ? 'Échouée'
+                              : 'En attente'}
+                        </span>
+                        {p.motifEchec && <small> — {p.motifEchec}</small>}
+                      </td>
+                      <td>
+                        {p.numeroFacture && (
+                          <button
+                            type="button"
+                            className="bouton bouton-secondaire"
+                            onClick={() => void ouvrirFacture(entiteId, p.factureId)}
+                          >
+                            Facture
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </section>
     </div>
   );
 }
@@ -453,9 +622,17 @@ function Jauge({
 }
 
 async function ouvrirFacture(entiteId: string, id: string) {
+  // Fenêtre ouverte avant l'await réseau : au-delà de ce tick, le navigateur ne traite plus
+  // l'appel comme déclenché par le clic et peut bloquer la popup.
+  const fenetre = window.open('', '_blank');
   const r = await fetch(`/api/v1/abonnement/factures/${id}`, { headers: { 'x-entite-id': entiteId } });
-  if (!r.ok) return;
+  if (!r.ok) {
+    fenetre?.close();
+    return;
+  }
   const html = await r.text();
-  const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
-  window.open(url, '_blank', 'noopener');
+  if (fenetre) {
+    fenetre.document.write(html);
+    fenetre.document.close();
+  }
 }

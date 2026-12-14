@@ -41,8 +41,8 @@
       "directAccessGrantsEnabled": false,
       "implicitFlowEnabled": false,
       "serviceAccountsEnabled": false,
-      "redirectUris": ["http://localhost:5173/auth/rappel"],
-      "webOrigins": ["http://localhost:5173"],
+      "redirectUris": ["http://localhost:5173/auth/rappel", "https://sigp-web.onrender.com/auth/rappel"],
+      "webOrigins": ["http://localhost:5173", "https://sigp-web.onrender.com"],
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://localhost:5173/*"

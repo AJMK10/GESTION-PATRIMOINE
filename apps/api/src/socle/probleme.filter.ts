@@ -1,3 +1,5 @@
+import { inspect } from 'node:util';
+
 import { type ArgumentsHost, Catch, type ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import type { Probleme } from '@sigp/contracts';
 import { ErreurMetier } from '@sigp/shared-kernel';
@@ -55,7 +57,7 @@ export class FiltreProbleme implements ExceptionFilter {
     const statut = exception instanceof HttpException ? exception.getStatus() : 500;
     if (statut >= 500) {
       this.journal.error(
-        `${correlationId} ${url} ${exception instanceof Error ? (exception.stack ?? exception.message) : String(exception)}`,
+        `${correlationId} ${url} ${exception instanceof Error ? (exception.stack ?? exception.message) : inspect(exception, { depth: 5 })}`,
       );
     }
     return {

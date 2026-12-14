@@ -87,6 +87,18 @@ describe('facturation SaaS', () => {
     });
     expect(prod).toMatchObject({ mode: 'JEKO', secretWebhook: 'whsec', urlApi: 'https://api.jeko.africa' });
   });
+
+  it('autorise la simulation en production uniquement avec SAAS_SIMULATION_FORCEE', () => {
+    expect(() => lireConfigurationJeko({ NODE_ENV: 'production', SAAS_PAIEMENT_MODE: 'SIMULATION' })).toThrow(
+      /interdit en production/,
+    );
+    const demo = lireConfigurationJeko({
+      NODE_ENV: 'production',
+      SAAS_PAIEMENT_MODE: 'SIMULATION',
+      SAAS_SIMULATION_FORCEE: 'true',
+    });
+    expect(demo).toMatchObject({ mode: 'SIMULATION', secretWebhook: SECRET_SIMULATION });
+  });
 });
 
 describe('état d’abonnement', () => {
@@ -102,6 +114,7 @@ describe('état d’abonnement', () => {
       etat: 'ESSAI',
       lectureSeule: false,
       joursRestants: 14,
+      finPrevue: null,
     });
     expect(
       etatAbonnement(
@@ -126,6 +139,25 @@ describe('état d’abonnement', () => {
     expect(
       etatAbonnement({ statut: 'RESILIE', fin_essai_le: null, prochaine_echeance: null }).lectureSeule,
     ).toBe(true);
+  });
+
+  it('résiliation programmée : reste modifiable jusqu’à l’effet, puis bascule en RESILIE', () => {
+    const base = { statut: 'ACTIF', fin_essai_le: null, prochaine_echeance: '2026-12-20' } as const;
+    // Résiliation demandée, à effet dans le futur : l'espace reste pleinement utilisable.
+    expect(etatAbonnement({ ...base, fin_prevue_le: '2026-12-20' }, maintenant)).toEqual({
+      etat: 'ACTIF',
+      lectureSeule: false,
+      joursRestants: 10,
+      finPrevue: '2026-12-20',
+    });
+    // Date d'effet atteinte : résilié, quel que soit le statut stocké en base.
+    expect(etatAbonnement({ ...base, fin_prevue_le: '2026-12-01' }, maintenant)).toMatchObject({
+      etat: 'RESILIE',
+      lectureSeule: true,
+      finPrevue: '2026-12-01',
+    });
+    // Sans résiliation en cours : finPrevue reste nul.
+    expect(etatAbonnement(base, maintenant).finPrevue).toBeNull();
   });
 
   it('laisse payer et se déconnecter en lecture seule', () => {

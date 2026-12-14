@@ -5575,6 +5575,29 @@ img.avatar-circle {
   background: #fef3c7;
   color: #92400e;
 }
+.abo-bandeau {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+}
+.abo-resilier {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid #e2e8f0;
+}
+.bouton-texte {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #64748b;
+  font-size: 0.85rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.bouton-texte:hover {
+  color: #334155;
+}
 .abo-infos {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -5822,6 +5845,22 @@ img.avatar-circle {
 .console-statut-suspendu {
   background: #fee2e2;
   color: #991b1b;
+}
+.console-resiliation {
+  color: #b45309;
+  font-weight: 600;
+}
+.abo-transaction-reussi {
+  background: #dcfce7;
+  color: #166534;
+}
+.abo-transaction-echoue {
+  background: #fee2e2;
+  color: #991b1b;
+}
+.abo-transaction-en_attente {
+  background: #fef3c7;
+  color: #92400e;
 }
 
 /* ------------------------------------------------------------------ Bandeau d'essai / abonnement */

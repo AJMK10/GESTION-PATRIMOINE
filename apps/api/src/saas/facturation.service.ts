@@ -6,10 +6,20 @@ import type { PoolClient } from 'pg';
 
 import { type EtatAbonnement, etatAbonnement } from '../socle/abonnement-etat.js';
 import { AbonnementGardeService } from '../socle/abonnement-garde.service.js';
+import { type ContexteTrace } from '../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { CourrielService } from '../socle/courriel.service.js';
 import { LIBELLES_MODULES } from '../socle/modules-offre.js';
-import { courrielPaiementConfirme } from './courriels.js';
+import {
+  courrielPaiementConfirme,
+  courrielResiliationAnnulee,
+  courrielResiliationDemandee,
+} from './courriels.js';
+import {
+  type AttestationResiliation,
+  type DonneesResiliation,
+  rendreAttestationResiliation,
+} from './document-resiliation.js';
 import {
   calculerMontants,
   calculerRemiseProrata,
@@ -49,11 +59,19 @@ export interface EtatAbonnementVue extends EtatAbonnement {
   periodicite: string;
   finEssai: string | null;
   prochaineEcheance: string | null;
+  /** Date de la demande de résiliation, si une résiliation est en cours (voir finPrevue). */
+  resiliationDemandeeLe: string | null;
   utilisation: { biens: number; utilisateurs: number };
   factures: FactureVue[];
   /** Modules optionnels : inclus ou non dans l'offre (le socle est toujours inclus). */
   modules: { code: string; libelle: string; inclus: boolean }[];
   paiementEnLigne: { disponible: boolean; mode: string; moyens: readonly string[] };
+}
+
+export interface ResiliationVue {
+  /** Date d'effet (YYYY-MM-DD) : aujourd'hui si immédiate (essai, suspendu, impayé). */
+  effetLe: string;
+  immediate: boolean;
 }
 
 export interface PaiementVue {
@@ -65,6 +83,22 @@ export interface PaiementVue {
   motifEchec: string | null;
   factureId: string;
   numeroFacture: string | null;
+}
+
+/** Historique des transactions (tentatives de paiement, réussies ou non) du client connecté. */
+export interface PaiementHistoriqueVue {
+  id: string;
+  creeLe: string;
+  confirmeLe: string | null;
+  montant: number;
+  moyen: string;
+  statut: 'EN_ATTENTE' | 'REUSSI' | 'ECHOUE';
+  motifEchec: string | null;
+  factureId: string;
+  numeroFacture: string | null;
+  offre: string;
+  periodeDebut: string;
+  periodeFin: string;
 }
 
 type Periodicite = 'MENSUELLE' | 'ANNUELLE';
@@ -97,14 +131,16 @@ export class FacturationService {
         periodicite: string;
         fin_essai_le: Date | null;
         prochaine_echeance: Date | null;
+        fin_prevue_le: Date | null;
+        resiliation_demandee_le: Date | null;
         code: string;
         libelle: string;
         plafond_biens: number | null;
         plafond_utilisateurs: number | null;
         modules: string[];
       }>(
-        `SELECT a.statut, a.periodicite, a.fin_essai_le, a.prochaine_echeance,
-                o.code, o.libelle, o.plafond_biens, o.plafond_utilisateurs, o.modules
+        `SELECT a.statut, a.periodicite, a.fin_essai_le, a.prochaine_echeance, a.fin_prevue_le,
+                a.resiliation_demandee_le, o.code, o.libelle, o.plafond_biens, o.plafond_utilisateurs, o.modules
          FROM saas.abonnement a JOIN saas.offre o ON o.code = a.offre_code
          WHERE a.groupe_id = $1`,
         [groupeId],
@@ -124,7 +160,7 @@ export class FacturationService {
         [groupeId],
       );
       const factures = await client.query<Record<string, unknown>>(
-        `SELECT * FROM saas.facture WHERE groupe_id = $1 AND statut <> 'ANNULEE' ORDER BY emise_le DESC LIMIT 50`,
+        `SELECT * FROM saas.facture WHERE groupe_id = $1 AND statut <> 'ANNULEE' ORDER BY emise_le DESC LIMIT 200`,
         [groupeId],
       );
       return {
@@ -138,6 +174,7 @@ export class FacturationService {
         periodicite: ab.periodicite,
         finEssai: ab.fin_essai_le?.toISOString() ?? null,
         prochaineEcheance: ab.prochaine_echeance ? jour(ab.prochaine_echeance) : null,
+        resiliationDemandeeLe: ab.resiliation_demandee_le?.toISOString() ?? null,
         utilisation: {
           biens: Number(utilisation.rows[0]?.biens ?? 0),
           utilisateurs: Number(utilisation.rows[0]?.utilisateurs ?? 0),
@@ -154,6 +191,48 @@ export class FacturationService {
           moyens: MOYENS_PAIEMENT,
         },
       };
+    });
+  }
+
+  /**
+   * Historique des transactions du client (tentatives de paiement, réussies ou non), abonnement
+   * passé comme actuel : chaque ligne porte la facture associée, téléchargeable séparément.
+   */
+  async historiquePaiements(entiteIds: string[]): Promise<PaiementHistoriqueVue[]> {
+    return this.base.avecEntites(entiteIds, async (client) => {
+      const r = await client.query<{
+        id: string;
+        cree_le: Date;
+        confirme_le: Date | null;
+        montant: string;
+        moyen: string;
+        statut: PaiementHistoriqueVue['statut'];
+        motif_echec: string | null;
+        facture_id: string;
+        numero: string | null;
+        offre_code: string;
+        periode_debut: Date;
+        periode_fin: Date;
+      }>(
+        `SELECT p.id, p.cree_le, p.confirme_le, p.montant::text, p.moyen, p.statut, p.motif_echec,
+                p.facture_id, f.numero, f.offre_code, f.periode_debut, f.periode_fin
+         FROM saas.paiement p JOIN saas.facture f ON f.id = p.facture_id
+         ORDER BY p.cree_le DESC LIMIT 200`,
+      );
+      return r.rows.map((p) => ({
+        id: p.id,
+        creeLe: p.cree_le.toISOString(),
+        confirmeLe: p.confirme_le?.toISOString() ?? null,
+        montant: Number(p.montant),
+        moyen: p.moyen,
+        statut: p.statut,
+        motifEchec: p.motif_echec,
+        factureId: p.facture_id,
+        numeroFacture: p.numero,
+        offre: p.offre_code,
+        periodeDebut: jour(p.periode_debut),
+        periodeFin: jour(p.periode_fin),
+      }));
     });
   }
 
@@ -183,9 +262,10 @@ export class FacturationService {
         periodicite: Periodicite;
         fin_essai_le: Date | null;
         prochaine_echeance: Date | null;
+        fin_prevue_le: Date | null;
         pays: string | null;
       }>(
-        `SELECT statut, offre_code, periodicite, fin_essai_le, prochaine_echeance, pays
+        `SELECT statut, offre_code, periodicite, fin_essai_le, prochaine_echeance, fin_prevue_le, pays
          FROM saas.abonnement WHERE groupe_id = $1 FOR UPDATE`,
         [groupeId],
       );
@@ -193,6 +273,12 @@ export class FacturationService {
       if (!abonnement) throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Aucun abonnement pour cet espace.');
       if (abonnement.statut === 'RESILIE') {
         throw new ErreurMetier('TRANSITION_INTERDITE', 'Abonnement résilié : contactez le support.');
+      }
+      if (abonnement.fin_prevue_le !== null) {
+        throw new ErreurMetier(
+          'TRANSITION_INTERDITE',
+          'Une résiliation est en cours : annulez-la pour payer ou changer d’offre.',
+        );
       }
       const offreCode = typeof corps.offre === 'string' ? corps.offre.toUpperCase() : abonnement.offre_code;
       const periodicite: Periodicite =
@@ -381,6 +467,154 @@ export class FacturationService {
     });
   }
 
+  /** Attestation à faire lire au client avant signature (empreinte à représenter telle quelle). */
+  async apercuResiliation(entiteIds: string[], motif: string | null): Promise<AttestationResiliation> {
+    return this.base.avecEntites(entiteIds, async (client) => {
+      const groupeId = await this.groupe(client, entiteIds);
+      return rendreAttestationResiliation(await this.donneesPourAttestation(client, groupeId, motif));
+    });
+  }
+
+  /**
+   * Résiliation sans remboursement : immédiate en essai/suspendu/retard de paiement,
+   * sinon à effet à la prochaine échéance (le client garde l'usage jusque-là).
+   * Exige la signature électronique simple de l'attestation lue au préalable (apercuResiliation) :
+   * l'empreinte présentée doit être celle du contenu recalculé à l'instant, sinon le document a
+   * changé entre-temps (même contrôle que la signature des PV de mouvement).
+   */
+  async demanderResiliation(
+    entiteIds: string[],
+    acteurId: string,
+    corps: { motif: string | null; empreinte: unknown; attestationLecture: unknown },
+    contexte: ContexteTrace,
+  ): Promise<ResiliationVue> {
+    if (typeof corps.empreinte !== 'string' || !/^[0-9a-f]{64}$/i.test(corps.empreinte)) {
+      throw new ErreurMetier(
+        'REQUETE_INVALIDE',
+        'Empreinte de l’attestation à signer manquante ou invalide.',
+      );
+    }
+    if (corps.attestationLecture !== true) {
+      throw new ErreurMetier('REQUETE_INVALIDE', 'Confirmez avoir lu l’attestation avant de signer.');
+    }
+    const empreintePresentee = corps.empreinte.toLowerCase();
+    return this.base.avecEntites(entiteIds, async (client) => {
+      const groupeId = await this.groupe(client, entiteIds);
+      const donnees = await this.donneesPourAttestation(client, groupeId, corps.motif);
+      const attestation = rendreAttestationResiliation(donnees);
+      if (attestation.empreinte !== empreintePresentee) {
+        throw new ErreurMetier(
+          'DOCUMENT_MODIFIE',
+          'L’attestation a changé depuis son affichage : rouvrez-la et relisez-la avant de signer.',
+          { complements: { empreinteAttendue: attestation.empreinte } },
+        );
+      }
+      const r = await client.query<{ effet: Date }>(`SELECT saas.demander_resiliation($1, $2) AS effet`, [
+        groupeId,
+        corps.motif,
+      ]);
+      const effetLe = jour(r.rows[0]!.effet);
+      const immediate = effetLe <= jour(new Date());
+      this.garde.oublier();
+
+      const entiteSignature = entiteIds[0]!;
+      const agent = await client.query<{ agent_id: string | null }>(
+        `SELECT agent_id FROM identite.utilisateur WHERE id = $1`,
+        [acteurId],
+      );
+      await client.query(
+        `INSERT INTO document.signature
+           (entite_id, objet_type, objet_id, signataire_utilisateur_id, signataire_agent_id, qualite,
+            mode_signature, empreinte_signee, preuve, cree_par)
+         VALUES ($1, 'resiliation_abonnement', $2, $3, $4, 'ADMINISTRATEUR_ESPACE', 'SIMPLE_PORTAIL', $5, $6::jsonb, $3)`,
+        [
+          entiteSignature,
+          groupeId,
+          acteurId,
+          agent.rows[0]?.agent_id ?? null,
+          attestation.empreinte,
+          JSON.stringify({
+            recueilliPar: acteurId,
+            adresseIp: contexte.adresseIp,
+            agentUtilisateur: contexte.agentUtilisateur,
+            empreintePresentee,
+            attestationLecture: true,
+            contenu: { html: attestation.html, motif: corps.motif, effetLe, immediate },
+          }),
+        ],
+      );
+
+      const destinataire = await client.query<{ e: string | null }>(`SELECT saas.email_du_client($1) AS e`, [
+        groupeId,
+      ]);
+      if (destinataire.rows[0]?.e) {
+        void this.courriels.envoyer(
+          courrielResiliationDemandee({
+            a: destinataire.rows[0].e,
+            organisation: donnees.organisation,
+            effetLe,
+            immediate,
+            urlAbonnement: `${this.jeko.configuration.urlApplication}/#abonnement`,
+          }),
+        );
+      }
+      this.journal.log(`Résiliation signée pour le groupe ${groupeId} (effet le ${effetLe}).`);
+      return { effetLe, immediate };
+    });
+  }
+
+  private async donneesPourAttestation(
+    client: PoolClient,
+    groupeId: string,
+    motif: string | null,
+  ): Promise<DonneesResiliation> {
+    const r = await client.query<{ organisation: string; code: string; offre: string; effet: Date }>(
+      `SELECT g.libelle AS organisation, g.code, o.libelle AS offre, saas.previsualiser_resiliation($1) AS effet
+       FROM referentiel.groupe g
+       JOIN saas.abonnement a ON a.groupe_id = g.id
+       JOIN saas.offre o ON o.code = a.offre_code
+       WHERE g.id = $1`,
+      [groupeId],
+    );
+    const ligne = r.rows[0];
+    if (!ligne) throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Aucun abonnement pour cet espace.');
+    const effetLe = jour(ligne.effet);
+    return {
+      organisation: ligne.organisation,
+      codeClient: ligne.code,
+      offre: ligne.offre,
+      effetLe,
+      immediate: effetLe <= jour(new Date()),
+      motif,
+    };
+  }
+
+  /** Annule une résiliation pas encore effective (le client change d'avis). */
+  async annulerResiliation(entiteIds: string[]): Promise<void> {
+    return this.base.avecEntites(entiteIds, async (client) => {
+      const groupeId = await this.groupe(client, entiteIds);
+      await client.query(`SELECT saas.annuler_resiliation($1)`, [groupeId]);
+      this.garde.oublier();
+      const destinataire = await client.query<{ e: string | null }>(`SELECT saas.email_du_client($1) AS e`, [
+        groupeId,
+      ]);
+      const groupe = await client.query<{ libelle: string }>(
+        `SELECT libelle FROM referentiel.groupe WHERE id = $1`,
+        [groupeId],
+      );
+      if (destinataire.rows[0]?.e) {
+        void this.courriels.envoyer(
+          courrielResiliationAnnulee({
+            a: destinataire.rows[0].e,
+            organisation: groupe.rows[0]?.libelle ?? '',
+            urlAbonnement: `${this.jeko.configuration.urlApplication}/#abonnement`,
+          }),
+        );
+      }
+      this.journal.log(`Résiliation annulée pour le groupe ${groupeId}.`);
+    });
+  }
+
   /** Retour du client sur l'application : lit la demande chez Jèko si le webhook n'est pas encore arrivé. */
   async suivrePaiement(entiteIds: string[], paiementId: string): Promise<PaiementVue> {
     const entiteId = entiteIds[0]!;
@@ -390,6 +624,44 @@ export class FacturationService {
       return this.vue(await this.lirePaiement(entiteIds, paiementId));
     }
     return this.vue(p);
+  }
+
+  /**
+   * Filet de sécurité (relance horaire) : reprend les paiements EN_ATTENTE depuis plus de
+   * dix minutes, au cas où le webhook Jèko se serait perdu et où le client ne serait jamais
+   * revenu sur l'application pour déclencher suivrePaiement(). Relecture idempotente via
+   * synchroniser() : sans effet si le paiement a déjà été confirmé entretemps.
+   */
+  async reconcilierPaiementsEnAttente(): Promise<number> {
+    const enAttente = await this.base.avecEntites([], async (client) => {
+      const r = await client.query<{ entite_id: string; paiement_id: string; demande_externe_id: string }>(
+        `SELECT entite_id, paiement_id, demande_externe_id FROM saas.paiements_en_attente(10)`,
+      );
+      return r.rows;
+    });
+    let resolus = 0;
+    for (const p of enAttente) {
+      try {
+        const resultat = await this.synchroniser(
+          p.entite_id,
+          p.paiement_id,
+          p.demande_externe_id,
+          null,
+          null,
+        );
+        if (resultat === 'REUSSI' || resultat === 'ECHOUE') resolus++;
+      } catch (erreur) {
+        this.journal.error(
+          `Réconciliation du paiement ${p.paiement_id} en échec : ${erreur instanceof Error ? erreur.message : String(erreur)}`,
+        );
+      }
+    }
+    if (enAttente.length > 0) {
+      this.journal.log(
+        `Réconciliation Jèko : ${resolus}/${enAttente.length} paiement(s) en attente résolu(s).`,
+      );
+    }
+    return resolus;
   }
 
   /**

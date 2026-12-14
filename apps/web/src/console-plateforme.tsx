@@ -19,6 +19,20 @@ interface Client {
   inscrit_le: string;
   total_paye: string;
   dernier_paiement_le: string | null;
+  fin_prevue_le: string | null;
+  resiliation_demandee_le: string | null;
+  resiliation_motif: string | null;
+}
+
+interface SignatureResiliation {
+  signe_le: string;
+  signataire: string;
+  mode_signature: string;
+  empreinte_signee: string;
+  adresse_ip: string | null;
+  agent_utilisateur: string | null;
+  motif: string | null;
+  html: string;
 }
 
 interface Paiement {
@@ -52,6 +66,7 @@ interface Synthese {
     essais: number;
     actifs: number;
     suspendus: number;
+    resiliationsProgrammees: number;
     encaisse30j: number;
     demandesNouvelles: number;
   };
@@ -110,6 +125,37 @@ export function ConsolePlateforme() {
     }
   }
 
+  /** Ouvre la preuve de signature électronique de la résiliation (attestation figée + métadonnées). */
+  async function voirSignature(c: Client) {
+    // Fenêtre ouverte avant l'await réseau : au-delà de ce tick, le navigateur ne traite plus
+    // l'appel comme déclenché par le clic et peut bloquer la popup.
+    const fenetre = window.open('', '_blank');
+    try {
+      const signatures = await appeler<SignatureResiliation[]>(
+        `/api/v1/plateforme/clients/${c.groupe_id}/signature-resiliation`,
+      );
+      const s = signatures[0];
+      if (!s) {
+        fenetre?.close();
+        setMessage(`Aucune signature enregistrée pour « ${c.organisation} ».`);
+        return;
+      }
+      if (fenetre) {
+        fenetre.document.write(s.html);
+        fenetre.document.close();
+      } else {
+        setMessage('Autorisez les fenêtres pop-up pour afficher l’attestation signée.');
+      }
+      setMessage(
+        `Signée par ${s.signataire} le ${new Date(s.signe_le).toLocaleString('fr-FR')} ` +
+          `(${s.mode_signature}${s.adresse_ip ? `, IP ${s.adresse_ip}` : ''}).`,
+      );
+    } catch (e) {
+      fenetre?.close();
+      setMessage(e instanceof ErreurApi ? e.message : 'Signature indisponible.');
+    }
+  }
+
   async function changerStatut(d: Demande, statut: string) {
     try {
       await appeler(`/api/v1/plateforme/demandes/${d.id}/statut`, { method: 'POST', corps: { statut } });
@@ -164,6 +210,7 @@ export function ConsolePlateforme() {
             <Kpi libelle="En essai" valeur={i.essais} />
             <Kpi libelle="Actifs (payants)" valeur={i.actifs} />
             <Kpi libelle="Suspendus" valeur={i.suspendus} />
+            <Kpi libelle="Résiliations programmées" valeur={i.resiliationsProgrammees} />
             <Kpi libelle="Encaissé (30 j)" valeur={fcfa(i.encaisse30j)} />
             <Kpi libelle="Démos à traiter" valeur={i.demandesNouvelles} />
           </div>
@@ -227,6 +274,26 @@ export function ConsolePlateforme() {
                         </td>
                         <td>
                           <span className={`badge console-statut-${c.statut.toLowerCase()}`}>{c.statut}</span>
+                          {c.fin_prevue_le && c.statut !== 'RESILIE' && (
+                            <>
+                              <br />
+                              <small className="console-resiliation" title={c.resiliation_motif ?? undefined}>
+                                Résiliation prévue le {date(c.fin_prevue_le)}
+                              </small>
+                            </>
+                          )}
+                          {(c.fin_prevue_le || c.statut === 'RESILIE') && (
+                            <>
+                              <br />
+                              <button
+                                type="button"
+                                className="bouton-texte"
+                                onClick={() => void voirSignature(c)}
+                              >
+                                Voir la signature
+                              </button>
+                            </>
+                          )}
                         </td>
                         <td>{c.statut === 'ESSAI' ? date(c.fin_essai_le) : date(c.prochaine_echeance)}</td>
                         <td>{c.biens}</td>

@@ -6,6 +6,7 @@ import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { CourrielService } from '../socle/courriel.service.js';
 import { NotificationsService } from '../socle/notifications/notifications.service.js';
 import { courrielRelance, notificationRelance, type TypeRelance } from './courriels.js';
+import { FacturationService } from './facturation.service.js';
 import { urlApplication } from './saas.service.js';
 
 const ACTEUR_PLATEFORME = '00000000-0000-0000-0000-000000000000';
@@ -34,6 +35,7 @@ export class RelancesService implements OnModuleInit, OnModuleDestroy {
     @Inject(BaseDeDonnees) private readonly base: BaseDeDonnees,
     @Inject(CourrielService) private readonly courriels: CourrielService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
+    @Inject(FacturationService) private readonly facturation: FacturationService,
   ) {}
 
   onModuleInit(): void {
@@ -54,6 +56,12 @@ export class RelancesService implements OnModuleInit, OnModuleDestroy {
   /** Renvoie le nombre de relances envoyées. */
   async executer(): Promise<number> {
     try {
+      const resiliees = await this.base.avecEntites([], async (client) => {
+        const r = await client.query<{ n: number }>(`SELECT saas.appliquer_resiliations_echues() AS n`);
+        return r.rows[0]?.n ?? 0;
+      });
+      if (resiliees > 0) this.journal.log(`${resiliees} résiliation(s) passée(s) à effet.`);
+      await this.facturation.reconcilierPaiementsEnAttente();
       const dues = await this.base.avecEntites([], async (client) => {
         const r = await client.query<{
           groupe_id: string;

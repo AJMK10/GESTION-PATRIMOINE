@@ -12,8 +12,9 @@ import type { MoyenPaiement } from './facturation.js';
  * Authentification : en-têtes X-API-KEY et X-API-KEY-ID. Jèko n'a pas de bac à sable :
  * tout appel en mode JEKO est un vrai paiement.
  *
- * Mode SIMULATION (développement uniquement, interdit si NODE_ENV=production) : même cycle
- * de vie, page de paiement locale et webhook signé, sans argent réel.
+ * Mode SIMULATION (développement, interdit si NODE_ENV=production sauf SAAS_SIMULATION_FORCEE=true
+ * — réservé à une démo hébergée sans argent réel, jamais pour de vrais clients) : même cycle de
+ * vie, page de paiement locale et webhook signé, sans argent réel.
  */
 export type ModePaiement = 'JEKO' | 'SIMULATION';
 
@@ -44,8 +45,11 @@ export function lireConfigurationJeko(env: NodeJS.ProcessEnv = process.env): Con
   if (demande !== 'JEKO' && demande !== 'SIMULATION') {
     throw new Error('SAAS_PAIEMENT_MODE : JEKO ou SIMULATION.');
   }
-  if (demande === 'SIMULATION' && production) {
-    throw new Error('Le mode de paiement SIMULATION est interdit en production (SAAS_PAIEMENT_MODE=JEKO).');
+  if (demande === 'SIMULATION' && production && env['SAAS_SIMULATION_FORCEE'] !== 'true') {
+    throw new Error(
+      'Le mode de paiement SIMULATION est interdit en production (SAAS_PAIEMENT_MODE=JEKO), sauf en ' +
+        'posant explicitement SAAS_SIMULATION_FORCEE=true (démo sans argent réel, jamais pour de vrais clients).',
+    );
   }
   return {
     mode: demande,

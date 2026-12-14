@@ -163,6 +163,44 @@ export function courrielPaiementConfirme(p: {
   });
 }
 
+export function courrielResiliationDemandee(p: {
+  a: string;
+  organisation: string;
+  effetLe: string;
+  immediate: boolean;
+  urlAbonnement: string;
+}): Courriel {
+  return gabarit(p.a, {
+    sujet: 'Confirmation de résiliation de votre abonnement SIGP',
+    titre: 'Votre résiliation est enregistrée',
+    paragraphes: p.immediate
+      ? [
+          `La résiliation de l’abonnement de ${echapper(p.organisation)} est effective immédiatement.`,
+          'Vos données restent consultables et exportables, mais les saisies sont suspendues.',
+        ]
+      : [
+          `La résiliation de l’abonnement de ${echapper(p.organisation)} prendra effet le <strong>${dateFr(p.effetLe)}</strong>, à la fin de la période déjà réglée. Aucun remboursement n’est dû sur cette période.`,
+          `Vous pouvez continuer à utiliser votre espace normalement jusqu’à cette date, et annuler cette résiliation à tout moment avant qu’elle ne prenne effet.`,
+        ],
+    action: { libelle: 'Gérer mon abonnement', url: p.urlAbonnement },
+  });
+}
+
+export function courrielResiliationAnnulee(p: {
+  a: string;
+  organisation: string;
+  urlAbonnement: string;
+}): Courriel {
+  return gabarit(p.a, {
+    sujet: 'Votre résiliation SIGP a été annulée',
+    titre: 'Résiliation annulée',
+    paragraphes: [
+      `La demande de résiliation de l’abonnement de ${echapper(p.organisation)} a été annulée. Votre abonnement se poursuit normalement.`,
+    ],
+    action: { libelle: 'Voir mon abonnement', url: p.urlAbonnement },
+  });
+}
+
 export type TypeRelance =
   'ESSAI_J7' | 'ESSAI_J3' | 'ESSAI_J1' | 'ESSAI_TERMINE' | 'ECHEANCE_J7' | 'ECHEANCE_DEPASSEE';
 

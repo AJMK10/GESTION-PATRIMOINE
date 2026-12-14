@@ -24,8 +24,9 @@ export class AbonnementGardeService {
         statut: string;
         fin_essai_le: Date | null;
         prochaine_echeance: Date | null;
+        fin_prevue_le: Date | null;
       }>(
-        `SELECT a.statut, a.fin_essai_le, a.prochaine_echeance
+        `SELECT a.statut, a.fin_essai_le, a.prochaine_echeance, a.fin_prevue_le
          FROM referentiel.entite e, LATERAL saas.abonnement_du_groupe(e.groupe_id) a
          WHERE e.id = $1`,
         [entiteId],

@@ -28,3 +28,22 @@
   text-transform: uppercase;
   opacity: 0.7;
 }
+
+/* Lien « Retour au site » injecté par js/retour-site.js, au-dessus du logo. */
+#sigp-retour-site {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  margin-bottom: 4px;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: inherit;
+  opacity: 0.75;
+  text-decoration: none;
+}
+
+#sigp-retour-site:hover {
+  opacity: 1;
+  text-decoration: underline;
+}

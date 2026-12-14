@@ -58,6 +58,8 @@ export class ConsoleController {
           essais: lignes.filter((c) => c['statut'] === 'ESSAI').length,
           actifs: lignes.filter((c) => c['statut'] === 'ACTIF').length,
           suspendus: lignes.filter((c) => c['statut'] === 'SUSPENDU').length,
+          resiliationsProgrammees: lignes.filter((c) => c['statut'] !== 'RESILIE' && c['fin_prevue_le'])
+            .length,
           encaisse30j,
           demandesNouvelles: demandes.rows.filter((d) => d['statut'] === 'NOUVELLE').length,
         },
@@ -99,6 +101,17 @@ export class ConsoleController {
     );
     if (!r.rowCount) throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Demande introuvable.');
     return { id, statut };
+  }
+
+  /** Preuve de signature électronique de la résiliation (document.signature, voir V052/V060). */
+  @Get('clients/:groupeId/signature-resiliation')
+  async signatureResiliation(@Req() requete: FastifyRequest, @Param('groupeId') groupeId: string) {
+    this.exigerAdmin(requete);
+    const id = uuid(groupeId, 'groupeId');
+    const r = await this.base.avecEntites([], (client) =>
+      client.query<Record<string, unknown>>(`SELECT * FROM saas.console_signatures_resiliation($1)`, [id]),
+    );
+    return r.rows;
   }
 
   @Post('relances/executer')

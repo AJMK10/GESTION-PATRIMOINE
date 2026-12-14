@@ -1,0 +1,146 @@
+# Blueprint Render : déploie l'API, le site vitrine, l'application web, Keycloak, PostgreSQL et
+# Redis en un clic (Render → New → Blueprint → sélectionner ce dépôt).
+#
+# À faire manuellement une fois les services créés (Render ne peut pas le faire seul) :
+#   1. Renseigner les variables marquées `sync: false` dans le tableau de bord Render
+#      (secrets Jèko, SMTP, admin Keycloak…).
+#   2. Lancer une fois la migration Flyway contre sigp-postgres (Job Render à partir de
+#      infra/docker/flyway-migrate.Dockerfile, ou `flyway migrate` en local avec FLYWAY_URL
+#      pointé sur la base Render) avant le premier déploiement de l'API.
+#   3. Vérifier/adapter les URLs *.onrender.com ci-dessous si vous renommez un service ou
+#      ajoutez un nom de domaine personnalisé (et mettre à jour infra/keycloak/realm-sigp.json).
+#   4. SAAS_PAIEMENT_MODE=SIMULATION + SAAS_SIMULATION_FORCEE=true ci-dessous : déploiement de
+#      DÉMO uniquement (compte Jèko bloqué par une vérification de compte en attente — voir
+#      Cockpit Jèko → Paramètres → Profil personnel). Paiement simulé, sans argent réel, page de
+#      paiement locale. AVANT d'accepter de vrais clients payants : repasser SAAS_PAIEMENT_MODE=JEKO,
+#      retirer SAAS_SIMULATION_FORCEE, renseigner les 4 clés JEKO_* (tableau de bord Render), et
+#      créer le webhook sur business.jeko.africa → Paramètres → API & Webhooks → URL
+#      https://sigp-web.onrender.com/api/v1/public/webhooks/jeko (HTTPS, joignable publiquement) ;
+#      copier le secret affiché UNE SEULE FOIS dans JEKO_WEBHOOK_SECRET. Un webhook désactivé après
+#      15 échecs consécutifs ne prévient pas : surveiller saas.notification_paiement.
+#
+# NB : les noms de service ci-dessous (api, sigp-web, sigp-site, sigp-keycloak) sont utilisés
+# tels quels par les reverse-proxy nginx d'apps/web et apps/site (infra/nginx/*.conf, qui
+# appellent http://api:3300 via le réseau privé Render) : ne pas renommer le service « api »
+# sans aussi changer ces fichiers.
+
+databases:
+  - name: sigp-postgres
+    plan: starter
+    postgresMajorVersion: '16'
+
+  - name: sigp-keycloak-db
+    plan: starter
+
+services:
+  - type: redis
+    name: sigp-redis
+    plan: starter
+    ipAllowList: []
+
+  - type: web
+    name: api
+    runtime: docker
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /sante
+    disk:
+      name: sigp-api-stockage
+      mountPath: /app/.data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: '3300'
+      - key: TRUST_PROXY
+        value: '1'
+      - key: DATABASE_URL
+        fromDatabase: { name: sigp-postgres, property: connectionString }
+      - key: VALKEY_URL
+        fromService: { type: redis, name: sigp-redis, property: connectionString }
+      - key: WEB_ORIGIN
+        value: https://sigp-web.onrender.com
+      - key: OIDC_EMETTEUR
+        value: https://sigp-keycloak.onrender.com/realms/sigp
+      - key: OIDC_CLIENT_ID
+        value: sigp-web
+      - key: OIDC_CLIENT_SECRET
+        sync: false
+      - key: OIDC_URI_RAPPEL
+        value: https://sigp-web.onrender.com/auth/rappel
+      - key: KEYCLOAK_URL
+        value: https://sigp-keycloak.onrender.com
+      - key: KEYCLOAK_REALM
+        value: sigp
+      - key: KEYCLOAK_ADMIN_USER
+        sync: false
+      - key: KEYCLOAK_ADMIN_PASSWORD
+        sync: false
+      - key: SAAS_URL_APPLICATION
+        value: https://sigp-web.onrender.com
+      - key: SAAS_URL_SITE
+        value: https://sigp-site.onrender.com
+      - key: SAAS_PAIEMENT_MODE
+        value: SIMULATION
+      - key: SAAS_SIMULATION_FORCEE
+        value: 'true'
+      - key: JEKO_API_KEY
+        sync: false
+      - key: JEKO_API_KEY_ID
+        sync: false
+      - key: JEKO_STORE_ID
+        sync: false
+      - key: JEKO_WEBHOOK_SECRET
+        sync: false
+      - key: SMTP_DESACTIVE
+        value: 'true'
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SAAS_ADMINS_PLATEFORME
+        sync: false
+
+  - type: web
+    name: sigp-web
+    runtime: docker
+    dockerfilePath: ./apps/web/Dockerfile
+    dockerContext: .
+    plan: starter
+
+  - type: web
+    name: sigp-site
+    runtime: docker
+    dockerfilePath: ./apps/site/Dockerfile
+    dockerContext: .
+    plan: starter
+
+  - type: web
+    name: sigp-keycloak
+    runtime: docker
+    dockerfilePath: ./infra/docker/keycloak.Dockerfile
+    dockerContext: .
+    plan: starter
+    envVars:
+      - key: KC_HOSTNAME
+        value: https://sigp-keycloak.onrender.com
+      - key: KC_BOOTSTRAP_ADMIN_USERNAME
+        sync: false
+      - key: KC_BOOTSTRAP_ADMIN_PASSWORD
+        sync: false
+      - key: KC_DB_URL_HOST
+        fromDatabase: { name: sigp-keycloak-db, property: host }
+      - key: KC_DB_URL_PORT
+        fromDatabase: { name: sigp-keycloak-db, property: port }
+      - key: KC_DB_URL_DATABASE
+        fromDatabase: { name: sigp-keycloak-db, property: database }
+      - key: KC_DB_USERNAME
+        fromDatabase: { name: sigp-keycloak-db, property: user }
+      - key: KC_DB_PASSWORD
+        fromDatabase: { name: sigp-keycloak-db, property: password }
