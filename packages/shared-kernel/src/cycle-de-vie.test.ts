@@ -15,7 +15,11 @@ function transitionsSql(): {
   lot: string;
   mode: string | null;
 }[] {
-  const sql = ['V004__patrimoine.sql', 'V014__transitions_perte_stock_transit.sql']
+  const sql = [
+    'V004__patrimoine.sql',
+    'V014__transitions_perte_stock_transit.sql',
+    'V056__cycle_de_vie_complet.sql',
+  ]
     .map((f) => readFileSync(migrations + f, 'utf8'))
     .join('\n');
   const ligne =

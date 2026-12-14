@@ -28,7 +28,7 @@ export interface Transition {
 
 /**
  * Table des transitions (modele-domaine.md §2.1). Elle doit rester identique à
- * patrimoine.transition_statut (migrations V004 et V014) : un test le vérifie.
+ * patrimoine.transition_statut (migrations V004, V014 et V056) : un test le vérifie.
  */
 export const TRANSITIONS: readonly Transition[] = [
   { code: 'T01', de: null, vers: 'RECEPTIONNE', lot: 'L1' },
@@ -56,6 +56,11 @@ export const TRANSITIONS: readonly Transition[] = [
   { code: 'T23', de: 'EN_STOCK', vers: 'MANQUANT', lot: 'L1' },
   { code: 'T24', de: 'EN_TRANSIT', vers: 'MANQUANT', lot: 'L1' },
   { code: 'T25', de: 'MANQUANT', vers: 'EN_STOCK', lot: 'L1' },
+  { code: 'T31', de: 'EN_PRET', vers: 'MANQUANT', lot: 'L1' },
+  { code: 'T26', de: 'EN_STOCK', vers: 'PROPOSE_REFORME', lot: 'L1' },
+  { code: 'T27', de: 'PROPOSE_REFORME', vers: 'EN_STOCK', lot: 'L1' },
+  { code: 'T29', de: 'EN_SERVICE', vers: 'SORTI', lot: 'L1', modeSortieRequis: 'RESTITUTION' },
+  { code: 'T30', de: 'EN_STOCK', vers: 'SORTI', lot: 'L1', modeSortieRequis: 'RESTITUTION' },
 ];
 
 export interface ContexteTransition {

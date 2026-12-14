@@ -15,13 +15,12 @@ ALTER TABLE patrimoine.bien ADD CONSTRAINT bien_statut_avant_proposition_check
 
 UPDATE patrimoine.transition_statut SET actif = true WHERE code IN ('T14', 'T16');
 
+-- EN_TRANSIT -> MANQUANT, EN_STOCK -> MANQUANT et MANQUANT -> EN_STOCK existent déjà (V014 / T23-T25) :
+-- pas de nouvelle ligne pour ces paires, la contrainte ux_transition_statut est sur (statut_de, statut_vers).
 INSERT INTO patrimoine.transition_statut (code, statut_de, statut_vers, declencheur, lot, mode_sortie_requis, source, actif) VALUES
     ('T31', 'EN_PRET',         'MANQUANT',        'Bien prêté non restitué : déclaration de perte ou vol qualifiée (prêt clos « non restitué »)', 'L1', NULL, 'AJ-09', true),
-    ('T32', 'EN_TRANSIT',      'MANQUANT',        'Bien non reçu à destination : déclaration de perte ou vol qualifiée', 'L1', NULL, 'AJ-09', true),
-    ('T33', 'EN_STOCK',        'MANQUANT',        'Écart manquant d''inventaire validé / déclaration de perte ou vol qualifiée (bien en stock)', 'L1', NULL, 'AJ-09', true),
     ('T26', 'EN_STOCK',        'PROPOSE_REFORME', 'Proposition de sortie d''un bien en stock (obsolète, hors d''usage)', 'L1', NULL, 'AJ-09', true),
     ('T27', 'PROPOSE_REFORME', 'EN_STOCK',        'Rejet ou avis « réaffecter » d''un bien proposé depuis le stock', 'L1', NULL, 'AJ-09', true),
-    ('T28', 'MANQUANT',        'EN_STOCK',        'Bien retrouvé en stock', 'L1', NULL, 'AJ-09', true),
     ('T29', 'EN_SERVICE',      'SORTI',           'Restitution au bailleur ou au propriétaire en fin de contrat (crédit-bail, mise à disposition)', 'L1', 'RESTITUTION', 'AJ-09, ACQ-05', true),
     ('T30', 'EN_STOCK',        'SORTI',           'Restitution au bailleur ou au propriétaire en fin de contrat (bien en stock)', 'L1', 'RESTITUTION', 'AJ-09, ACQ-05', true);
 
