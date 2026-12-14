@@ -15,6 +15,12 @@ ARG VITE_URL_MOBILE
 RUN pnpm --filter @sigp/web... run build
 
 FROM nginx:1.28-alpine
-COPY infra/nginx/web.conf /etc/nginx/conf.d/default.conf
+# API_URL (ex. https://api-xxxx.onrender.com, sans slash final) : adresse à laquelle ce service
+# relaie /api, /auth et /sante. En local (docker-compose), http://api:3300 (réseau du compose).
+# Sur Render, l'API n'est pas joignable par son nom privé depuis un service gratuit (seul l'appel
+# sortant fonctionne sur le plan gratuit) : il faut passer son URL publique (fromService /
+# envVarKey RENDER_EXTERNAL_URL dans render.yaml).
+ENV API_URL=http://api:3300
+COPY infra/nginx/web.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
 EXPOSE 80

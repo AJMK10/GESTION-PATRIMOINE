@@ -26,10 +26,11 @@
 #      vrais clients : repasser les `plan:` en `starter` (carte requise) et remettre le bloc `disk:`
 #      sur le service `api`.
 #
-# NB : les noms de service ci-dessous (api, sigp-web, sigp-site, sigp-keycloak) sont utilisés
-# tels quels par les reverse-proxy nginx d'apps/web et apps/site (infra/nginx/*.conf, qui
-# appellent http://api:3300 via le réseau privé Render) : ne pas renommer le service « api »
-# sans aussi changer ces fichiers.
+# NB : en plan gratuit, Render n'autorise un service qu'à APPELER le réseau privé, pas à en
+# recevoir (l'API ne peut donc pas être jointe via http://api:<port> depuis sigp-web/sigp-site).
+# Les reverse-proxy nginx d'apps/web et apps/site (infra/nginx/*.conf.template) relaient donc vers
+# l'URL publique de l'API (variable API_URL ci-dessous, injectée via fromService/
+# RENDER_EXTERNAL_URL) ; ne pas renommer le service « api » sans aussi adapter cette variable.
 
 databases:
   # Un seul Postgres gratuit par compte Render (limite plateforme) : Keycloak partage sigp-postgres
@@ -116,6 +117,11 @@ services:
     dockerfilePath: ./apps/web/Dockerfile
     dockerContext: .
     plan: free
+    envVars:
+      # URL publique de l'API (plan gratuit = pas d'appel entrant par le réseau privé) : relayée
+      # par nginx pour que le navigateur ne voie qu'une seule origine (cookie de session).
+      - key: API_URL
+        fromService: { type: web, name: api, envVarKey: RENDER_EXTERNAL_URL }
 
   - type: web
     name: sigp-site
@@ -123,6 +129,9 @@ services:
     dockerfilePath: ./apps/site/Dockerfile
     dockerContext: .
     plan: free
+    envVars:
+      - key: API_URL
+        fromService: { type: web, name: api, envVarKey: RENDER_EXTERNAL_URL }
 
   - type: web
     name: sigp-keycloak

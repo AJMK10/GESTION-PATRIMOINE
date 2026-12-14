@@ -21,6 +21,9 @@ ARG VITE_EDITEUR_DECLARATION_ARTCI
 RUN pnpm --filter @sigp/site run build
 
 FROM nginx:1.28-alpine
-COPY infra/nginx/site.conf /etc/nginx/conf.d/default.conf
+# Voir apps/web/Dockerfile : même mécanisme pour joindre l'API (nom privé en local, URL publique
+# sur Render car l'API, en plan gratuit, n'accepte pas les appels entrants du réseau privé).
+ENV API_URL=http://api:3300
+COPY infra/nginx/site.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/apps/site/dist /usr/share/nginx/html
 EXPOSE 80

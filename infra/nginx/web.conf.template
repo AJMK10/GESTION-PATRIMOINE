@@ -4,15 +4,15 @@ server {
     root /usr/share/nginx/html;
 
     location /api/ {
-        proxy_pass http://api:3300;
+        proxy_pass ${API_URL};
     }
 
     location /auth/ {
-        proxy_pass http://api:3300;
+        proxy_pass ${API_URL};
     }
 
     location = /sante {
-        proxy_pass http://api:3300;
+        proxy_pass ${API_URL};
     }
 
     location / {
