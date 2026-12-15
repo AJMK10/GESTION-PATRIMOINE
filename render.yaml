@@ -45,6 +45,11 @@ services:
     name: sigp-redis
     plan: free
     ipAllowList: []
+    # Par défaut (allkeys-lru), Redis peut supprimer des clés non expirées sous pression mémoire —
+    # dangereux ici : un défi PKCE de connexion ou une session active supprimée trop tôt. noeviction
+    # refuse les nouvelles écritures une fois la mémoire pleine (25 Mo gratuits) au lieu de perdre
+    # des données en cours d'usage ; largement suffisant vu la taille de nos clés (défis, sessions).
+    maxmemoryPolicy: noeviction
 
   - type: web
     name: api
