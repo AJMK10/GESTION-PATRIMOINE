@@ -19,13 +19,28 @@ export class OidcService implements OnModuleInit {
   async onModuleInit(): Promise<void> {
     // HTTP uniquement en développement : le fournisseur d'identité de production est en HTTPS (ADR-005).
     const autoriserHttp = this.configurationSigp.oidc.emetteur.startsWith('http://');
-    this.configuration = await client.discovery(
-      new URL(this.configurationSigp.oidc.emetteur),
-      this.configurationSigp.oidc.clientId,
-      this.configurationSigp.oidc.secret,
-      undefined,
-      autoriserHttp ? { execute: [client.allowInsecureRequests] } : undefined,
-    );
+    // Plusieurs tentatives : sur Render (plan gratuit), Keycloak se met en veille après inactivité
+    // et son réveil (démarrage JVM complet) peut dépasser les 30 s de découverte OIDC par défaut —
+    // sans ça, l'API entière plantait au lieu d'attendre que Keycloak soit prêt.
+    const tentativesMax = 5;
+    for (let tentative = 1; tentative <= tentativesMax; tentative++) {
+      try {
+        this.configuration = await client.discovery(
+          new URL(this.configurationSigp.oidc.emetteur),
+          this.configurationSigp.oidc.clientId,
+          this.configurationSigp.oidc.secret,
+          undefined,
+          {
+            timeout: 60,
+            ...(autoriserHttp ? { execute: [client.allowInsecureRequests] } : {}),
+          },
+        );
+        return;
+      } catch (erreur) {
+        if (tentative === tentativesMax) throw erreur;
+        await new Promise((resoudre) => setTimeout(resoudre, tentative * 10_000));
+      }
+    }
   }
 
   async preparerConnexion(options: { forcerFormulaire?: boolean } = {}): Promise<DemandeDeConnexion> {
