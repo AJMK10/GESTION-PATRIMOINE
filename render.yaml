@@ -133,6 +133,27 @@ services:
       # par nginx pour que le navigateur ne voie qu'une seule origine (cookie de session).
       - key: API_URL
         fromService: { type: web, name: api, envVarKey: RENDER_EXTERNAL_URL }
+      # Adresse de l'application mobile (QR code de l'écran « Application mobile »), figée au build.
+      # Sans elle, l'écran retombe sur l'adresse de développement (même hôte, port 5175).
+      - key: VITE_URL_MOBILE
+        fromService: { type: web, name: sigp-mobile, envVarKey: RENDER_EXTERNAL_URL }
+
+  # Application mobile d'inventaire (application web installable, servie en HTTPS par Render).
+  - type: web
+    name: sigp-mobile
+    runtime: docker
+    dockerfilePath: ./apps/mobile/Dockerfile
+    dockerContext: .
+    plan: free
+    envVars:
+      - key: API_URL
+        fromService: { type: web, name: api, envVarKey: RENDER_EXTERNAL_URL }
+      # Jeton OIDC de l'application (/realms/…) : relayé par nginx vers Keycloak, même origine.
+      - key: KEYCLOAK_URL
+        value: https://sigp-keycloak.onrender.com
+      # Lien « Gérer l'abonnement » du bandeau d'essai (build arg, figé dans le JS).
+      - key: VITE_URL_APPLICATION
+        value: https://sigp-web.onrender.com
 
   - type: web
     name: sigp-site

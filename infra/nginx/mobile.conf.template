@@ -6,17 +6,21 @@ server {
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy strict-origin-when-cross-origin always;
 
+    # API_URL / KEYCLOAK_URL peuvent être des URL https:// (Render) : sans SNI, la connexion TLS
+    # échoue sur une plateforme qui route par SNI (voir web.conf.template).
+    proxy_ssl_server_name on;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
     location /api/ {
-        proxy_pass http://api:3300;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_pass ${API_URL};
     }
 
-    # Connexion de l'application (jeton OIDC) : relayée vers Keycloak, même origine.
+    # Connexion de l'application (jeton OIDC) : relayée vers Keycloak, même origine. Le Host reste
+    # celui de Keycloak (Render route par nom d'hôte) ; l'émetteur des jetons est fixé par
+    # KC_HOSTNAME côté Keycloak.
     location /realms/ {
-        proxy_pass http://keycloak:8080;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_pass ${KEYCLOAK_URL};
     }
 
     # Le service worker et le manifeste ne doivent jamais être mis en cache longtemps.
