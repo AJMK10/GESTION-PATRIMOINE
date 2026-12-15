@@ -155,12 +155,15 @@ services:
     runtime: docker
     dockerfilePath: ./infra/docker/keycloak.Dockerfile
     dockerContext: .
-    plan: free
+    # Standard (2 Go RAM) : avec 512 Mo (free/starter), Keycloak dépassait la mémoire du conteneur
+    # dès qu'une connexion arrivait et Render le tuait (« Failed service », sans erreur Java).
+    plan: standard
     envVars:
-      # Instance gratuite = 512 Mo RAM total ; sans ce plafond, le tas Java de Keycloak vise un
-      # pourcentage de la RAM hôte (pas du conteneur) et dépasse la limite → service tué (OOM).
+      # Tas Java plafonné à 1 Go sur 2 Go : le reste couvre la mémoire hors tas (métaspace, cache de
+      # code, threads, tampons réseau). Sans plafond explicite, le tas vise un pourcentage de la RAM
+      # hôte (pas du conteneur) et dépasse la limite → service tué (OOM).
       - key: JAVA_OPTS_KC_HEAP
-        value: '-Xms64m -Xmx192m'
+        value: '-Xms256m -Xmx1g'
       # Une seule instance : pas de cache distribué (Infinispan/JGroups). Sans ça, Keycloak tente
       # de former un cluster, échoue en boucle (logs JGroups/NioServer) et ça peut empêcher la
       # création du compte admin temporaire (KC_BOOTSTRAP_ADMIN_*) au démarrage.
