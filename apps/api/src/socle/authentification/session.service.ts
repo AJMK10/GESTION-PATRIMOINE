@@ -6,7 +6,7 @@ import { Redis } from 'ioredis';
 import { JETON_CONFIGURATION, type Configuration } from '../configuration.js';
 
 const DUREE_SESSION_SECONDES = 30 * 60;
-const DUREE_DEFI_SECONDES = 5 * 60;
+const DUREE_DEFI_SECONDES = 15 * 60;
 
 interface Session {
   identifiant: string;
