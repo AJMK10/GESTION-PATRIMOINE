@@ -8,12 +8,12 @@ COPY infra/keycloak/themes/sigp /opt/keycloak/themes/sigp
 
 RUN /opt/keycloak/bin/kc.sh build --db=postgres
 
-# bootstrap-admin (sans effet si le compte KC_BOOTSTRAP_ADMIN_USERNAME existe déjà) puis le
-# serveur : KC_BOOTSTRAP_ADMIN_* (variables d'env, voir render.yaml) ne (re)crée un admin qu'au
-# tout premier démarrage du realm master ; la commande dédiée `bootstrap-admin` répare ça même si
-# un admin a déjà existé, mais exige que le serveur ne tourne pas en même temps (docs Keycloak) —
-# d'où l'enchaînement avant `start`, dans un seul processus (Render ne propose pas de commande de
-# pré-déploiement ni de shell sur le plan gratuit). Le `;` (pas `&&`) : un échec du bootstrap ne
-# doit jamais empêcher le serveur de démarrer.
+# Le compte admin (sigp-admin) a été recréé une fois via `bootstrap-admin` (nécessaire après sa
+# perte initiale) et fonctionne depuis. On ne rejoue plus cette commande à chaque démarrage : elle
+# reboote tout le serveur (Hibernate, Infinispan…) juste pour vérifier un compte qui existe déjà,
+# doublant la durée de chaque démarrage (~150 s de plus) — coûteux sur le plan gratuit de Render,
+# qui met le service en veille après inactivité et doit donc rebooter fréquemment. En cas de perte
+# future du compte admin, relancer `kc.sh bootstrap-admin user --username:env ... --password:env
+# ... --no-prompt --optimized` ponctuellement (ex. via un override de commande sur Render).
 ENTRYPOINT []
-CMD ["/bin/sh", "-c", "/opt/keycloak/bin/kc.sh bootstrap-admin user --username:env KC_BOOTSTRAP_ADMIN_USERNAME --password:env KC_BOOTSTRAP_ADMIN_PASSWORD --no-prompt --optimized; exec /opt/keycloak/bin/kc.sh start --optimized --import-realm --http-enabled=true --proxy-headers=xforwarded --hostname-strict=false"]
+CMD ["/opt/keycloak/bin/kc.sh", "start", "--optimized", "--import-realm", "--http-enabled=true", "--proxy-headers=xforwarded", "--hostname-strict=false"]
