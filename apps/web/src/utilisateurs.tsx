@@ -330,6 +330,7 @@ export function Utilisateurs({
     if (!peutCreer) return;
     setEnCours(true);
     setMessage(null);
+    let agentCree: Agent | null = null;
     try {
       let cibleAgentId = agentId;
       if (modeAgent === 'nouveau') {
@@ -346,6 +347,7 @@ export function Utilisateurs({
           },
         });
         cibleAgentId = agent.id;
+        agentCree = agent;
       }
       if (!cibleAgentId) throw new Error('Sélectionnez un agent.');
 
@@ -354,17 +356,25 @@ export function Utilisateurs({
         method: 'POST',
         corps: {
           agentId: cibleAgentId,
-          identifiant: identifiant.trim(),
+          identifiant: identifiant.trim().toLowerCase(),
           email: email.trim() || undefined,
           source: 'LOCAL',
         },
       });
 
+      // Le compte existe désormais : son agent ne doit plus être proposé, même si la suite échoue.
+      agentCree = null;
+      let avertissement = '';
+
       if (photo) {
-        await deposerFichier<Utilisateur>(`/api/v1/utilisateurs/${user.id}/photo-profil`, {
-          entiteId,
-          fichier: photo,
-        });
+        try {
+          await deposerFichier<Utilisateur>(`/api/v1/utilisateurs/${user.id}/photo-profil`, {
+            entiteId,
+            fichier: photo,
+          });
+        } catch {
+          avertissement += ' La photo n’a pas pu être enregistrée : ajoutez-la depuis la fiche.';
+        }
       }
 
       if (profilId) {
@@ -380,26 +390,31 @@ export function Utilisateurs({
             },
           });
         } catch {
-          /* attribution optionnelle si droit manquant */
+          avertissement += ' Le profil n’a pas pu être attribué : attribuez-le depuis la fiche.';
         }
       }
 
       resetForm();
-      setMessage(
-        email.trim()
-          ? `Compte créé — invitation envoyée à ${email.trim()}.`
-          : 'Compte créé — invitation envoyée par e-mail.',
-      );
+      const confirmation = email.trim()
+        ? `Compte créé — invitation envoyée à ${email.trim()}.`
+        : 'Compte créé — invitation envoyée par e-mail.';
       await charger();
       await ouvrirVoir(user.id);
+      setMessage(confirmation + avertissement);
     } catch (erreur: unknown) {
-      setMessage(
-        erreur instanceof ErreurApi
-          ? erreur.message
-          : erreur instanceof Error
-            ? erreur.message
-            : 'Création refusée.',
-      );
+      const detail = erreur instanceof Error ? erreur.message : 'Création refusée.';
+      if (agentCree) {
+        // L'agent est enregistré mais pas le compte : on le présélectionne pour réessayer sans doublon.
+        const agent: Agent = agentCree;
+        setAgentsSansCompte((liste) => [agent, ...liste.filter((a) => a.id !== agent.id)]);
+        setAgentId(agent.id);
+        setModeAgent('existant');
+        setMessage(
+          `${detail} L’agent ${agent.matricule} est enregistré et déjà sélectionné : corrigez puis validez à nouveau.`,
+        );
+      } else {
+        setMessage(detail);
+      }
     } finally {
       setEnCours(false);
     }

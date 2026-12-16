@@ -25,11 +25,15 @@ type ContexteFlash = {
 const FlashCtx = createContext<ContexteFlash | null>(null);
 
 const DUREE_MS = 3000;
+/** Une erreur explique quoi corriger : le temps de la lire. */
+const DUREE_ERREUR_MS = 8000;
 
 function infererType(message: string): TypeFlash {
   const m = message.toLowerCase();
   if (
-    /refus|impossible|erreur|interdit|échec|echec|invalide|obligatoire|conflit|manquant|échoué|echoue/.test(m)
+    /refus|impossible|erreur|interdit|échec|echec|invalide|obligatoire|conflit|manquant|échoué|echoue|déjà utilisé|déjà pris|déjà un compte|existe déjà|plafond|pas pu/.test(
+      m,
+    )
   ) {
     return 'erreur';
   }
@@ -71,15 +75,16 @@ export function FlashProvider({ children }: { children: ReactNode }) {
 function FlashCarte({ entree, onFin }: { entree: EntreeFlash; onFin: () => void }) {
   const [sortant, setSortant] = useState(false);
   const titreId = useId();
+  const duree = entree.type === 'erreur' ? DUREE_ERREUR_MS : DUREE_MS;
 
   useEffect(() => {
-    const t1 = window.setTimeout(() => setSortant(true), DUREE_MS - 320);
-    const t2 = window.setTimeout(onFin, DUREE_MS);
+    const t1 = window.setTimeout(() => setSortant(true), duree - 320);
+    const t2 = window.setTimeout(onFin, duree);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };
-  }, [onFin]);
+  }, [onFin, duree]);
 
   const titre = entree.type === 'erreur' ? 'Erreur' : entree.type === 'info' ? 'Information' : 'Succès';
 
@@ -118,7 +123,7 @@ function FlashCarte({ entree, onFin }: { entree: EntreeFlash; onFin: () => void 
         <button type="button" className="flash-fermer" onClick={onFin} aria-label="Fermer">
           ×
         </button>
-        <div className="flash-barre" />
+        <div className="flash-barre" style={{ animationDuration: `${duree}ms` }} />
       </div>
     </div>
   );

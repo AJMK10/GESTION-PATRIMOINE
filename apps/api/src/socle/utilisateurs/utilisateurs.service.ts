@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type {
   AttributionProfil,
   CreationUtilisateur,
@@ -59,6 +59,16 @@ function statutApi(statut: string): Utilisateur['statut'] {
   return 'DESACTIVE';
 }
 
+/** Message précis selon l'unicité violée : l'administrateur sait quel champ corriger. */
+export function messageDoublonCompte(contrainte: string | undefined): string {
+  if (contrainte === 'ux_utilisateur_email')
+    return 'Cette adresse e-mail est déjà utilisée par un autre compte SIGP. Saisissez une autre adresse.';
+  if (contrainte === 'ux_utilisateur_identifiant_externe')
+    return 'Cet identifiant de connexion est déjà pris. Choisissez-en un autre.';
+  if (contrainte === 'ux_utilisateur_agent') return 'Cet agent possède déjà un compte.';
+  return 'Un compte existe déjà pour cet agent, e-mail ou identifiant.';
+}
+
 function repertoireStockage(): string {
   return process.env['SIGP_STOCKAGE_LOCAL'] ?? join(process.cwd(), '.data', 'stockage');
 }
@@ -66,6 +76,8 @@ function repertoireStockage(): string {
 /** Comptes utilisateurs (US-002) et attribution de profil (tranche US-003). */
 @Injectable()
 export class UtilisateursService {
+  private readonly trace = new Logger('Utilisateurs');
+
   constructor(
     @Inject(BaseDeDonnees) private readonly base: BaseDeDonnees,
     @Inject(JournalService) private readonly journal: JournalService,
@@ -133,6 +145,8 @@ export class UtilisateursService {
     contexte: ContexteTrace,
   ): Promise<Utilisateur & { jetonPremiereConnexion: string }> {
     const invitation = genererJetonPremiereConnexion();
+    // Keycloak met les identifiants en minuscules et SIGP les compare tels quels à la connexion.
+    const identifiant = corps.identifiant.trim().toLowerCase();
     const cree = await this.base.avecEntites(entiteIds, async (client) => {
       const agent = await client.query<{
         id: string;
@@ -150,7 +164,7 @@ export class UtilisateursService {
       if (!entiteIds.includes(agent.rows[0]!.entite_id)) {
         throw new ErreurMetier('ACCES_REFUSE', 'Agent hors du périmètre.');
       }
-      const email = corps.email ?? agent.rows[0]!.email;
+      const email = (corps.email ?? agent.rows[0]!.email)?.trim();
       if (!email) throw new ErreurMetier('REQUETE_INVALIDE', 'E-mail obligatoire.');
       try {
         const ins = await client.query<{ id: string }>(
@@ -163,7 +177,7 @@ export class UtilisateursService {
           [
             corps.agentId,
             agent.rows[0]!.entite_id,
-            corps.identifiant,
+            identifiant,
             email,
             corps.photoProfilDocumentId ?? null,
             invitation.hash,
@@ -196,13 +210,16 @@ export class UtilisateursService {
           email,
           nom: agent.rows[0]!.nom,
           prenoms: agent.rows[0]!.prenoms,
-          identifiant: corps.identifiant,
+          identifiant,
           organisation: contexteInvitation.rows[0]?.organisation ?? 'votre organisation',
           inviteur: contexteInvitation.rows[0]?.inviteur || 'Votre administrateur',
         };
       } catch (erreur) {
         if (erreur instanceof Error && 'code' in erreur && (erreur as { code: string }).code === '23505') {
-          throw new ErreurMetier('DOUBLON', 'Un compte existe déjà pour cet agent, e-mail ou identifiant.');
+          throw new ErreurMetier(
+            'DOUBLON',
+            messageDoublonCompte((erreur as { constraint?: string }).constraint),
+          );
         }
         throw erreur;
       }
@@ -216,8 +233,11 @@ export class UtilisateursService {
         nom: cree.nom,
         prenom: cree.prenoms,
       });
-    } catch {
+    } catch (erreur) {
       // Le compte SIGP existe ; la définition du MDP tentera à nouveau la création Keycloak.
+      this.trace.warn(
+        `Compte Keycloak non préparé pour ${cree.utilisateur.id} (nouvel essai à l’activation) : ${erreur instanceof Error ? erreur.message : String(erreur)}`,
+      );
     }
     // Invitation : l'invité choisit lui-même son mot de passe (aucun secret ne transite par l'administrateur).
     void this.courriels.envoyer(

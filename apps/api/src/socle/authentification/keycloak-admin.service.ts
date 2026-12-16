@@ -168,7 +168,8 @@ export class KeycloakAdminService {
     const reponse = await fetch(url, { headers: { authorization: `Bearer ${jeton}` } });
     if (!reponse.ok) return null;
     const liste = (await reponse.json()) as { id?: string; username?: string }[];
-    const trouve = liste.find((u) => u.username === identifiant);
+    // Keycloak enregistre les identifiants en minuscules.
+    const trouve = liste.find((u) => u.username?.toLowerCase() === identifiant.toLowerCase());
     return trouve?.id ?? null;
   }
 

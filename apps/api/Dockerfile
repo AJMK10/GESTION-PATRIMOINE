@@ -16,6 +16,9 @@ FROM node:24-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app /app
+# Photos et pièces jointes (repli local SIGP_STOCKAGE_LOCAL) : le compte « node » doit pouvoir y
+# écrire, sinon tout dépôt de fichier échoue (EACCES).
+RUN mkdir -p /app/.data/stockage && chown -R node:node /app/.data
 USER node
 EXPOSE 3300
 CMD ["node", "apps/api/dist/main.js"]

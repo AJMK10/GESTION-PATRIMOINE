@@ -1,4 +1,4 @@
-# Image du site vitrine SaaS : fichiers statiques ; seules les routes publiques /api/v1/public/* sont relayées.
+# Image du site vitrine SaaS : fichiers statiques ; seules /api/v1/public/* et l’activation des invités sont relayées.
 FROM node:24-bookworm-slim AS build
 RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 WORKDIR /app
