@@ -51,7 +51,8 @@ import { Rapports } from './rapports.js';
 import { Rapprochements } from './rapprochements.js';
 import { TraitementsDotation } from './traitements-dotation.js';
 import { PiecesEntree } from './pieces-entree.js';
-import { Abonnement } from './abonnement.js';
+import { Abonnement, type PaiementTermine } from './abonnement.js';
+import { CadenasPaiement, type IssuePaiement } from './offre.js';
 import { ConsolePlateforme } from './console-plateforme.js';
 import { ApplicationMobile } from './application-mobile.js';
 import { BandeauAbonnement } from './bandeau-abonnement.js';
@@ -314,6 +315,7 @@ export function Application() {
   const [filtresVue, setFiltresVue] = useState<Record<string, string> | undefined>(
     navigationInitiale.filtres,
   );
+  const [issuePaiement, setIssuePaiement] = useState<IssuePaiement | null>(null);
   const [menuOuvert, setMenuOuvert] = useState(false);
   const [clocheOuverte, setClocheOuverte] = useState(false);
   const [apercuNotifs, setApercuNotifs] = useState<Notification[]>([]);
@@ -476,6 +478,52 @@ export function Application() {
   }
 
   useEffect(() => charger(), []);
+
+  /**
+   * Retour de paiement. Réussi : on relit offre et droits (les menus s'ouvrent sans recharger la page)
+   * et on revient à l'accueil, où le cadenas s'ouvre. Sinon le cadenas reste fermé.
+   */
+  const montrerIssuePaiement = useCallback(async (entiteId: string, p: PaiementTermine) => {
+    // Une seule fois par paiement : l'URL de retour peut être rechargée ou revisitée.
+    const cle = `sigp.paiement.vu.${p.id}.${p.reussi ? 'succes' : 'echec'}`;
+    try {
+      if (sessionStorage.getItem(cle)) return;
+      sessionStorage.setItem(cle, '1');
+    } catch {
+      // Stockage indisponible : l'animation sera simplement rejouée.
+    }
+    if (!p.reussi) {
+      setIssuePaiement({ issue: 'echec', motif: p.motifEchec });
+      return;
+    }
+    try {
+      const [moi, droits, abonnement] = await Promise.all([
+        appeler<Moi>('/api/v1/moi'),
+        appeler<{ permissions: { permission: string }[] }>('/api/v1/moi/permissions', { entiteId }),
+        appeler<{ offre: { libelle: string }; modules: { libelle: string; inclus: boolean }[] }>(
+          '/api/v1/abonnement',
+          { entiteId },
+        ),
+      ]);
+      setEtat((e) =>
+        e.statut === 'pret' && e.entiteId === entiteId
+          ? { ...e, moi, permissions: droits.permissions.map((d) => d.permission) }
+          : e,
+      );
+      setIssuePaiement({
+        issue: 'succes',
+        offre: abonnement.offre.libelle,
+        modules: abonnement.modules.filter((m) => m.inclus).map((m) => m.libelle),
+        numeroFacture: p.numeroFacture,
+      });
+      setVue('tableau');
+      setFiltresVue(undefined);
+      ecrireHashNavigation('tableau');
+    } catch {
+      // Le bandeau de l'écran Abonnement confirme déjà le paiement ; les droits seront relus au rechargement.
+    }
+  }, []);
+  const fermerIssuePaiement = useCallback(() => setIssuePaiement(null), []);
 
   const rafraichirBadges = useCallback(
     (entiteId: string) => {
@@ -1581,7 +1629,12 @@ export function Application() {
           ) : vue === 'plateforme' ? (
             <ConsolePlateforme />
           ) : vue === 'abonnement' ? (
-            <Abonnement entiteId={entiteId} peutPayer={peutPayerAbonnement} filtresInitiaux={filtresVue} />
+            <Abonnement
+              entiteId={entiteId}
+              peutPayer={peutPayerAbonnement}
+              filtresInitiaux={filtresVue}
+              onIssuePaiement={montrerIssuePaiement}
+            />
           ) : vue === 'profil' ? (
             <Profil
               entiteId={entiteId}
@@ -1615,9 +1668,20 @@ export function Application() {
               nonLues={nonLues}
               permissions={permissions}
               onNaviguer={naviguerDepuisDashboard}
+              onVoirAbonnement={peutVoirAbonnement ? () => allerA('abonnement') : undefined}
             />
           )}
         </main>
+        {issuePaiement && (
+          <CadenasPaiement
+            resultat={issuePaiement}
+            onFermer={fermerIssuePaiement}
+            onVoirFacture={() => {
+              fermerIssuePaiement();
+              allerA('abonnement');
+            }}
+          />
+        )}
 
         <footer className="app-footer">
           <span>

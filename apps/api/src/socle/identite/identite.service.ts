@@ -50,7 +50,7 @@ export class IdentiteService {
       if (!ligne) {
         throw new ErreurMetier(
           'NON_AUTHENTIFIE',
-          `Aucun compte actif pour l'identifiant « ${identifiant} ».`,
+          `Aucun compte actif pour l'identifiant « ${identifiant} », ou aucun profil validé : contactez votre administrateur.`,
           {
             regle: 'RG-ADM-01',
           },
@@ -62,8 +62,13 @@ export class IdentiteService {
         [entiteIds],
       );
       // Offre SaaS : les droits des modules non souscrits sont retirés (API et interface).
-      const offres = await client.query<{ id: string; modules: string[] | null }>(
-        `SELECT e.id, o.modules
+      const offres = await client.query<{
+        id: string;
+        modules: string[] | null;
+        code: string | null;
+        libelle: string | null;
+      }>(
+        `SELECT e.id, o.modules, o.code, o.libelle
          FROM referentiel.entite e
          LEFT JOIN saas.abonnement a ON a.groupe_id = e.groupe_id
          LEFT JOIN saas.offre o ON o.code = a.offre_code
@@ -98,6 +103,9 @@ export class IdentiteService {
           : null,
         permissions,
         modulesParEntite: Object.fromEntries(offres.rows.map((r) => [r.id, r.modules])),
+        offreParEntite: Object.fromEntries(
+          offres.rows.map((r) => [r.id, r.code && r.libelle ? { code: r.code, libelle: r.libelle } : null]),
+        ),
       };
     });
   }

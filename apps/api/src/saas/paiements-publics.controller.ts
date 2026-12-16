@@ -8,6 +8,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   type RawBodyRequest,
   Req,
   Res,
@@ -15,13 +16,15 @@ import {
 import { ErreurMetier } from '@sigp/shared-kernel';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
+import { uuid } from '../referentiel/http.js';
 import { signerCorps } from './facturation.js';
 import { FacturationService } from './facturation.service.js';
 import { JekoClient } from './jeko.client.js';
 
 /**
  * Routes publiques de paiement :
- *  - webhook Jèko (signature HMAC vérifiée sur le corps brut) ;
+ *  - webhooks Jèko et Paystack (signature HMAC vérifiée sur le corps brut) ;
+ *  - retour du navigateur depuis la page Paystack ;
  *  - page de paiement simulée (mode SIMULATION uniquement, 404 sinon).
  */
 @Controller('api/v1/public')
@@ -42,6 +45,25 @@ export class PaiementsPublicsController {
     const r = await this.facturation.traiterWebhook(requete.rawBody, signature, evenement);
     void reponse.status(r.statut);
     return { traitement: r.traitement };
+  }
+
+  @Post('webhooks/paystack')
+  async webhookPaystack(
+    @Req() requete: RawBodyRequest<FastifyRequest>,
+    @Headers('x-paystack-signature') signature: string | undefined,
+    @Res({ passthrough: true }) reponse: FastifyReply,
+  ): Promise<{ traitement: string }> {
+    if (!requete.rawBody) throw new ErreurMetier('REQUETE_INVALIDE', 'Corps brut indisponible.');
+    const r = await this.facturation.traiterWebhookPaystack(requete.rawBody, signature);
+    void reponse.status(r.statut);
+    return { traitement: r.traitement };
+  }
+
+  /** Simple redirection vers l'écran Abonnement, qui relit le paiement : ce retour ne confirme rien. */
+  @Get('paiements/:id/retour')
+  retour(@Param('id') id: string, @Query('annule') annule: unknown, @Res() reponse: FastifyReply): void {
+    const cible = `${this.jeko.configuration.urlApplication}/#abonnement?paiement=${uuid(id, 'id')}`;
+    void reponse.redirect(annule === '1' ? `${cible}&retour=echec` : cible, 302);
   }
 
   @Get('paiements/simulation/:id')

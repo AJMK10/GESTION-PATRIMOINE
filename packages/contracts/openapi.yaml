@@ -29452,6 +29452,22 @@ components:
               - "null"
             items:
               type: string
+        offreParEntite:
+          type: object
+          description: >-
+            Offre SaaS souscrite par entité (clé = identifiant d'entité). null = pas d'abonnement.
+          additionalProperties:
+            type:
+              - object
+              - "null"
+            required:
+              - code
+              - libelle
+            properties:
+              code:
+                type: string
+              libelle:
+                type: string
         adminPlateforme:
           type: boolean
           description: Vrai pour l'équipe d'exploitation de la plateforme (console Burinfort, SAAS_ADMINS_PLATEFORME)

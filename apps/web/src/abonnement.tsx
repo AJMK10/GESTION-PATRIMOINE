@@ -33,7 +33,7 @@ interface EtatAbonnement {
   utilisation: { biens: number; utilisateurs: number };
   factures: Facture[];
   modules: { code: string; libelle: string; inclus: boolean }[];
-  paiementEnLigne: { disponible: boolean; mode: string; moyens: string[] };
+  paiementEnLigne: { disponible: boolean; mode: string; moyens: string[]; modeTest: boolean };
 }
 
 interface Offre {
@@ -75,6 +75,9 @@ const MOYENS: Record<string, { libelle: string; couleur: string }> = {
   mtn: { libelle: 'MTN MoMo', couleur: '#ffcb05' },
   moov: { libelle: 'Moov Money', couleur: '#0066b3' },
   djamo: { libelle: 'Djamo', couleur: '#111827' },
+  paystack: { libelle: 'Paystack', couleur: '#0ba4db' },
+  carte: { libelle: 'Carte bancaire', couleur: '#334155' },
+  mobile_money: { libelle: 'Mobile Money', couleur: '#f59e0b' },
 };
 
 const LIBELLES_ETAT: Record<EtatAbonnement['etat'], string> = {
@@ -91,14 +94,31 @@ const fcfa = (n: number) => `${new Intl.NumberFormat('fr-FR').format(n)} FCFA`;
 const dateFr = (iso: string) =>
   new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 
+export interface PaiementTermine {
+  id: string;
+  reussi: boolean;
+  numeroFacture: string | null;
+  motifEchec: string | null;
+}
+
+const terminer = (p: Paiement): PaiementTermine => ({
+  id: p.id,
+  reussi: p.statut === 'REUSSI',
+  numeroFacture: p.numeroFacture,
+  // Annulé par le client : pas encore d'échec chez le prestataire, donc pas de motif.
+  motifEchec: p.statut === 'ECHOUE' ? p.motifEchec : null,
+});
+
 interface Proprietes {
   entiteId: string;
   peutPayer: boolean;
   filtresInitiaux?: Record<string, string> | undefined;
+  /** Issue connue : l'application relit les droits et montre le cadenas ouvert ou fermé. */
+  onIssuePaiement: (entiteId: string, p: PaiementTermine) => Promise<void>;
 }
 
-/** Abonnement SaaS : état, consommation, paiement Jèko (Mobile Money) et factures. */
-export function Abonnement({ entiteId, peutPayer, filtresInitiaux }: Proprietes) {
+/** Abonnement SaaS : état, consommation, paiement en ligne et factures. */
+export function Abonnement({ entiteId, peutPayer, filtresInitiaux, onIssuePaiement }: Proprietes) {
   const [etat, setEtat] = useState<EtatAbonnement | null>(null);
   const [offres, setOffres] = useState<Offre[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -116,6 +136,7 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux }: Proprietes)
       setEtat(e);
       setOffre((o) => o || e.offre.code);
       setPeriodicite(e.periodicite);
+      setMoyen((m) => (e.paiementEnLigne.moyens.includes(m) ? m : (e.paiementEnLigne.moyens[0] ?? m)));
       setErreur(null);
     } catch (err) {
       setErreur(err instanceof ErreurApi ? err.message : 'Abonnement indisponible.');
@@ -144,6 +165,7 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux }: Proprietes)
 
   // Retour depuis la page de paiement : on suit le paiement jusqu'à son issue.
   const paiementRetour = filtresInitiaux?.['paiement'];
+  const retourAnnule = filtresInitiaux?.['retour'] === 'echec';
   useEffect(() => {
     if (!paiementRetour) return;
     let actif = true;
@@ -153,11 +175,12 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux }: Proprietes)
         const p = await appeler<Paiement>(`/api/v1/abonnement/paiements/${paiementRetour}`, { entiteId });
         if (!actif) return;
         setSuivi(p);
-        if (p.statut === 'EN_ATTENTE' && essais++ < 20) {
+        if (p.statut === 'EN_ATTENTE' && !retourAnnule && essais++ < 20) {
           setTimeout(() => void suivre(), 3000);
         } else {
           void charger();
           void chargerHistorique();
+          if (p.statut !== 'EN_ATTENTE' || retourAnnule) void onIssuePaiement(entiteId, terminer(p));
         }
       } catch {
         if (actif) setErreur('Impossible de vérifier le paiement.');
@@ -167,7 +190,44 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux }: Proprietes)
     return () => {
       actif = false;
     };
-  }, [paiementRetour, entiteId, charger, chargerHistorique]);
+  }, [paiementRetour, retourAnnule, entiteId, charger, chargerHistorique, onIssuePaiement]);
+
+  /**
+   * Le client peut avoir payé sans être renvoyé ici (page du prestataire bloquée, onglet fermé) :
+   * on relit ses paiements récents encore en attente, à l'ouverture et au retour arrière du navigateur.
+   */
+  const verifierEnAttente = useCallback(async () => {
+    try {
+      const liste = await appeler<PaiementHistorique[]>('/api/v1/abonnement/paiements', { entiteId });
+      const recents = liste
+        .filter((p) => p.statut === 'EN_ATTENTE' && Date.now() - Date.parse(p.creeLe) < 24 * 3600 * 1000)
+        .slice(0, 5);
+      let resolu = false;
+      let reussi: Paiement | null = null;
+      for (const { id } of recents) {
+        const p = await appeler<Paiement>(`/api/v1/abonnement/paiements/${id}`, { entiteId });
+        if (p.statut === 'EN_ATTENTE') continue;
+        resolu = true;
+        if (p.statut === 'REUSSI') reussi ??= p;
+      }
+      if (reussi) setSuivi(reussi);
+      if (resolu) await Promise.all([charger(), chargerHistorique()]);
+      if (reussi) await onIssuePaiement(entiteId, terminer(reussi));
+    } catch {
+      // Vérification de confort : le webhook et la relance horaire restent les filets de sécurité.
+    }
+  }, [entiteId, charger, chargerHistorique, onIssuePaiement]);
+
+  useEffect(() => {
+    if (!paiementRetour) void verifierEnAttente();
+    const auRetourArriere = (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
+      setEnvoi(false);
+      void verifierEnAttente();
+    };
+    window.addEventListener('pageshow', auRetourArriere);
+    return () => window.removeEventListener('pageshow', auRetourArriere);
+  }, [paiementRetour, verifierEnAttente]);
 
   async function payer() {
     setEnvoi(true);
@@ -284,7 +344,12 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux }: Proprietes)
           {suivi.statut === 'ECHOUE' && (
             <>Paiement non abouti : {suivi.motifEchec ?? 'refusé ou annulé'}. Vous pouvez réessayer.</>
           )}
-          {suivi.statut === 'EN_ATTENTE' && <>Paiement en cours de confirmation par l’opérateur…</>}
+          {suivi.statut === 'EN_ATTENTE' &&
+            (retourAnnule ? (
+              <>Paiement non terminé. Vous pouvez réessayer.</>
+            ) : (
+              <>Paiement en cours de confirmation par l’opérateur…</>
+            ))}
         </div>
       )}
       {alerte && !suivi && (
@@ -387,9 +452,14 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux }: Proprietes)
           <div className="ak-card-header">
             <div>
               <h2>Payer mon abonnement</h2>
-              <p>Mobile Money via Jèko — paiement sécurisé, agréé BCEAO</p>
+              <p>
+                {etat.paiementEnLigne.mode === 'PAYSTACK'
+                  ? 'Carte bancaire ou Mobile Money, sur la page sécurisée de Paystack'
+                  : 'Mobile Money via Jèko — paiement sécurisé, agréé BCEAO'}
+              </p>
             </div>
             {etat.paiementEnLigne.mode === 'SIMULATION' && <span className="badge">Mode simulation</span>}
+            {etat.paiementEnLigne.modeTest && <span className="badge">Mode test, sans argent réel</span>}
           </div>
           <div className="ak-card-body">
             {!peutPayer ? (
@@ -427,25 +497,27 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux }: Proprietes)
                     </select>
                   </label>
                 </div>
-                <fieldset className="abo-moyens">
-                  <legend>Moyen de paiement</legend>
-                  {etat.paiementEnLigne.moyens.map((m) => (
-                    <label key={m} className={moyen === m ? 'abo-moyen choisi' : 'abo-moyen'}>
-                      <input
-                        type="radio"
-                        name="moyen"
-                        value={m}
-                        checked={moyen === m}
-                        onChange={() => setMoyen(m)}
-                      />
-                      <span
-                        className="abo-pastille"
-                        style={{ background: MOYENS[m]?.couleur ?? '#64748b' }}
-                      />
-                      {MOYENS[m]?.libelle ?? m}
-                    </label>
-                  ))}
-                </fieldset>
+                {etat.paiementEnLigne.moyens.length > 1 && (
+                  <fieldset className="abo-moyens">
+                    <legend>Moyen de paiement</legend>
+                    {etat.paiementEnLigne.moyens.map((m) => (
+                      <label key={m} className={moyen === m ? 'abo-moyen choisi' : 'abo-moyen'}>
+                        <input
+                          type="radio"
+                          name="moyen"
+                          value={m}
+                          checked={moyen === m}
+                          onChange={() => setMoyen(m)}
+                        />
+                        <span
+                          className="abo-pastille"
+                          style={{ background: MOYENS[m]?.couleur ?? '#64748b' }}
+                        />
+                        {MOYENS[m]?.libelle ?? m}
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
                 {prixHt !== null && (
                   <p className="abo-total">
                     Montant : <strong>{fcfa(prixHt)} HT</strong> <span>(TVA ajoutée à la facture)</span>

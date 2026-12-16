@@ -32,6 +32,8 @@ export interface Acteur {
    * Les permissions ci-dessus sont déjà filtrées en conséquence.
    */
   modulesParEntite?: Record<string, string[] | null>;
+  /** Offre SaaS souscrite, par entité (null = pas d'abonnement). */
+  offreParEntite?: Record<string, { code: string; libelle: string } | null>;
 }
 
 /** Regroupe les droits bruts au format du contrat (une entrée par permission et par origine). */

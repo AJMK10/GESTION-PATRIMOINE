@@ -10,6 +10,7 @@ import {
   type TableauDeBord,
 } from './api.js';
 import { AlerteFlash } from './flash.js';
+import { PastilleOffre } from './offre.js';
 
 /** Vues atteignables depuis un lien `sigp://` du tableau de bord. */
 export type VueDashboard =
@@ -53,6 +54,8 @@ interface Proprietes {
   nonLues: number;
   permissions: string[];
   onNaviguer: (nav: NavigationDashboard) => void;
+  /** Absent si l'utilisateur n'a pas accès à l'écran Abonnement. */
+  onVoirAbonnement?: (() => void) | undefined;
 }
 
 const FORMATEUR = new Intl.NumberFormat('fr-FR');
@@ -353,7 +356,16 @@ function Repartition({
 
 /* ------------------------------------------------------------------ Page */
 /** Tableau de bord — indicateurs cliquables, filtres, alertes, export PDF. */
-export function TableauDeBordPage({ entiteId, moi, nbTaches, nonLues, permissions, onNaviguer }: Proprietes) {
+export function TableauDeBordPage({
+  entiteId,
+  moi,
+  nbTaches,
+  nonLues,
+  permissions,
+  onNaviguer,
+  onVoirAbonnement,
+}: Proprietes) {
+  const offre = moi.offreParEntite?.[entiteId];
   const profilDefaut = useMemo(() => profilParDefaut(moi), [moi]);
   const [profil, setProfil] = useState<ProfilUi>(profilDefaut);
   const [siteId, setSiteId] = useState('');
@@ -548,25 +560,35 @@ export function TableauDeBordPage({ entiteId, moi, nbTaches, nonLues, permission
               : ''}
           </p>
         </div>
-        <div className="dash2-actions">
-          {permissions.includes('bien:lire') && (
+        <div className="dash2-entete-droite">
+          {offre && (
+            <PastilleOffre
+              offre={offre}
+              essai={moi.abonnement?.etat === 'ESSAI'}
+              lectureSeule={Boolean(moi.abonnement?.lectureSeule)}
+              onOuvrir={onVoirAbonnement}
+            />
+          )}
+          <div className="dash2-actions">
+            {permissions.includes('bien:lire') && (
+              <button
+                type="button"
+                className="bouton bouton-secondaire"
+                onClick={() => onNaviguer({ vue: 'biens' })}
+              >
+                Voir les biens
+              </button>
+            )}
             <button
               type="button"
-              className="bouton bouton-secondaire"
-              onClick={() => onNaviguer({ vue: 'biens' })}
+              className="bouton dash2-bouton-picto"
+              disabled={exportEnCours}
+              onClick={() => void exporterPdf()}
             >
-              Voir les biens
+              <Picto trace="pdf" />
+              {exportEnCours ? 'Export…' : 'Exporter en PDF'}
             </button>
-          )}
-          <button
-            type="button"
-            className="bouton dash2-bouton-picto"
-            disabled={exportEnCours}
-            onClick={() => void exporterPdf()}
-          >
-            <Picto trace="pdf" />
-            {exportEnCours ? 'Export…' : 'Exporter en PDF'}
-          </button>
+          </div>
         </div>
       </header>
 

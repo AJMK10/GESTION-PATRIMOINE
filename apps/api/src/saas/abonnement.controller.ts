@@ -30,7 +30,7 @@ import {
   type ResiliationVue,
 } from './facturation.service.js';
 
-/** Abonnement du client connecté : état, factures, paiement Jèko. */
+/** Abonnement du client connecté : état, factures, paiement en ligne. */
 @Controller('api/v1/abonnement')
 @UseGuards(GardeAuthentification)
 export class AbonnementController {

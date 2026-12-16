@@ -71,6 +71,43 @@ export function calculerRemiseProrata(
   return Math.round((montantHtPaye * restants) / total);
 }
 
+export interface PeriodePayee {
+  /** Valeur de la période au prix catalogue : une remise antérieure correspond à de l'argent déjà versé. */
+  montantCatalogueHt: number;
+  debut: string;
+  fin: string;
+}
+
+/** Montée en gamme : total des jours payés non consommés, périodes réglées d'avance comprises. */
+export function calculerCreditPeriodes(
+  periodes: readonly PeriodePayee[],
+  maintenant: Date = new Date(),
+): number {
+  return periodes.reduce(
+    (total, p) => total + calculerRemiseProrata(p.montantCatalogueHt, p.debut, p.fin, maintenant),
+    0,
+  );
+}
+
+/**
+ * Paiement tardif (page de paiement ouverte avant un autre règlement) : le montant versé prolonge
+ * l'offre en cours d'autant de jours qu'il en paie au tarif catalogue, arrondi en faveur du client.
+ */
+export function periodeReportee(
+  montantHt: number,
+  prixCatalogue: number,
+  periodicite: 'MENSUELLE' | 'ANNUELLE',
+  echeance: string | null,
+  maintenant: Date = new Date(),
+): { debut: string; fin: string } {
+  if (montantHt <= 0 || prixCatalogue <= 0) throw new Error('Montant ou prix invalide.');
+  const prixAnnuel = periodicite === 'ANNUELLE' ? prixCatalogue : prixCatalogue * 12;
+  const jours = Math.ceil((montantHt * 365) / prixAnnuel);
+  const aujourdhui = isoJour(maintenant);
+  const debut = echeance && echeance > aujourdhui ? echeance : aujourdhui;
+  return { debut, fin: isoJour(new Date(Date.parse(`${debut}T00:00:00Z`) + (jours - 1) * 24 * 3600 * 1000)) };
+}
+
 export type SensChangement = 'IDENTIQUE' | 'MONTEE' | 'DESCENTE';
 
 /** Sens d'un changement d'offre, d'après le prix mensuel catalogue. */

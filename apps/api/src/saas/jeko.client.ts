@@ -16,7 +16,7 @@ import type { MoyenPaiement } from './facturation.js';
  * — réservé à une démo hébergée sans argent réel, jamais pour de vrais clients) : même cycle de
  * vie, page de paiement locale et webhook signé, sans argent réel.
  */
-export type ModePaiement = 'JEKO' | 'SIMULATION';
+export type ModePaiement = 'JEKO' | 'PAYSTACK' | 'SIMULATION';
 
 export interface ConfigurationJeko {
   mode: ModePaiement;
@@ -34,6 +34,13 @@ export interface DemandePaiement {
   statut: 'pending' | 'success' | 'error';
   urlPaiement: string | null;
   motifEchec: string | null;
+  /** Détails relus chez le prestataire quand il les fournit (Paystack), contrôlés avant confirmation. */
+  regle?: {
+    montantXof: number | null;
+    transactionId: string | null;
+    frais: number | null;
+    moyen: string;
+  };
 }
 
 /** Secret de signature du mode simulation (jamais utilisé en production). */
@@ -42,12 +49,12 @@ export const SECRET_SIMULATION = 'simulation-sigp-dev-uniquement';
 export function lireConfigurationJeko(env: NodeJS.ProcessEnv = process.env): ConfigurationJeko {
   const demande = (env['SAAS_PAIEMENT_MODE'] ?? 'SIMULATION').toUpperCase();
   const production = env['NODE_ENV'] === 'production';
-  if (demande !== 'JEKO' && demande !== 'SIMULATION') {
-    throw new Error('SAAS_PAIEMENT_MODE : JEKO ou SIMULATION.');
+  if (demande !== 'JEKO' && demande !== 'PAYSTACK' && demande !== 'SIMULATION') {
+    throw new Error('SAAS_PAIEMENT_MODE : PAYSTACK, JEKO ou SIMULATION.');
   }
   if (demande === 'SIMULATION' && production && env['SAAS_SIMULATION_FORCEE'] !== 'true') {
     throw new Error(
-      'Le mode de paiement SIMULATION est interdit en production (SAAS_PAIEMENT_MODE=JEKO), sauf en ' +
+      'Le mode de paiement SIMULATION est interdit en production (SAAS_PAIEMENT_MODE=PAYSTACK ou JEKO), sauf en ' +
         'posant explicitement SAAS_SIMULATION_FORCEE=true (démo sans argent réel, jamais pour de vrais clients).',
     );
   }

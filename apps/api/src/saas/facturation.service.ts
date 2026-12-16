@@ -21,18 +21,21 @@ import {
   rendreAttestationResiliation,
 } from './document-resiliation.js';
 import {
+  calculerCreditPeriodes,
   calculerMontants,
-  calculerRemiseProrata,
   estMoyenPaiement,
   lireTransaction,
   type MoyenPaiement,
+  type TransactionJeko,
   MOYENS_PAIEMENT,
   periodeFacturee,
+  periodeReportee,
   sensChangement,
   signatureValide,
 } from './facturation.js';
-import { JekoClient } from './jeko.client.js';
+import { type DemandePaiement, JekoClient } from './jeko.client.js';
 import { logoBurinfortDataUri, lireVendeur, type Vendeur } from './marque.js';
+import { PaystackClient, signaturePaystackValide } from './paystack.client.js';
 
 export interface FactureVue {
   id: string;
@@ -65,7 +68,7 @@ export interface EtatAbonnementVue extends EtatAbonnement {
   factures: FactureVue[];
   /** Modules optionnels : inclus ou non dans l'offre (le socle est toujours inclus). */
   modules: { code: string; libelle: string; inclus: boolean }[];
-  paiementEnLigne: { disponible: boolean; mode: string; moyens: readonly string[] };
+  paiementEnLigne: { disponible: boolean; mode: string; moyens: readonly string[]; modeTest: boolean };
 }
 
 export interface ResiliationVue {
@@ -110,9 +113,21 @@ export class FacturationService {
   constructor(
     @Inject(BaseDeDonnees) private readonly base: BaseDeDonnees,
     @Inject(JekoClient) private readonly jeko: JekoClient,
+    @Inject(PaystackClient) private readonly paystack: PaystackClient,
     @Inject(AbonnementGardeService) private readonly garde: AbonnementGardeService,
     @Inject(CourrielService) private readonly courriels: CourrielService,
   ) {}
+
+  private parPaystack(): boolean {
+    return this.jeko.configuration.mode === 'PAYSTACK';
+  }
+
+  /** Paystack identifie une demande par notre référence (SIGP-…), Jèko et la simulation par leur propre id. */
+  private lireDemande(demandeId: string): Promise<DemandePaiement> {
+    return demandeId.startsWith('SIGP-')
+      ? this.paystack.lireDemande(demandeId)
+      : this.jeko.lireDemande(demandeId);
+  }
 
   private async groupe(client: PoolClient, entiteIds: string[]): Promise<string> {
     const r = await client.query<{ groupe_id: string }>(
@@ -186,9 +201,11 @@ export class FacturationService {
           inclus: ab.modules.includes(code),
         })),
         paiementEnLigne: {
-          disponible: this.jeko.configure(),
+          disponible: this.parPaystack() ? this.paystack.configure() : this.jeko.configure(),
           mode: this.jeko.configuration.mode,
-          moyens: MOYENS_PAIEMENT,
+          // Paystack : le payeur choisit carte ou Mobile Money sur la page du prestataire.
+          moyens: this.parPaystack() ? ['paystack'] : MOYENS_PAIEMENT,
+          modeTest: this.parPaystack() && this.paystack.configuration.modeTest,
         },
       };
     });
@@ -237,7 +254,7 @@ export class FacturationService {
   }
 
   /**
-   * Prépare la facture (pro forma) et la demande Jèko, puis renvoie l'URL de paiement.
+   * Prépare la facture (pro forma) et la demande au prestataire, puis renvoie l'URL de paiement.
    * L'appel au prestataire a lieu dans la transaction : s'il échoue, rien n'est conservé.
    */
   async initierPaiement(
@@ -245,10 +262,12 @@ export class FacturationService {
     acteurId: string,
     corps: { moyen: unknown; offre?: unknown; periodicite?: unknown },
   ): Promise<PaiementVue> {
-    if (!estMoyenPaiement(corps.moyen)) {
+    const choix = corps.moyen;
+    const moyenJeko: MoyenPaiement | null = !this.parPaystack() && estMoyenPaiement(choix) ? choix : null;
+    if (!this.parPaystack() && !moyenJeko) {
       throw new ErreurMetier('REQUETE_INVALIDE', `Moyen de paiement : ${MOYENS_PAIEMENT.join(', ')}.`);
     }
-    const moyen: MoyenPaiement = corps.moyen;
+    const moyen = moyenJeko ?? 'paystack';
     const config = this.jeko.configuration;
     if (config.mode === 'JEKO' && !config.urlApplication.startsWith('https://')) {
       throw new ErreurMetier('PAIEMENT_NON_CONFIGURE', 'SAAS_URL_APPLICATION doit être en HTTPS pour Jèko.');
@@ -360,23 +379,43 @@ export class FacturationService {
       if (couvertureRestante && sens === 'MONTEE') {
         // Montée en gamme immédiate : nouvelle période dès aujourd'hui, jours restants déduits au prorata.
         couverture = null;
-        const derniere = await client.query<{
-          montant_ht: string;
+        // Les factures réglées avant la dernière montée en gamme y ont déjà été déduites : les reprendre
+        // créditerait le client deux fois. Cette dernière montée, elle, compte au prix catalogue.
+        const payees = await client.query<{
+          montant_catalogue_ht: string;
           periode_debut: Date;
           periode_fin: Date;
-          offre_code: string;
         }>(
-          `SELECT montant_ht::text, periode_debut, periode_fin, offre_code FROM saas.facture
-           WHERE groupe_id = $1 AND statut = 'PAYEE' ORDER BY periode_fin DESC LIMIT 1`,
-          [groupeId],
+          `SELECT montant_catalogue_ht::text, periode_debut, periode_fin FROM saas.facture
+           WHERE groupe_id = $1 AND statut = 'PAYEE' AND periode_fin >= $2::date
+             AND payee_le >= coalesce(
+                   (SELECT max(m.emise_le) FROM saas.facture m
+                     WHERE m.groupe_id = $1 AND m.statut = 'PAYEE' AND m.remise_prorata > 0),
+                   '-infinity')
+           ORDER BY periode_fin`,
+          [groupeId, aujourdhui],
         );
-        const f = derniere.rows[0];
-        if (f) {
-          remise = Math.min(
-            prixCatalogue,
-            calculerRemiseProrata(Number(f.montant_ht), jour(f.periode_debut), jour(f.periode_fin)),
+        const credit = calculerCreditPeriodes(
+          payees.rows.map((f) => ({
+            montantCatalogueHt: Number(f.montant_catalogue_ht),
+            debut: jour(f.periode_debut),
+            fin: jour(f.periode_fin),
+          })),
+        );
+        if (credit >= prixCatalogue) {
+          // Rien à encaisser, et le surplus serait perdu : on ne facture pas, le client garde ses périodes.
+          throw new ErreurMetier(
+            'REQUETE_INVALIDE',
+            `Vos périodes déjà payées (${FCFA.format(credit)} FCFA HT) couvrent le prix de cette formule. ` +
+              (periodicite === 'MENSUELLE'
+                ? 'Choisissez la périodicité annuelle pour les déduire, ou contactez le support.'
+                : 'Contactez le support pour ce changement d’offre.'),
           );
-          libelleRemise = `Déduction des jours non consommés de l’offre ${actuelle?.libelle ?? f.offre_code} (jusqu’au ${new Date(jour(f.periode_fin)).toLocaleDateString('fr-FR')})`;
+        }
+        if (credit > 0) {
+          remise = credit;
+          const fin = jour(payees.rows.at(-1)!.periode_fin);
+          libelleRemise = `Déduction des jours payés non consommés (jusqu’au ${new Date(fin).toLocaleDateString('fr-FR')})`;
         }
       }
       const prixHt = prixCatalogue - remise;
@@ -430,25 +469,26 @@ export class FacturationService {
       const paiement = await client.query<{ id: string }>(
         `INSERT INTO saas.paiement (groupe_id, facture_id, prestataire, reference, moyen, montant, initie_par)
          VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-        [
-          groupeId,
-          factureId,
-          config.mode === 'JEKO' ? 'JEKO' : 'SIMULATION',
-          reference,
-          moyen,
-          montants.ttc,
-          acteurId,
-        ],
+        [groupeId, factureId, config.mode, reference, moyen, montants.ttc, acteurId],
       );
       const paiementId = paiement.rows[0]!.id;
       const retour = `${config.urlApplication}/#abonnement?paiement=${paiementId}`;
-      const demande = await this.jeko.creerDemande({
-        reference,
-        montantXof: montants.ttc,
-        moyen,
-        urlSucces: retour,
-        urlEchec: `${retour}&retour=echec`,
-      });
+      const demande = moyenJeko
+        ? await this.jeko.creerDemande({
+            reference,
+            montantXof: montants.ttc,
+            moyen: moyenJeko,
+            urlSucces: retour,
+            urlEchec: `${retour}&retour=echec`,
+          })
+        : await this.paystack.creerDemande({
+            reference,
+            montantXof: montants.ttc,
+            email: await this.emailPayeur(client, groupeId, acteurId),
+            // Paystack ajoute ses paramètres à l'URL : on passe par une route, pas par l'ancre (#).
+            urlRetour: `${config.urlApplication}/api/v1/public/paiements/${paiementId}/retour`,
+            urlAnnulation: `${config.urlApplication}/api/v1/public/paiements/${paiementId}/retour?annule=1`,
+          });
       await client.query(
         `UPDATE saas.paiement SET demande_externe_id = $2, url_paiement = $3 WHERE id = $1`,
         [paiementId, demande.id, demande.urlPaiement],
@@ -465,6 +505,22 @@ export class FacturationService {
         numeroFacture: null,
       };
     });
+  }
+
+  /** Paystack exige l'e-mail du payeur : celui de l'utilisateur qui paie, sinon celui de l'inscription. */
+  private async emailPayeur(client: PoolClient, groupeId: string, acteurId: string): Promise<string> {
+    const r = await client.query<{ e: string | null }>(
+      `SELECT coalesce((SELECT email FROM identite.utilisateur WHERE id = $1), saas.email_du_client($2)) AS e`,
+      [acteurId, groupeId],
+    );
+    const email = r.rows[0]?.e;
+    if (!email) {
+      throw new ErreurMetier(
+        'REQUETE_INVALIDE',
+        'Renseignez votre adresse e-mail dans votre profil pour payer.',
+      );
+    }
+    return email;
   }
 
   /** Attestation à faire lire au client avant signature (empreinte à représenter telle quelle). */
@@ -615,7 +671,7 @@ export class FacturationService {
     });
   }
 
-  /** Retour du client sur l'application : lit la demande chez Jèko si le webhook n'est pas encore arrivé. */
+  /** Retour du client sur l'application : lit la demande chez le prestataire si le webhook n'est pas encore arrivé. */
   async suivrePaiement(entiteIds: string[], paiementId: string): Promise<PaiementVue> {
     const entiteId = entiteIds[0]!;
     const p = await this.lirePaiement(entiteIds, paiementId);
@@ -628,7 +684,7 @@ export class FacturationService {
 
   /**
    * Filet de sécurité (relance horaire) : reprend les paiements EN_ATTENTE depuis plus de
-   * dix minutes, au cas où le webhook Jèko se serait perdu et où le client ne serait jamais
+   * dix minutes, au cas où le webhook se serait perdu et où le client ne serait jamais
    * revenu sur l'application pour déclencher suivrePaiement(). Relecture idempotente via
    * synchroniser() : sans effet si le paiement a déjà été confirmé entretemps.
    */
@@ -658,7 +714,7 @@ export class FacturationService {
     }
     if (enAttente.length > 0) {
       this.journal.log(
-        `Réconciliation Jèko : ${resolus}/${enAttente.length} paiement(s) en attente résolu(s).`,
+        `Réconciliation des paiements : ${resolus}/${enAttente.length} paiement(s) en attente résolu(s).`,
       );
     }
     return resolus;
@@ -681,14 +737,58 @@ export class FacturationService {
     } catch {
       corps = null;
     }
-    const transaction = lireTransaction(corps);
+    return this.traiterNotification({
+      prestataire: this.jeko.configuration.mode === 'SIMULATION' ? 'SIMULATION' : 'JEKO',
+      valide,
+      evenement,
+      paiementAbouti: evenement === 'TRANSACTION_COMPLETED',
+      corps,
+      transaction: lireTransaction(corps),
+    });
+  }
+
+  /** Webhook Paystack (route publique) : même traitement, signature HMAC-SHA512 par la clé secrète. */
+  async traiterWebhookPaystack(
+    corpsBrut: Buffer,
+    signature: string | undefined,
+  ): Promise<{ statut: number; traitement: string }> {
+    const valide = signaturePaystackValide(corpsBrut, this.paystack.configuration.cleSecrete, signature);
+    type Evenement = { event?: unknown; data?: { reference?: unknown } | null } | null;
+    let corps = null as Evenement;
+    try {
+      corps = JSON.parse(corpsBrut.toString('utf8')) as Evenement;
+    } catch {
+      corps = null;
+    }
+    const evenement = typeof corps?.event === 'string' ? corps.event : undefined;
+    const reference = typeof corps?.data?.reference === 'string' ? corps.data.reference : null;
+    return this.traiterNotification({
+      prestataire: 'PAYSTACK',
+      valide,
+      evenement,
+      paiementAbouti: evenement === 'charge.success',
+      corps,
+      // Identifiant et frais viennent de la relecture de la transaction, pas du message.
+      transaction: { transactionId: null, reference, demandeId: reference, frais: null },
+    });
+  }
+
+  private async traiterNotification(n: {
+    prestataire: string;
+    valide: boolean;
+    evenement: string | undefined;
+    paiementAbouti: boolean;
+    corps: unknown;
+    transaction: Pick<TransactionJeko, 'transactionId' | 'reference' | 'demandeId' | 'frais'>;
+  }): Promise<{ statut: number; traitement: string }> {
+    const { valide, evenement, corps, transaction } = n;
     const consigner = (traitement: string) =>
       this.base.avecEntites([], (client) =>
         client.query(
           `INSERT INTO saas.notification_paiement (prestataire, evenement, signature_valide, transaction_id, corps, traitement)
            VALUES ($1,$2,$3,$4,$5,$6)`,
           [
-            this.jeko.configuration.mode,
+            n.prestataire,
             evenement ?? null,
             valide,
             transaction.transactionId,
@@ -703,7 +803,7 @@ export class FacturationService {
       this.journal.warn('Webhook de paiement rejeté : signature invalide.');
       return { statut: 401, traitement: 'SIGNATURE_INVALIDE' };
     }
-    if (evenement !== 'TRANSACTION_COMPLETED') {
+    if (!n.paiementAbouti) {
       await consigner('IGNORE');
       return { statut: 200, traitement: 'IGNORE' };
     }
@@ -748,23 +848,35 @@ export class FacturationService {
     transactionId: string | null,
     frais: number | null,
   ): Promise<string> {
-    const demande = await this.jeko.lireDemande(demandeId);
+    const demande = await this.lireDemande(demandeId);
     if (demande.statut === 'pending') return 'EN_ATTENTE';
     let confirmation: Parameters<typeof courrielPaiementConfirme>[0] | null = null;
     const resultat = await this.base.avecEntites([entiteId], async (client) => {
-      const verrou = await client.query<{ statut: string; facture_id: string; groupe_id: string }>(
-        `SELECT statut, facture_id, groupe_id FROM saas.paiement WHERE id = $1 FOR UPDATE`,
-        [paiementId],
-      );
+      const verrou = await client.query<{
+        statut: string;
+        facture_id: string;
+        groupe_id: string;
+        montant: string;
+      }>(`SELECT statut, facture_id, groupe_id, montant::text FROM saas.paiement WHERE id = $1 FOR UPDATE`, [
+        paiementId,
+      ]);
       const p = verrou.rows[0];
       if (!p) return 'PAIEMENT_INCONNU';
-      if (p.statut !== 'EN_ATTENTE') return `DEJA_${p.statut}`;
+      // Un échec n'est pas définitif : chez Paystack, le client peut réessayer sur la même page et réussir.
+      const reussiApresEchec = p.statut === 'ECHOUE' && demande.statut === 'success';
+      if (p.statut !== 'EN_ATTENTE' && !reussiApresEchec) return `DEJA_${p.statut}`;
       if (demande.statut === 'error') {
         await client.query(
           `UPDATE saas.paiement SET statut = 'ECHOUE', motif_echec = $2, confirme_le = now() WHERE id = $1`,
           [paiementId, demande.motifEchec ?? 'Paiement refusé ou abandonné.'],
         );
         return 'ECHOUE';
+      }
+      if (demande.regle && demande.regle.montantXof !== Number(p.montant)) {
+        this.journal.error(
+          `Paiement ${paiementId} non confirmé : ${demande.regle.montantXof ?? '?'} XOF reçus pour ${p.montant} attendus.`,
+        );
+        return 'MONTANT_INCOHERENT';
       }
       // Succès : numéro de facture définitif (sans trou), facture payée, abonnement actif.
       const annee = new Date().getUTCFullYear();
@@ -773,9 +885,15 @@ export class FacturationService {
       ]);
       await client.query(
         `UPDATE saas.paiement SET statut = 'REUSSI', transaction_externe_id = coalesce($2, transaction_externe_id),
-                frais = $3, confirme_le = now() WHERE id = $1`,
-        [paiementId, transactionId, frais],
+                frais = $3, moyen = coalesce($4, moyen), motif_echec = NULL, confirme_le = now() WHERE id = $1`,
+        [
+          paiementId,
+          transactionId ?? demande.regle?.transactionId ?? null,
+          frais ?? demande.regle?.frais ?? null,
+          demande.regle?.moyen ?? null,
+        ],
       );
+      await this.reporterPaiementTardif(client, p.groupe_id, p.facture_id);
       const facture = await client.query<{
         offre_code: string;
         periodicite: string;
@@ -787,6 +905,11 @@ export class FacturationService {
         `UPDATE saas.facture SET statut = 'PAYEE', numero = $2, payee_le = now() WHERE id = $1
          RETURNING offre_code, periodicite, periode_debut, periode_fin, montant_ttc::text, client_raison_sociale`,
         [p.facture_id, numero.rows[0]!.n],
+      );
+      // Les autres pro forma ouvertes ont été calculées avant ce règlement : elles ne sont plus à jour.
+      await client.query(
+        `UPDATE saas.facture SET statut = 'ANNULEE' WHERE groupe_id = $1 AND statut = 'A_PAYER'`,
+        [p.groupe_id],
       );
       const destinataire = await client.query<{ e: string | null }>(`SELECT saas.email_du_client($1) AS e`, [
         p.groupe_id,
@@ -819,6 +942,60 @@ export class FacturationService {
       if (confirmation) void this.courriels.envoyer(courrielPaiementConfirme(confirmation));
     }
     return resultat;
+  }
+
+  /**
+   * Le client a réglé une page ouverte avant un autre paiement : offre, période et déductions de cette
+   * facture ne correspondent plus à son abonnement. On la réécrit comme une prolongation de l'offre en
+   * cours, pour ne jamais revenir à une ancienne offre ni perdre la somme versée.
+   */
+  private async reporterPaiementTardif(
+    client: PoolClient,
+    groupeId: string,
+    factureId: string,
+  ): Promise<void> {
+    const abonnement = await client.query<{
+      offre_code: string;
+      periodicite: Periodicite;
+      prochaine_echeance: Date | null;
+      prix: string | null;
+    }>(
+      `SELECT a.offre_code, a.periodicite, a.prochaine_echeance,
+              (CASE a.periodicite WHEN 'ANNUELLE' THEN o.prix_annuel_xof ELSE o.prix_mensuel_xof END)::text AS prix
+       FROM saas.abonnement a JOIN saas.offre o ON o.code = a.offre_code
+       WHERE a.groupe_id = $1 FOR UPDATE OF a`,
+      [groupeId],
+    );
+    const tardive = await client.query<{ montant_ht: string }>(
+      `SELECT f.montant_ht::text FROM saas.facture f
+       WHERE f.id = $1 AND EXISTS (
+         SELECT 1 FROM saas.facture g
+         WHERE g.groupe_id = f.groupe_id AND g.id <> f.id AND g.statut = 'PAYEE' AND g.payee_le >= f.emise_le)`,
+      [factureId],
+    );
+    const a = abonnement.rows[0];
+    const montantHt = Number(tardive.rows[0]?.montant_ht ?? 0);
+    if (!a || montantHt <= 0) return;
+    const prix = Number(a.prix ?? 0);
+    if (prix <= 0) {
+      // Offre sur devis, sans tarif catalogue : conversion impossible, à traiter avec le client.
+      throw new Error(`Paiement tardif sur une offre sans tarif (${a.offre_code}) : facture ${factureId}.`);
+    }
+    const periode = periodeReportee(
+      montantHt,
+      prix,
+      a.periodicite,
+      a.prochaine_echeance ? jour(a.prochaine_echeance) : null,
+    );
+    await client.query(
+      `UPDATE saas.facture SET offre_code = $2, periodicite = $3, periode_debut = $4::date, periode_fin = $5::date,
+              montant_catalogue_ht = montant_ht, remise_prorata = 0, libelle_remise = NULL
+       WHERE id = $1`,
+      [factureId, a.offre_code, a.periodicite, periode.debut, periode.fin],
+    );
+    this.journal.warn(
+      `Paiement tardif : facture ${factureId} convertie en prolongation ${a.offre_code} jusqu’au ${periode.fin}.`,
+    );
   }
 
   private async lirePaiement(entiteIds: string[], paiementId: string) {
@@ -951,7 +1128,7 @@ ${f.remiseProrata > 0 ? `<tr><td colspan="2">${echapper(f.libelleRemise ?? 'Déd
 <tr><td colspan="2" class="n">TVA ${f.tauxTva} %</td><td class="n">${FCFA.format(f.montantTva)} FCFA</td></tr>
 <tr class="total"><td colspan="2" class="n">Total TTC</td><td class="n">${FCFA.format(f.montantTtc)} FCFA</td></tr>
 </tfoot></table>
-<p class="muted">Paiement via Jèko (Mobile Money). Montants en francs CFA (XOF).</p>
+<p class="muted">Paiement en ligne. Montants en francs CFA (XOF).</p>
 <button class="imprimer" onclick="window.print()">Imprimer / enregistrer en PDF</button>
 </body></html>`;
 }

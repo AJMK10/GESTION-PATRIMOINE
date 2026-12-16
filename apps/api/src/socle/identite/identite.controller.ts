@@ -42,6 +42,7 @@ export class IdentiteController {
       profils: acteur.profils,
       detenteur: acteur.profils.includes('DETENTEUR'),
       modulesParEntite: acteur.modulesParEntite ?? {},
+      offreParEntite: acteur.offreParEntite ?? {},
       adminPlateforme: estAdminPlateforme(acteur.identifiant),
     };
   }

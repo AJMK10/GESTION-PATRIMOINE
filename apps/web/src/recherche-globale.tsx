@@ -44,7 +44,7 @@ const MOTS_CLES: Record<string, string> = {
   utilisateurs: 'compte acces habilitation profil droits',
   notifications: 'alerte message cloche',
   taches: 'validation a traiter workflow',
-  abonnement: 'offre facture paiement facturation jeko',
+  abonnement: 'offre facture paiement facturation paystack jeko',
   mobile: 'application telephone smartphone pwa',
   imports: 'import excel reprise fichier',
   reprises: 'reprise existant migration',

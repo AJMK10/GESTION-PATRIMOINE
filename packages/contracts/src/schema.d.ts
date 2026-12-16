@@ -12481,6 +12481,13 @@ export interface components {
             modulesParEntite?: {
                 [key: string]: string[] | null;
             };
+            /** @description Offre SaaS souscrite par entité (clé = identifiant d'entité). null = pas d'abonnement. */
+            offreParEntite?: {
+                [key: string]: {
+                    code: string;
+                    libelle: string;
+                } | null;
+            };
             /** @description Vrai pour l'équipe d'exploitation de la plateforme (console Burinfort, SAAS_ADMINS_PLATEFORME) */
             adminPlateforme?: boolean;
             /** @description Essai / abonnement SaaS de l'entité courante (null : espace sans abonnement, aucune restriction). Sert aux bandeaux d'essai des applications web et mobile. */

@@ -5656,17 +5656,22 @@ img.avatar-circle {
 }
 .abo-paiement {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
 .abo-ligne {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem;
 }
 .abo-ligne label {
   display: grid;
   gap: 0.35rem;
   font-size: 0.9rem;
+}
+.abo-ligne select {
+  width: 100%;
+  min-width: 0;
 }
 .abo-moyens {
   border: 0;
@@ -8689,4 +8694,268 @@ i.serie-2 {
 .conso-mention {
   margin-top: 1rem;
   font-size: 0.8125rem;
+}
+
+/* ——— Offre souscrite : pastille du tableau de bord et cadenas de retour de paiement ——— */
+.dash2-entete-droite {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.offre-pastille {
+  --teinte: #3b7ddd;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0.8rem 0.35rem 0.4rem;
+  border: 1px solid var(--sigp-border);
+  border-radius: 999px;
+  background: var(--sigp-card);
+  color: var(--sigp-heading);
+  font: inherit;
+  text-align: left;
+}
+
+button.offre-pastille {
+  cursor: pointer;
+}
+
+button.offre-pastille:hover {
+  border-color: var(--teinte);
+}
+
+.offre-pastille:focus-visible {
+  outline: 3px solid var(--sigp-ring);
+  outline-offset: 2px;
+}
+
+.offre-professionnel {
+  --teinte: #6f42c1;
+}
+
+.offre-entreprise {
+  --teinte: #b45309;
+}
+
+.offre-sur-devis {
+  --teinte: #127d8e;
+}
+
+.offre-pastille-icone {
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 50%;
+  background: var(--teinte);
+}
+
+.offre-pastille-icone svg {
+  width: 1.2rem;
+  height: 1.2rem;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.offre-pastille-texte {
+  display: grid;
+  line-height: 1.2;
+}
+
+.offre-pastille-texte small {
+  font-size: 0.72rem;
+  color: var(--sigp-muted);
+}
+
+.offre-pastille-etat {
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: #e0ecff;
+  color: #1e4b94;
+}
+
+.offre-pastille-etat.verrouillee {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.cadenas-fond {
+  z-index: 80;
+}
+
+.cadenas-carte {
+  --cadenas: #64748b;
+  width: min(440px, 100%);
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  padding: 1.75rem;
+  border-radius: 0.75rem;
+  background: var(--sigp-card);
+  text-align: center;
+  box-shadow: 0 20px 50px rgb(15 23 42 / 30%);
+}
+
+.cadenas-carte h2 {
+  margin: 0.5rem 0 0.35rem;
+  font-size: 1.35rem;
+  color: var(--sigp-heading);
+}
+
+.cadenas-carte p {
+  margin: 0 0 0.5rem;
+}
+
+.cadenas {
+  width: 120px;
+  height: 140px;
+  overflow: visible;
+}
+
+.cadenas-anse {
+  fill: none;
+  stroke: #94a3b8;
+  stroke-width: 11;
+  stroke-linecap: round;
+  transform-origin: 84px 80px;
+}
+
+.cadenas-corps {
+  fill: var(--cadenas);
+}
+
+.cadenas-serrure {
+  fill: #fff;
+}
+
+.cadenas-coche {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+}
+
+/* Succès : le cadenas fermé tressaille, l'anse s'ouvre, le corps passe au vert, la coche se trace. */
+.cadenas-succes .cadenas {
+  animation: cadenas-secousse 0.4s ease 0.35s;
+}
+
+.cadenas-succes .cadenas-anse {
+  animation: cadenas-ouverture 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) 0.8s forwards;
+}
+
+.cadenas-succes .cadenas-corps {
+  animation: cadenas-vert 0.4s ease 0.95s forwards;
+}
+
+.cadenas-succes .cadenas-serrure {
+  animation: cadenas-efface 0.2s ease 1s forwards;
+}
+
+.cadenas-succes .cadenas-coche {
+  animation: cadenas-coche 0.4s ease 1.15s forwards;
+}
+
+/* Échec : le cadenas résiste et reste fermé. */
+.cadenas-echec .cadenas {
+  animation: cadenas-secousse 0.4s ease 0.35s 2;
+}
+
+.cadenas-echec .cadenas-corps {
+  animation: cadenas-rouge 0.4s ease 0.5s forwards;
+}
+
+.cadenas-modules {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.75rem auto 0;
+  padding: 0;
+  width: fit-content;
+  list-style: none;
+  text-align: left;
+}
+
+.cadenas-modules li {
+  opacity: 0;
+  animation: cadenas-apparait 0.3s ease forwards;
+}
+
+.cadenas-modules span {
+  color: #15803d;
+  font-weight: 700;
+}
+
+.cadenas-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1.25rem;
+}
+
+@keyframes cadenas-secousse {
+  25% {
+    transform: translateX(-5px) rotate(-3deg);
+  }
+  50% {
+    transform: translateX(5px) rotate(3deg);
+  }
+  75% {
+    transform: translateX(-3px) rotate(-2deg);
+  }
+}
+
+@keyframes cadenas-ouverture {
+  to {
+    transform: translateY(-6px) rotate(26deg);
+  }
+}
+
+@keyframes cadenas-vert {
+  to {
+    fill: #15803d;
+  }
+}
+
+@keyframes cadenas-rouge {
+  to {
+    fill: #b91c1c;
+  }
+}
+
+@keyframes cadenas-efface {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes cadenas-coche {
+  to {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes cadenas-apparait {
+  to {
+    opacity: 1;
+  }
+}
+
+/* Sans animation : l'état final est affiché directement (!important : délais posés en ligne). */
+@media (prefers-reduced-motion: reduce) {
+  .cadenas-carte * {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+  }
 }

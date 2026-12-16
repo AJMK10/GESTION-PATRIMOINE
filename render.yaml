@@ -3,21 +3,17 @@
 #
 # À faire manuellement une fois les services créés (Render ne peut pas le faire seul) :
 #   1. Renseigner les variables marquées `sync: false` dans le tableau de bord Render
-#      (secrets Jèko, SMTP, admin Keycloak…).
+#      (clé Paystack, SMTP, admin Keycloak…).
 #   2. Lancer une fois la migration Flyway contre sigp-postgres (Job Render à partir de
 #      infra/docker/flyway-migrate.Dockerfile, ou `flyway migrate` en local avec FLYWAY_URL
 #      pointé sur la base Render) avant le premier déploiement de l'API.
 #   3. Vérifier/adapter les URLs *.onrender.com ci-dessous si vous renommez un service ou
 #      ajoutez un nom de domaine personnalisé (et mettre à jour infra/keycloak/realm-sigp.json).
-#   4. SAAS_PAIEMENT_MODE=SIMULATION + SAAS_SIMULATION_FORCEE=true ci-dessous : déploiement de
-#      DÉMO uniquement (compte Jèko bloqué par une vérification de compte en attente — voir
-#      Cockpit Jèko → Paramètres → Profil personnel). Paiement simulé, sans argent réel, page de
-#      paiement locale. AVANT d'accepter de vrais clients payants : repasser SAAS_PAIEMENT_MODE=JEKO,
-#      retirer SAAS_SIMULATION_FORCEE, renseigner les 4 clés JEKO_* (tableau de bord Render), et
-#      créer le webhook sur business.jeko.africa → Paramètres → API & Webhooks → URL
-#      https://sigp-web.onrender.com/api/v1/public/webhooks/jeko (HTTPS, joignable publiquement) ;
-#      copier le secret affiché UNE SEULE FOIS dans JEKO_WEBHOOK_SECRET. Un webhook désactivé après
-#      15 échecs consécutifs ne prévient pas : surveiller saas.notification_paiement.
+#   4. Paiement en ligne par Paystack (SAAS_PAIEMENT_MODE=PAYSTACK) : renseigner PAYSTACK_SECRET_KEY
+#      (dashboard.paystack.com → Settings → API Keys & Webhooks) et déclarer au même endroit le
+#      webhook https://sigp-web.onrender.com/api/v1/public/webhooks/paystack. Clé sk_test_ : aucun
+#      argent réel (bandeau « mode test » dans l'application). AVANT de vrais clients : clé sk_live_,
+#      webhook déclaré aussi en mode Live. Sans clé, le paiement est simplement indisponible.
 #   5. Plans `free` ci-dessous (démo/test gratuit, pas de carte facturée) : les services web se
 #      mettent en veille après 15 min d'inactivité (rechargement lent au réveil), sigp-postgres et
 #      sigp-keycloak-db expirent après un certain délai d'inactivité (sauvegarder/relancer si besoin
@@ -92,9 +88,9 @@ services:
       - key: SAAS_URL_SITE
         value: https://sigp-site.onrender.com
       - key: SAAS_PAIEMENT_MODE
-        value: SIMULATION
-      - key: SAAS_SIMULATION_FORCEE
-        value: 'true'
+        value: PAYSTACK
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
       - key: JEKO_API_KEY
         sync: false
       - key: JEKO_API_KEY_ID

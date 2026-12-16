@@ -6,18 +6,19 @@ import { ConsoleController } from './console.controller.js';
 import { FacturationService } from './facturation.service.js';
 import { JekoClient } from './jeko.client.js';
 import { PaiementsPublicsController } from './paiements-publics.controller.js';
+import { PaystackClient } from './paystack.client.js';
 import { RelancesService } from './relances.service.js';
 import { SaasController } from './saas.controller.js';
 import { SaasService } from './saas.service.js';
 
 /**
- * Commercialisation SaaS : offres, inscription, abonnement, facturation Jèko, relances e-mail
+ * Commercialisation SaaS : offres, inscription, abonnement, facturation en ligne (Paystack ou Jèko), relances e-mail
  * et console d'exploitation Burinfort.
  */
 @Module({
   imports: [SocleModule],
   controllers: [SaasController, AbonnementController, PaiementsPublicsController, ConsoleController],
-  providers: [SaasService, FacturationService, JekoClient, RelancesService],
+  providers: [SaasService, FacturationService, JekoClient, PaystackClient, RelancesService],
   exports: [SaasService, FacturationService],
 })
 export class SaasModule {}
