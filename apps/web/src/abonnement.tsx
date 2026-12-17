@@ -533,7 +533,11 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux, onIssuePaieme
                     void payer();
                   }}
                 >
-                  {envoi ? 'Redirection vers le paiement…' : `Payer avec ${MOYENS[moyen]?.libelle ?? moyen}`}
+                  {envoi
+                    ? 'Redirection vers le paiement…'
+                    : moyen === 'paystack'
+                      ? 'Payer par Mobile Money ou carte'
+                      : `Payer avec ${MOYENS[moyen]?.libelle ?? moyen}`}
                 </button>
               </div>
             )}

@@ -4,9 +4,11 @@ import { Inject, Injectable } from '@nestjs/common';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
 import { JETON_CONFIGURATION, type Configuration } from '../configuration.js';
+import { emailVerifie } from './oidc.service.js';
 
 export interface JetonVerifie {
   identifiant: string;
+  emailVerifie: string | null;
   /** Clé de dédoublonnage : `jti` du jeton, ou son empreinte s'il n'en a pas. */
   cle: string;
   /** Durée pendant laquelle une nouvelle présentation ne retrace pas la connexion. */
@@ -51,6 +53,7 @@ export class JetonService {
       const reste = typeof payload.exp === 'number' ? payload.exp - Math.floor(Date.now() / 1000) : 600;
       return {
         identifiant: payload['preferred_username'],
+        emailVerifie: emailVerifie(payload),
         cle: typeof payload.jti === 'string' ? payload.jti : createHash('sha256').update(jeton).digest('hex'),
         dureeSecondes: Math.max(60, reste),
       };

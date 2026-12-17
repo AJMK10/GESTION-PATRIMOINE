@@ -37,7 +37,7 @@ export class GardeAuthentification implements CanActivate {
     }
 
     try {
-      requete.acteur = await this.identite.resoudre(identifiant);
+      requete.acteur = await this.identite.resoudre(identifiant, porteur?.emailVerifie);
     } catch (erreur) {
       await this.journal.tracerConnexion('ECHEC_CONNEXION', identifiant, null, null, trace);
       throw erreur;

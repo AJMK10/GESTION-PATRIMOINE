@@ -130,13 +130,13 @@ export class PremiereConnexionController {
       };
     });
 
-    await this.keycloak.assurerUtilisateur({
+    const compteId = await this.keycloak.assurerUtilisateur({
       identifiant: utilisateur.identifiant_externe,
       email: utilisateur.email,
       prenom: utilisateur.prenoms,
       nom: utilisateur.nom,
     });
-    await this.keycloak.definirMotDePasse(utilisateur.identifiant_externe, motDePasse);
+    await this.keycloak.definirMotDePasse(compteId, motDePasse);
 
     await this.base.avecEntites([utilisateur.entite_rattachement_id], async (client) => {
       await client.query(

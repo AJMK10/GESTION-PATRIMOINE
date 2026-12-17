@@ -31,8 +31,13 @@ export class IdentiteService {
     @Inject(OutboxService) private readonly outbox: OutboxService,
   ) {}
 
-  async resoudre(identifiant: string): Promise<Acteur> {
+  /**
+   * `emailVerifie` (adresse prouvée par le fournisseur d'identité) sert quand l'identifiant de
+   * connexion est inconnu de SIGP : compte créé chez le fournisseur sous un autre nom.
+   */
+  async resoudre(identifiantPresente: string, emailVerifie?: string | null): Promise<Acteur> {
     return this.base.avecEntites([], async (client) => {
+      const identifiant = await this.identifiantConnu(client, identifiantPresente, emailVerifie);
       const entiteIds = await this.entitesAutorisees(client, identifiant);
       await client.query(`SELECT set_config('sigp.entites', $1, true)`, [
         entiteIds.join(',') || '00000000-0000-0000-0000-000000000000',
@@ -152,6 +157,21 @@ export class IdentiteService {
         correlationId: contexte.correlationId,
       });
     });
+  }
+
+  private async identifiantConnu(
+    client: PoolClient,
+    identifiant: string,
+    emailVerifie?: string | null,
+  ): Promise<string> {
+    if (!emailVerifie) return identifiant;
+    const r = await client.query<{ identifiant_externe: string }>(
+      `SELECT identifiant_externe FROM identite.utilisateur
+       WHERE identifiant_externe IS NOT NULL AND (identifiant_externe = $1 OR lower(email) = lower($2))
+       ORDER BY (identifiant_externe = $1) DESC LIMIT 1`,
+      [identifiant, emailVerifie],
+    );
+    return r.rows[0]?.identifiant_externe ?? identifiant;
   }
 
   private async entitesAutorisees(client: PoolClient, identifiant: string): Promise<string[]> {

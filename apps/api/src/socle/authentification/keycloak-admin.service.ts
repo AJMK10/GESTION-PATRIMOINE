@@ -20,7 +20,7 @@ export class KeycloakAdminService {
     /** false : Keycloak exige la vérification de l'adresse à la première connexion (inscription SaaS). */
     emailVerifie?: boolean;
   }): Promise<string> {
-    const existant = await this.trouverParIdentifiant(params.identifiant);
+    const existant = await this.retrouver(params);
     if (existant) return existant;
     const jeton = await this.obtenirJeton();
     const { baseUrl, realm } = this.configuration.keycloakAdmin;
@@ -46,7 +46,7 @@ export class KeycloakAdminService {
       return id;
     }
     if (reponse.status === 409) {
-      const id = await this.trouverParIdentifiant(params.identifiant);
+      const id = await this.retrouver(params);
       if (id) return id;
     }
     const detail = await reponse.text();
@@ -89,16 +89,53 @@ export class KeycloakAdminService {
     motDePasse: string;
   }): Promise<void> {
     // Adresse non vérifiée : le lien de vérification est envoyé par Keycloak à la 1ʳᵉ connexion.
+    // Un compte déjà présent (sans espace SIGP) est repris, mais doit prouver à nouveau son adresse :
+    // sinon une inscription suffirait à prendre le compte d'un autre.
     const id = await this.assurerUtilisateur({ ...params, emailVerifie: false });
+    await this.exigerVerificationEmail(id);
     await this.poserMotDePasse(id, params.motDePasse);
   }
 
-  async definirMotDePasse(identifiant: string, motDePasse: string): Promise<void> {
-    const id = await this.assurerUtilisateur({
-      identifiant,
-      email: `${identifiant}@pilote.example`,
-    });
+  async definirMotDePasse(id: string, motDePasse: string): Promise<void> {
     await this.poserMotDePasse(id, motDePasse);
+  }
+
+  private async exigerVerificationEmail(id: string): Promise<void> {
+    const jeton = await this.obtenirJeton();
+    const { baseUrl, realm } = this.configuration.keycloakAdmin;
+    const url = `${baseUrl}/admin/realms/${realm}/users/${id}`;
+    const r = await fetch(url, { headers: { authorization: `Bearer ${jeton}` } });
+    const compte = r.ok ? ((await r.json()) as { emailVerified?: boolean }) : null;
+    if (compte?.emailVerified === false) return;
+    const maj = compte
+      ? await fetch(url, {
+          method: 'PUT',
+          headers: { authorization: `Bearer ${jeton}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ ...compte, emailVerified: false }),
+        })
+      : r;
+    if (!maj.ok) {
+      throw new ErreurMetier('ERREUR_INTERNE', 'Impossible de préparer le compte de connexion. Réessayez.');
+    }
+  }
+
+  /**
+   * Compte déjà présent chez Keycloak, par identifiant puis par e-mail (compte créé sous un autre
+   * nom). Un identifiant pris par une autre personne est refusé, jamais repris.
+   */
+  private async retrouver(params: { identifiant: string; email: string }): Promise<string | null> {
+    const email = params.email.toLowerCase();
+    const parIdentifiant = await this.chercher('username', params.identifiant);
+    if (parIdentifiant) {
+      if (parIdentifiant.email && parIdentifiant.email.toLowerCase() !== email) {
+        throw new ErreurMetier(
+          'DOUBLON',
+          'Cet identifiant de connexion est déjà utilisé par une autre personne.',
+        );
+      }
+      return parIdentifiant.id;
+    }
+    return (await this.chercher('email', email))?.id ?? null;
   }
 
   private async poserMotDePasse(id: string, motDePasse: string): Promise<void> {
@@ -160,17 +197,26 @@ export class KeycloakAdminService {
   }
 
   private async trouverParIdentifiant(identifiant: string): Promise<string | null> {
+    const trouve =
+      (await this.chercher('username', identifiant)) ??
+      (identifiant.includes('@') ? await this.chercher('email', identifiant) : null);
+    return trouve?.id ?? null;
+  }
+
+  private async chercher(
+    champ: 'username' | 'email',
+    valeur: string,
+  ): Promise<{ id: string; email?: string } | null> {
     const jeton = await this.obtenirJeton();
     const { baseUrl, realm } = this.configuration.keycloakAdmin;
     const url = new URL(`${baseUrl}/admin/realms/${realm}/users`);
-    url.searchParams.set('username', identifiant);
+    url.searchParams.set(champ, valeur);
     url.searchParams.set('exact', 'true');
     const reponse = await fetch(url, { headers: { authorization: `Bearer ${jeton}` } });
     if (!reponse.ok) return null;
-    const liste = (await reponse.json()) as { id?: string; username?: string }[];
+    const liste = (await reponse.json()) as { id: string; username?: string; email?: string }[];
     // Keycloak enregistre les identifiants en minuscules.
-    const trouve = liste.find((u) => u.username?.toLowerCase() === identifiant.toLowerCase());
-    return trouve?.id ?? null;
+    return liste.find((u) => u[champ]?.toLowerCase() === valeur.toLowerCase()) ?? null;
   }
 
   private async obtenirJeton(): Promise<string> {

@@ -7,7 +7,8 @@ import { contexteTrace, JournalService } from '../audit/journal.service.js';
 import { JETON_CONFIGURATION, type Configuration } from '../configuration.js';
 import { IdentiteService } from '../identite/identite.service.js';
 import { NOM_COOKIE } from './garde-authentification.js';
-import { OidcService } from './oidc.service.js';
+import { type IdentiteConnectee, OidcService } from './oidc.service.js';
+import { pageConnexionRefusee } from './page-connexion-refusee.js';
 import { SessionService } from './session.service.js';
 
 /** Parcours de connexion du BFF (ADR-005). Hors du préfixe /api/v1 : ce n'est pas une ressource métier. */
@@ -32,25 +33,34 @@ export class AuthController {
   @Get('rappel')
   async rappel(@Req() requete: FastifyRequest, @Res() reponse: FastifyReply) {
     const trace = contexteTrace(requete);
+    const navigateur = requete.headers.accept?.includes('text/html') === true;
     const url = new URL(requete.url, this.configuration.oidc.uriRappel);
     const state = url.searchParams.get('state');
     const verificateur = state ? await this.sessions.consommerDefi(state) : null;
     if (!state || !verificateur) {
       await this.journal.tracerConnexion('ECHEC_CONNEXION', null, null, null, trace);
+      if (navigateur) return this.refuser(reponse, { type: 'EXPIREE' });
       throw new ErreurMetier('NON_AUTHENTIFIE', 'Demande de connexion expirée ou déjà utilisée.');
     }
-    let identifiant: string;
+    let connecte: IdentiteConnectee;
     try {
-      identifiant = await this.oidc.terminerConnexion(url, verificateur, state);
+      connecte = await this.oidc.terminerConnexion(url, verificateur, state);
     } catch (erreur) {
       await this.journal.tracerConnexion('ECHEC_CONNEXION', null, null, null, trace);
       throw erreur;
     }
+    const { identifiant } = connecte;
     let acteur;
     try {
-      acteur = await this.identite.resoudre(identifiant);
+      acteur = await this.identite.resoudre(identifiant, connecte.emailVerifie);
     } catch (erreur) {
       await this.journal.tracerConnexion('ECHEC_CONNEXION', identifiant, null, null, trace);
+      if (navigateur && erreur instanceof ErreurMetier && erreur.code === 'NON_AUTHENTIFIE') {
+        if (connecte.jetonRafraichissement) {
+          await this.oidc.fermerSession(connecte.jetonRafraichissement).catch(() => undefined);
+        }
+        return this.refuser(reponse, { type: 'SANS_ESPACE', compte: connecte.emailVerifie ?? identifiant });
+      }
       throw erreur;
     }
     await this.journal.tracerConnexion(
@@ -61,7 +71,7 @@ export class AuthController {
       trace,
       true,
     );
-    const session = await this.sessions.ouvrir(identifiant);
+    const session = await this.sessions.ouvrir(acteur.identifiant);
     return reponse
       .setCookie(NOM_COOKIE, session, {
         httpOnly: true,
@@ -71,6 +81,15 @@ export class AuthController {
       })
       .status(302)
       .redirect(this.configuration.origineWeb);
+  }
+
+  private refuser(reponse: FastifyReply, motif: Parameters<typeof pageConnexionRefusee>[0]) {
+    const site = (process.env['SAAS_URL_SITE'] ?? 'http://localhost:5174').replace(/\/$/, '');
+    return reponse
+      .status(401)
+      .header('content-type', 'text/html; charset=utf-8')
+      .header('cache-control', 'no-store')
+      .send(pageConnexionRefusee(motif, site));
   }
 
   @Post('deconnexion')

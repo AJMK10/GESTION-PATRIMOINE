@@ -29,7 +29,7 @@
   opacity: 0.7;
 }
 
-/* Lien « Retour au site » injecté par js/retour-site.js, au-dessus du logo. */
+/* Lien « Retour au site » injecté par js/liens-site.js, au-dessus du logo. */
 #sigp-retour-site {
   display: inline-flex;
   align-items: center;
@@ -46,4 +46,10 @@
 #sigp-retour-site:hover {
   opacity: 1;
   text-decoration: underline;
+}
+
+#sigp-inscription {
+  margin: 1rem 0 0;
+  text-align: center;
+  font-size: 0.9rem;
 }

@@ -10,6 +10,17 @@ export interface DemandeDeConnexion {
 }
 
 /** Client OIDC confidentiel du BFF (ADR-005) : Authorization Code + PKCE, jetons jamais exposés au navigateur. */
+export interface IdentiteConnectee {
+  identifiant: string;
+  /** Adresse prouvée par le fournisseur d'identité ; null si elle n'est pas vérifiée. */
+  emailVerifie: string | null;
+  jetonRafraichissement?: string;
+}
+
+export function emailVerifie(claims: Record<string, unknown> | undefined): string | null {
+  return claims?.['email_verified'] === true && typeof claims['email'] === 'string' ? claims['email'] : null;
+}
+
 @Injectable()
 export class OidcService implements OnModuleInit {
   private configuration!: client.Configuration;
@@ -58,8 +69,8 @@ export class OidcService implements OnModuleInit {
     return { url, state, verificateur };
   }
 
-  /** Échange le code et renvoie l'identifiant de connexion (preferred_username). */
-  async terminerConnexion(urlRappel: URL, verificateur: string, state: string): Promise<string> {
+  /** Échange le code et renvoie l'identité : identifiant (preferred_username) et e-mail s'il est vérifié. */
+  async terminerConnexion(urlRappel: URL, verificateur: string, state: string): Promise<IdentiteConnectee> {
     const jetons = await client.authorizationCodeGrant(this.configuration, urlRappel, {
       pkceCodeVerifier: verificateur,
       expectedState: state,
@@ -69,6 +80,24 @@ export class OidcService implements OnModuleInit {
     if (typeof identifiant !== 'string') {
       throw new Error('Jeton sans preferred_username.');
     }
-    return identifiant;
+    return {
+      identifiant,
+      emailVerifie: emailVerifie(claims),
+      ...(jetons.refresh_token ? { jetonRafraichissement: jetons.refresh_token } : {}),
+    };
+  }
+
+  /** Ferme la session du fournisseur d'identité, pour pouvoir se connecter avec un autre compte. */
+  async fermerSession(jetonRafraichissement: string): Promise<void> {
+    const { emetteur, clientId, secret } = this.configurationSigp.oidc;
+    await fetch(`${emetteur}/protocol/openid-connect/logout`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: secret,
+        refresh_token: jetonRafraichissement,
+      }),
+    });
   }
 }
