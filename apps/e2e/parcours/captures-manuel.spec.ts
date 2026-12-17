@@ -7,7 +7,7 @@ import {
   bandeau,
   choisir,
   cliquer,
-  connexion,
+  connexionExploitation,
   connexionClient,
   menu,
   pause,
@@ -125,7 +125,7 @@ test('Captures manuel — parcours client complet jusqu’à la fiche d’un bie
   const formulaire = page.locator('form.formulaire');
   await expect(formulaire).toBeVisible();
   await capter(page, 'inscription-formulaire-vide');
-  await choisir(formulaire.locator('[name=typeOrganisation]'), { label: 'Entreprise privée' });
+  await cliquer(formulaire.getByText('Une entreprise', { exact: true }));
   const saisies: Array<[string, string]> = [
     ['organisation', organisation],
     ['prenom', 'Aïcha'],
@@ -134,7 +134,10 @@ test('Captures manuel — parcours client complet jusqu’à la fiche d’un bie
     ['telephone', '+225 07 01 02 03 04'],
     ['motDePasse', motDePasse],
   ];
-  for (const [nom, valeur] of saisies) await taper(formulaire.locator(`[name=${nom}]`), valeur);
+  for (const [nom, valeur] of saisies) {
+    await taper(formulaire.locator(`[name=${nom}]`), valeur);
+    if (nom === 'organisation') await cliquer(formulaire.getByRole('button', { name: 'Continuer' }));
+  }
   await cliquer(formulaire.locator('[name=accepteConditions]'));
   await capter(page, 'inscription-formulaire-rempli');
   await bandeau(
@@ -160,7 +163,7 @@ test('Captures manuel — parcours client complet jusqu’à la fiche d’un bie
 
   // ── 4. Paiement de l'abonnement ─────────────────────────────────────────────
   await bandeau(page, '4 · Abonnement', 'La cliente règle son abonnement sans attendre la fin de l’essai');
-  await menu(page, null, 'Abonnement');
+  await menu(page, 'Réglages', 'Abonnement');
   await expect(page.locator('.abonnement h1', { hasText: 'Mon abonnement' })).toBeVisible();
   await pause(page, 1000);
   await capter(page, 'abonnement-essai');
@@ -184,11 +187,10 @@ test('Captures manuel — parcours client complet jusqu’à la fiche d’un bie
   // ── 5. Ce que voit Burinfort au même moment ─────────────────────────────────
   const contexteBurinfort = await browser.newContext({ viewport: page.viewportSize() ?? null });
   const console_ = await contexteBurinfort.newPage();
-  await connexion(console_, 'k.traore');
-  await menu(console_, null, 'Console Burinfort');
-  await expect(console_.getByRole('heading', { name: 'Console Burinfort' })).toBeVisible();
+  await connexionExploitation(console_);
+  await menu(console_, null, 'Clients');
   await bandeau(console_, '5 · Côté Burinfort', 'Le nouveau client apparaît dans la console plateforme');
-  await taper(console_.getByPlaceholder(/Rechercher une organisation/), organisation);
+  await taper(console_.getByPlaceholder(/Rechercher un nom/), organisation);
   await expect(console_.getByText(organisation).first()).toBeVisible({ timeout: 15_000 });
   await pause(console_, 1500);
   await capter(console_, 'console-burinfort-client');
@@ -201,7 +203,7 @@ test('Captures manuel — parcours client complet jusqu’à la fiche d’un bie
     '6 · Localisations',
     'Où se trouvent les biens : pays → ville → site → bâtiment → local',
   );
-  await menu(page, 'Référentiel', 'Localisations');
+  await menu(page, 'Réglages', 'Lieux');
   await capter(page, 'localisations-vide');
   await creerLocalisation(page, { niveau: 'Pays', code: 'CI', libelle: 'Côte d’Ivoire' });
   await creerLocalisation(page, { niveau: 'Ville', code: 'ABJ', libelle: 'Abidjan', parent: 'CI' });
@@ -230,7 +232,7 @@ test('Captures manuel — parcours client complet jusqu’à la fiche d’un bie
 
   // ── 7. Nomenclature ─────────────────────────────────────────────────────────
   await bandeau(page, '7 · Nomenclature', 'Classement des biens : famille → sous-famille → catégorie');
-  await menu(page, 'Référentiel', 'Nomenclature');
+  await menu(page, 'Réglages', 'Catégories de biens');
   await capter(page, 'nomenclature-vide');
   await creerCategorie(page, {
     niveau: 'Famille',
@@ -278,7 +280,7 @@ test('Captures manuel — parcours client complet jusqu’à la fiche d’un bie
 
   // ── 8. Fournisseur ──────────────────────────────────────────────────────────
   await bandeau(page, '8 · Fournisseur', 'Premier fournisseur du référentiel');
-  await menu(page, 'Référentiel', 'Fournisseurs');
+  await menu(page, 'Plus de fonctions', 'Fournisseurs et marques');
   await cliquer(page.locator('.contenu').getByRole('button', { name: 'Ajouter' }).first());
   const fournisseur = page.locator('form.formulaire').first();
   await taper(fournisseur.getByLabel('Code', { exact: true }), `F-${s}`);
@@ -300,11 +302,10 @@ test('Captures manuel — parcours client complet jusqu’à la fiche d’un bie
     '9 · Équipe',
     'La cliente invite son directeur financier, qui validera paramètres et réceptions',
   );
-  await menu(page, 'Administration', 'Utilisateurs');
+  await menu(page, 'Réglages', 'Comptes et accès');
   await capter(page, 'utilisateurs-liste');
   await cliquer(page.locator('.contenu').getByRole('button', { name: 'Nouvel utilisateur' }).first());
   const compte = page.getByRole('dialog');
-  await taper(compte.getByLabel('Matricule (ID)'), `DAF-${s}`);
   await taper(compte.getByLabel('Nom', { exact: true }), 'Koné');
   await taper(compte.getByLabel('Prénoms'), 'Awa');
   await taper(compte.getByLabel('Identifiant de connexion'), identifiantDaf);
@@ -357,10 +358,7 @@ test('Captures manuel — parcours client complet jusqu’à la fiche d’un bie
   await taper(daf.locator('#username'), identifiantDaf);
   await taper(daf.locator('#password'), motDePasseDaf);
   await cliquer(daf.locator('#kc-login'));
-  await daf
-    .getByRole('button', { name: 'Tableau de bord', exact: true })
-    .first()
-    .waitFor({ timeout: 30_000 });
+  await daf.getByRole('button', { name: 'Accueil', exact: true }).first().waitFor({ timeout: 30_000 });
   await bandeau(daf, '10 · Validation DAF', 'Awa valide les paramètres comptables proposés par la cliente');
   await menu(daf, 'Référentiel', 'Nomenclature');
   await cliquer(daf.getByRole('button', { name: 'Tout déplier' }));
@@ -400,7 +398,7 @@ test('Captures manuel — parcours client complet jusqu’à la fiche d’un bie
   // ── 11. Commande puis réception du premier bien ─────────────────────────────
   await page.bringToFront();
   await bandeau(page, '11 · Commande', 'La cliente enregistre sa commande de deux ordinateurs portables');
-  await menu(page, 'Acquisition', 'Commandes');
+  await menu(page, 'Plus de fonctions', 'Commandes');
   await cliquer(page.locator('.contenu').getByRole('button', { name: 'Nouvelle commande' }).first());
   const commande = page.getByRole('dialog');
   await taper(commande.getByLabel('N° commande'), `CMD-${s}`);
@@ -417,7 +415,7 @@ test('Captures manuel — parcours client complet jusqu’à la fiche d’un bie
   await capter(page, 'commande-enregistree');
 
   await bandeau(page, '11 · Réception', 'PV de réception sur commande, livré au bureau de la direction');
-  await menu(page, 'Acquisition', 'Réceptions');
+  await menu(page, 'Plus de fonctions', 'Réceptions');
   await cliquer(page.locator('.contenu').getByRole('button', { name: 'Nouvelle pièce' }).first());
   const reception = page.getByRole('dialog');
   await choisirOption(reception.getByLabel('Local de réception'), 'Bureau de la direction');
@@ -493,7 +491,7 @@ test('Captures manuel — parcours client complet jusqu’à la fiche d’un bie
   await bandeau(page, '14 · Photo ajoutée', 'La vignette est visible sur la fiche du bien');
   await capter(page, 'fiche-bien-photos-ajoutee');
 
-  await menu(page, null, 'Tableau de bord');
+  await menu(page, null, 'Accueil');
   await bandeau(
     page,
     '14 · Fin du parcours',

@@ -124,8 +124,8 @@ export function Portail({ entiteId }: Proprietes) {
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Mon portail</h1>
-            <p>Biens, signatures, incidents et demandes d’équipement (portail détenteur).</p>
+            <h1>Mes biens</h1>
+            <p>Les biens à votre nom, les remises à signer, les pannes et vos demandes.</p>
           </div>
           <div className="org-actions">
             <BoutonIcone

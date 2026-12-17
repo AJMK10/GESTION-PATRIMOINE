@@ -21,12 +21,12 @@ const TEXTES: Record<Type, { titre: string; usage: string; aide: string }> = {
   'centres-cout': {
     titre: 'Centres de coût',
     usage: 'Structures rattachées',
-    aide: 'Axe analytique des écritures et de la ventilation des dotations. Rattachez-le à une structure dans Organisation.',
+    aide: 'Les services entre lesquels répartir les dépenses.',
   },
   projets: {
     titre: 'Projets et programmes',
     usage: 'Biens affectés',
-    aide: 'Affectation des biens et des commandes à un projet (biens de bailleurs, programmes budgétaires).',
+    aide: 'Les projets pour lesquels vous achetez des biens.',
   },
 };
 
@@ -196,7 +196,7 @@ export function AxesAnalytiques({ entiteId, peutGerer }: { entiteId: string; peu
         <div className="ak-card-header">
           <div>
             <h1>Centres de coût et projets</h1>
-            <p>Axes d’analyse des coûts et d’affectation des biens.</p>
+            <p>Pour savoir quel service ou quel projet supporte chaque dépense. Facultatif.</p>
           </div>
         </div>
         <div className="ak-card-body">

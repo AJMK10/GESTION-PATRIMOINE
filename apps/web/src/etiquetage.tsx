@@ -318,10 +318,8 @@ export function Etiquetage({ entiteId, peutImprimer, peutConfirmer }: Proprietes
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Étiquetage</h1>
-            <p>
-              Impression des étiquettes en PDF, confirmation de pose par scan en lot et réimpression motivée.
-            </p>
+            <h1>Étiquettes</h1>
+            <p>Imprimez les étiquettes, collez-les, puis confirmez leur pose en les scannant.</p>
           </div>
           <div className="actions-groupe">
             {peutImprimer && (

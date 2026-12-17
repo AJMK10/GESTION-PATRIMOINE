@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { bandeau, choisir, cliquer, connexionClient, pause, suffixe, taper } from './outils.js';
+import { bandeau, cliquer, connexionClient, pause, suffixe, taper } from './outils.js';
 
 /**
  * Partie 3 — Parcours SaaS d'un prospect : site vitrine → tarifs → inscription → premier accès.
@@ -47,10 +47,11 @@ test('Partie 3 — un prospect découvre SIGP et crée son espace', async ({ pag
     ['motDePasse', 'Mot de passe', motDePasse, '12 caractères minimum, lettres et chiffres'],
   ];
   await bandeau(page, 'Type d’organisation', 'Entreprise privée (SYSCOHADA) ou administration');
-  await choisir(formulaire.locator('[name=typeOrganisation]'), { label: 'Entreprise privée' });
+  await cliquer(formulaire.getByText('Une entreprise', { exact: true }));
   for (const [nom, libelle, valeur, aide] of saisies) {
     await bandeau(page, `Saisie : ${libelle}`, aide);
     await taper(formulaire.locator(`[name=${nom}]`), valeur);
+    if (nom === 'organisation') await cliquer(formulaire.getByRole('button', { name: 'Continuer' }));
   }
   await bandeau(page, 'Conditions générales', 'Acceptation obligatoire');
   await cliquer(formulaire.locator('[name=accepteConditions]'));

@@ -21,9 +21,13 @@ export const PAYS: Readonly<Record<string, { libelle: string; devise: 'XOF' }>> 
   GW: { libelle: 'Guinée-Bissau', devise: 'XOF' },
 };
 
+/** PARTICULIER : une personne et son foyer ; PUBLIC : administration, association, ONG. */
+export const TYPES_ORGANISATION = ['PARTICULIER', 'PRIVE', 'PUBLIC'] as const;
+export type TypeOrganisation = (typeof TYPES_ORGANISATION)[number];
+
 export interface DonneesInscription {
   organisation: string;
-  typeOrganisation: 'PRIVE' | 'PUBLIC';
+  typeOrganisation: TypeOrganisation;
   pays: string;
   prenom: string;
   nom: string;
@@ -31,7 +35,8 @@ export interface DonneesInscription {
   telephone: string | null;
   offre: string;
   periodicite: 'MENSUELLE' | 'ANNUELLE';
-  motDePasse: string;
+  /** null : compte déjà prouvé (Google, Microsoft), aucun mot de passe à créer. */
+  motDePasse: string | null;
 }
 
 export interface DonneesDemandeDemo {
@@ -88,10 +93,21 @@ export function estRobot(corps: unknown): boolean {
   return typeof site === 'string' && site.trim().length > 0;
 }
 
-export function validerInscription(corps: unknown): DonneesInscription {
-  const c = objet(corps);
+/** `compte` : adresse déjà prouvée par une connexion ; celle du formulaire est alors ignorée. */
+export function validerInscription(corps: unknown, compte?: { email: string }): DonneesInscription {
+  const c = compte ? { ...objet(corps), email: compte.email } : objet(corps);
   const erreurs: ErreurChamp[] = [];
-  const organisation = texteLibre(c, 'organisation', erreurs, { min: 2, max: 150 });
+  const type = String(c['typeOrganisation'] ?? 'PRIVE').toUpperCase() as TypeOrganisation;
+  if (!TYPES_ORGANISATION.includes(type)) {
+    erreurs.push({
+      champ: 'typeOrganisation',
+      code: 'VALEUR',
+      message: 'Choisissez particulier, entreprise ou organisation.',
+    });
+  }
+  // L'espace d'un particulier porte son nom : aucune organisation à saisir.
+  const organisation =
+    type === 'PARTICULIER' ? null : texteLibre(c, 'organisation', erreurs, { min: 2, max: 150 });
   const prenom = texteLibre(c, 'prenom', erreurs, { min: 1, max: 80 });
   const nom = texteLibre(c, 'nom', erreurs, { min: 1, max: 80 });
   const email = texteLibre(c, 'email', erreurs, { max: 200 })?.toLowerCase() ?? null;
@@ -100,10 +116,6 @@ export function validerInscription(corps: unknown): DonneesInscription {
   const telephone = texteLibre(c, 'telephone', erreurs, { max: 30, obligatoire: false });
   const pays = String(c['pays'] ?? '').toUpperCase();
   if (!PAYS[pays]) erreurs.push({ champ: 'pays', code: 'VALEUR', message: 'Pays non proposé.' });
-  const type = String(c['typeOrganisation'] ?? 'PRIVE').toUpperCase();
-  if (type !== 'PRIVE' && type !== 'PUBLIC') {
-    erreurs.push({ champ: 'typeOrganisation', code: 'VALEUR', message: 'PRIVE ou PUBLIC.' });
-  }
   const periodicite = String(c['periodicite'] ?? 'MENSUELLE').toUpperCase();
   if (periodicite !== 'MENSUELLE' && periodicite !== 'ANNUELLE') {
     erreurs.push({ champ: 'periodicite', code: 'VALEUR', message: 'MENSUELLE ou ANNUELLE.' });
@@ -114,9 +126,9 @@ export function validerInscription(corps: unknown): DonneesInscription {
   if (c['accepteConditions'] !== true) {
     erreurs.push({ champ: 'accepteConditions', code: 'OBLIGATOIRE', message: 'Acceptez les conditions.' });
   }
-  const motDePasse = typeof c['motDePasse'] === 'string' ? c['motDePasse'] : '';
+  const motDePasse = compte ? null : typeof c['motDePasse'] === 'string' ? c['motDePasse'] : '';
   try {
-    validerMotDePasse(motDePasse);
+    if (motDePasse !== null) validerMotDePasse(motDePasse);
   } catch (erreur) {
     erreurs.push({
       champ: 'motDePasse',
@@ -126,8 +138,8 @@ export function validerInscription(corps: unknown): DonneesInscription {
   }
   echouerSi(erreurs);
   return {
-    organisation: organisation!,
-    typeOrganisation: type as 'PRIVE' | 'PUBLIC',
+    organisation: organisation ?? `${prenom} ${nom}`.slice(0, 150),
+    typeOrganisation: type,
     pays,
     prenom: prenom!,
     nom: nom!,

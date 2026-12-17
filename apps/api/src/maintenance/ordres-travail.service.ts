@@ -19,6 +19,7 @@ import { type ContexteTrace, JournalService } from '../socle/audit/journal.servi
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { NotificationsService } from '../socle/notifications/notifications.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
+import { jour } from '../socle/jour.js';
 
 type LigneOt = Record<string, unknown>;
 type LigneDi = Record<string, unknown>;
@@ -665,7 +666,7 @@ export class OrdresTravailService {
       priorite: r.priorite as OrdreTravail['priorite'],
       criticiteBien: (r.criticite_bien as OrdreTravail['criticiteBien']) ?? null,
       statut: r.statut as OrdreTravail['statut'],
-      datePlanifiee: r.date_planifiee == null ? null : String(r.date_planifiee).slice(0, 10),
+      datePlanifiee: r.date_planifiee == null ? null : jour(r.date_planifiee),
       dateLimiteSla: r.date_limite_sla == null ? null : new Date(String(r.date_limite_sla)).toISOString(),
       assigneA: r.assigne_a == null ? null : String(r.assigne_a),
       prestataireId: r.prestataire_id == null ? null : String(r.prestataire_id),

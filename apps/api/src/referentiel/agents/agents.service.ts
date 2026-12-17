@@ -5,6 +5,7 @@ import type { PoolClient } from 'pg';
 
 import { type ContexteTrace, JournalService } from '../../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../../socle/base-de-donnees.service.js';
+import { prochainMatricule } from './matricule.js';
 
 interface LigneAgent {
   id: string;
@@ -123,7 +124,7 @@ export class AgentsService {
            FROM ins i`,
           [
             entiteId,
-            corps.matricule.trim().slice(0, 30),
+            corps.matricule?.trim().slice(0, 30) || (await prochainMatricule(client, entiteId)),
             corps.nom.trim().slice(0, 100),
             corps.prenoms.trim().slice(0, 150),
             corps.structureId,

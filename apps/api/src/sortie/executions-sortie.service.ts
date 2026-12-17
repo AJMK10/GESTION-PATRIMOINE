@@ -10,6 +10,7 @@ import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { MoteurEcritures } from '../socle/comptabilite/moteur-ecritures.service.js';
 import { NotificationsService } from '../socle/notifications/notifications.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
+import { jour } from '../socle/jour.js';
 
 /** UUID déterministe pour l’idempotence des notifications. */
 function uuidEvenement(cle: string): string {
@@ -161,7 +162,7 @@ export class ExecutionsSortieService {
           dateSortie:
             row['date_sortie'] instanceof Date
               ? row['date_sortie'].toISOString().slice(0, 10)
-              : String(row['date_sortie']).slice(0, 10),
+              : jour(row['date_sortie']),
           dossierId: String(row['dossier_id']),
           dossierNumero: row['dossier_numero'] != null ? String(row['dossier_numero']) : null,
           ordreSortie: row['numero_ordre_sortie'] != null ? String(row['numero_ordre_sortie']) : null,
@@ -465,7 +466,7 @@ export class ExecutionsSortieService {
       const dateSortie =
         ex['date_sortie'] instanceof Date
           ? ex['date_sortie'].toISOString().slice(0, 10)
-          : String(ex['date_sortie']).slice(0, 10);
+          : jour(ex['date_sortie']);
       const annee = dateSortie.slice(0, 4);
       const seqExs = await this.numeros.prochain(client, entiteId, 'EXS', annee);
       const seqOso = await this.numeros.prochain(client, entiteId, 'OSO', annee);
@@ -673,7 +674,7 @@ export class ExecutionsSortieService {
       statut: statutApi,
       initiateurId: String(row['initie_par']),
       modeSortie: row['mode_sortie'] as ExecutionSortieActe['modeSortie'],
-      dateSortie: String(row['date_sortie']).slice(0, 10),
+      dateSortie: jour(row['date_sortie']),
       ...(row['tiers'] ? { tiers: String(row['tiers']) } : {}),
       ...(row['acte_numero'] ? { referenceActe: String(row['acte_numero']) } : {}),
       ...(row['prix_global'] != null ? { prixGlobalHt: String(row['prix_global']) } : {}),

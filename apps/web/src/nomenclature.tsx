@@ -385,8 +385,8 @@ export function Nomenclature({ entiteId, peutGerer, peutGererAttributs, peutVali
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Nomenclature</h1>
-            <p>Familles, sous-familles et catégories de biens.</p>
+            <h1>Catégories de biens</h1>
+            <p>Les types de biens, du plus large au plus précis : famille, sous-famille, catégorie.</p>
           </div>
           {peutGerer && (
             <BoutonIcone action="ajouter" avecLibelle libelle="Ajouter" onClick={() => ouvrirCreation()} />
@@ -403,7 +403,7 @@ export function Nomenclature({ entiteId, peutGerer, peutGererAttributs, peutVali
           {arbre.length === 0 ? (
             <div className="empty-state">
               <strong>Aucune catégorie</strong>
-              <span>Commencez par une famille (ex. INFO — Informatique), puis sous-famille → catégorie.</span>
+              <span>Commencez par une famille, par exemple « Informatique ».</span>
               {peutGerer && (
                 <BoutonIcone
                   action="ajouter"
@@ -756,7 +756,7 @@ export function Nomenclature({ entiteId, peutGerer, peutGererAttributs, peutVali
                 onChange={(e) => setTvaRecuperable(e.target.checked)}
                 disabled={!peutGerer}
               />
-              TVA récupérable sur achat (sinon capitalisée dans la valeur d’origine, RG-CPT-11)
+              TVA récupérable sur achat (sinon capitalisée dans la valeur d’origine)
             </label>
             <label>
               Méthode comptable
@@ -865,7 +865,7 @@ export function Nomenclature({ entiteId, peutGerer, peutGererAttributs, peutVali
                 <BoutonIcone
                   action="valider"
                   avecLibelle
-                  libelle="Valider (DAF)"
+                  libelle="Valider"
                   type="button"
                   onClick={() => {
                     setMessage(null);

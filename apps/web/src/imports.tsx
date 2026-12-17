@@ -18,7 +18,7 @@ const TYPES: { code: TypeImport; libelle: string; colonnes: string; modele: stri
     libelle: 'Agents',
     colonnes: 'matricule;nom;prenoms;codeStructure;fonction;email',
     modele:
-      'matricule;nom;prenoms;codeStructure;fonction;email\nA999;DEMO;Agent;DPAT;Gestionnaire;demo@sigp.ci\n',
+      'matricule;nom;prenoms;codeStructure;fonction;email\n;DEMO;Agent;DPAT;Gestionnaire;demo@sigp.ci\n',
   },
   {
     code: 'STRUCTURES',
@@ -89,10 +89,10 @@ export function Imports({ entiteId, peutExecuter }: Proprietes) {
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Imports</h1>
+            <h1>Importer des listes</h1>
             <p>
-              Import CSV des agents, structures, localisations et fournisseurs, avec contrôle à blanc avant
-              chargement.
+              Chargez vos personnes, services, lieux ou fournisseurs depuis un fichier CSV, vérifié avant
+              d’être enregistré.
             </p>
           </div>
           {peutExecuter && (
@@ -111,7 +111,7 @@ export function Imports({ entiteId, peutExecuter }: Proprietes) {
           {lots.length === 0 ? (
             <div className="empty-state">
               <strong>Aucun import</strong>
-              <span>Déposez un CSV pour un contrôle à blanc ou un chargement définitif.</span>
+              <span>Envoyez un fichier CSV : il est d’abord vérifié, puis enregistré.</span>
               {peutExecuter && (
                 <BoutonIcone
                   action="ajouter"

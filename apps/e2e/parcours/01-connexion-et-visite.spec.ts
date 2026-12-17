@@ -16,21 +16,21 @@ test('Partie 1 — connexion et visite des modules', async ({ page }) => {
 
   const visite: Array<[string | null, string, string]> = [
     [null, 'Biens', 'Registre des biens : recherche, filtres, fiche à onglets'],
-    ['Acquisition', 'Commandes', 'Acquisition : commandes rattachées aux marchés / contrats'],
-    ['Acquisition', 'Réceptions', 'Réceptions avec PV et immatriculation'],
-    [
-      'Inventaire & sorties',
-      'Campagnes d’inventaire',
-      'Inventaire physique : campagnes, scans mobiles, écarts',
-    ],
-    ['Inventaire & sorties', 'Réforme', 'Réforme : propositions et commission'],
-    ['Comptabilité', 'Exercices', 'Comptabilité : exercices et périodes'],
+    ['Plus de fonctions', 'Commandes', 'Acquisition : commandes rattachées aux marchés / contrats'],
+    ['Plus de fonctions', 'Réceptions', 'Réceptions avec PV et immatriculation'],
+    [null, 'Inventaire', 'Inventaire physique : campagnes, scans mobiles, écarts'],
+    ['Plus de fonctions', 'Ventes et mises au rebut', 'Réforme : propositions et commission'],
+    ['Comptabilité', 'Années comptables', 'Comptabilité : exercices et périodes'],
     ['Comptabilité', 'Amortissements', 'Dotations aux amortissements (simulation puis définitif)'],
-    ['Comptabilité', 'États', 'États standards E01–E21, dont la liasse SYSCOHADA'],
-    ['Maintenance', 'GMAO / conformité', 'Maintenance : ordres de travail, plans préventifs, MTBF/MTTR'],
-    ['Assurances', 'Polices', 'Assurances : polices et garanties'],
-    ['Flotte automobile', 'Parc auto', 'Flotte : véhicules, carburant, sinistres'],
-    ['Immobilier', 'Immeubles', 'Immobilier : fiches immeubles, baux, loyers, contentieux'],
+    ['Plus de fonctions', 'Rapports', 'États standards E01–E21, dont la liasse SYSCOHADA'],
+    [
+      'Plus de fonctions',
+      'Réparations et entretien',
+      'Maintenance : ordres de travail, plans préventifs, MTBF/MTTR',
+    ],
+    ['Plus de fonctions', 'Assurances', 'Assurances : polices et garanties'],
+    ['Plus de fonctions', 'Véhicules', 'Flotte : véhicules, carburant, sinistres'],
+    ['Plus de fonctions', 'Immeubles', 'Immobilier : fiches immeubles, baux, loyers, contentieux'],
   ];
   for (const [groupe, lien, description] of visite) {
     await bandeau(page, lien, description);

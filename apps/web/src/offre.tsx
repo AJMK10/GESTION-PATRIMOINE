@@ -4,6 +4,8 @@ import { useEffect, useRef } from 'react';
 export type OffreSouscrite = { code: string; libelle: string };
 
 const TRACES_OFFRE: Record<string, string> = {
+  // Maison
+  PARTICULIER: 'M3 11 12 4l9 7M5 10v10h14V10M10 20v-6h4v6',
   // Cube : la base du registre
   ESSENTIEL: 'M3 7.5 12 3l9 4.5v9L12 21l-9-4.5v-9zM3 7.5 12 12l9-4.5M12 12v9',
   // Mallette

@@ -427,8 +427,8 @@ export function Fournisseurs({ entiteId, peutGerer, peutFusionner = false }: Pro
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Fournisseurs &amp; marques</h1>
-            <p>Fournisseurs, marques et modèles partagés par le groupe.</p>
+            <h1>Fournisseurs et marques</h1>
+            <p>À qui vous achetez, et les marques de vos biens.</p>
           </div>
           {peutGerer && (
             <BoutonIcone action="ajouter" avecLibelle libelle="Ajouter" onClick={ouvrirCreation} />

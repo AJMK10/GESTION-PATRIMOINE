@@ -22,6 +22,8 @@ interface Contenu {
   paragraphes: string[];
   action?: { libelle: string; url: string };
   note?: string;
+  /** On peut répondre à cet e-mail : la réponse arrive à cette adresse. */
+  repondreA?: string | undefined;
 }
 
 /** Mise en page commune (tableaux + styles en ligne : compatibilité des clients de messagerie). */
@@ -45,7 +47,7 @@ ${c.note ? `<p style="font-size:13px;color:#64748b;line-height:1.5;margin:0">${c
 </td></tr>
 <tr><td style="padding:20px 32px;background:#f8fafc;font-size:12px;color:#64748b;line-height:1.5">
 SIGP — logiciel de gestion du patrimoine, une solution Burinfort SA.<br>
-Cet e-mail est envoyé automatiquement, merci de ne pas y répondre.
+${c.repondreA ? 'Vous pouvez répondre directement à cet e-mail.' : 'Cet e-mail est envoyé automatiquement, merci de ne pas y répondre.'}
 </td></tr></table></td></tr></table></body></html>`;
   const texte = [
     c.titre,
@@ -62,6 +64,7 @@ Cet e-mail est envoyé automatiquement, merci de ne pas y répondre.
     sujet: c.sujet,
     html,
     texte,
+    ...(c.repondreA ? { repondreA: c.repondreA } : {}),
     ...(logo
       ? {
           piecesJointes: [
@@ -308,6 +311,64 @@ export function courrielAccuseDemo(p: { a: string; nom: string }): Courriel {
       'Nous avons bien reçu votre demande de démonstration.',
       'Un conseiller Burinfort SA vous recontacte sous un jour ouvré pour convenir d’un créneau.',
     ],
+  });
+}
+
+/** Réponse de l'équipe à une demande de démonstration (la personne n'a pas encore d'espace SIGP). */
+export function courrielReponseDemo(p: {
+  a: string;
+  nom: string;
+  reponse: string;
+  repondreA?: string | undefined;
+}): Courriel {
+  return gabarit(p.a, {
+    sujet: 'Votre demande de démonstration SIGP',
+    titre: `Bonjour ${p.nom},`,
+    paragraphes: [echapper(p.reponse).replaceAll('\n', '<br>')],
+    repondreA: p.repondreA,
+  });
+}
+
+/** Problème signalé par un client : alerte de l'équipe d'exploitation. */
+export function courrielSignalementInterne(p: {
+  a: string;
+  organisation: string;
+  nom: string;
+  email: string;
+  objet: string;
+  message: string;
+  urlConsole: string;
+}): Courriel {
+  return gabarit(p.a, {
+    sujet: `Problème signalé — ${p.organisation}`,
+    titre: p.objet,
+    paragraphes: [
+      `<strong>${echapper(p.nom)}</strong> (${echapper(p.email)}) — ${echapper(p.organisation)}`,
+      echapper(p.message).replaceAll('\n', '<br>'),
+    ],
+    action: { libelle: 'Répondre depuis la console', url: p.urlConsole },
+  });
+}
+
+/** Réponse de l'équipe au client qui a signalé un problème. */
+export function courrielReponseSignalement(p: {
+  a: string;
+  prenom: string;
+  objet: string;
+  reponse: string;
+  resolu: boolean;
+  urlApplication: string;
+}): Courriel {
+  return gabarit(p.a, {
+    sujet: `Réponse à votre message — ${p.objet}`,
+    titre: `Bonjour ${p.prenom},`,
+    paragraphes: [
+      `L’équipe SIGP a répondu à votre message « ${echapper(p.objet)} » :`,
+      echapper(p.reponse).replaceAll('\n', '<br>'),
+      ...(p.resolu ? ['Ce message est maintenant marqué comme résolu.'] : []),
+    ],
+    action: { libelle: 'Voir la conversation', url: p.urlApplication },
+    note: 'Pour répondre, ouvrez la conversation dans SIGP.',
   });
 }
 

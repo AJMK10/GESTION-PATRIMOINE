@@ -16,30 +16,21 @@ type Proprietes = {
   entiteId: string;
   peutExecuter: boolean;
   filtresInitiaux?: Record<string, string>;
-  onNaviguer?: (vue: string, filtres?: Record<string, string>) => void;
 };
 
-const BALANCE_DEMO = [
-  'compte;solde',
-  '14;-2400000.00',
-  '23;189000000.00',
-  '2441;67610000.00',
-  '401;-254210000.00',
-].join('\n');
-
 /** Rapprochement SIGP / balance ERP (US-059) — suite clôture / export. */
-export function Rapprochements({ entiteId, peutExecuter, filtresInitiaux, onNaviguer }: Proprietes) {
+export function Rapprochements({ entiteId, peutExecuter, filtresInitiaux }: Proprietes) {
   const [exercices, setExercices] = useState<Exercice[]>([]);
   const [exerciceId, setExerciceId] = useState(filtresInitiaux?.exerciceId ?? '');
   const [dateArrete, setDateArrete] = useState(
     filtresInitiaux?.dateArrete ?? new Date().toISOString().slice(0, 10),
   );
-  const [csv, setCsv] = useState(BALANCE_DEMO);
+  const [csv, setCsv] = useState('');
   const [rapprochement, setRapprochement] = useState<RapprochementComptable | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [enCours, setEnCours] = useState(false);
   const [justifCompte, setJustifCompte] = useState('');
-  const [justifTexte, setJustifTexte] = useState('Écart temporaire — lot ERP en cours d’intégration');
+  const [justifTexte, setJustifTexte] = useState('');
 
   const chargerExercices = useCallback(async () => {
     const page = await appeler<PageExercice>('/api/v1/exercices?taille=50', { entiteId });
@@ -118,9 +109,7 @@ export function Rapprochements({ entiteId, peutExecuter, filtresInitiaux, onNavi
         return;
       }
       await chargerDetail(id);
-      setMessage(
-        'Rapprochement calculé — justifiez les écarts si besoin, puis soumettez (GEST) / validez (DAF).',
-      );
+      setMessage('Comparaison faite. Expliquez les écarts s’il y en a, puis envoyez pour validation.');
     } catch (e: unknown) {
       setMessage(e instanceof ErreurApi ? e.message : 'Lancement impossible.');
     } finally {
@@ -221,8 +210,8 @@ export function Rapprochements({ entiteId, peutExecuter, filtresInitiaux, onNavi
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Rapprochement comptable</h1>
-            <p>Comparaison de la balance comptable avec les soldes du patrimoine, après clôture.</p>
+            <h1>Contrôle avec la comptabilité</h1>
+            <p>Comparez votre balance comptable avec les montants de SIGP.</p>
           </div>
           {peutExecuter && (
             <BoutonIcone
@@ -235,40 +224,6 @@ export function Rapprochements({ entiteId, peutExecuter, filtresInitiaux, onNavi
         </div>
         <div className="ak-card-body">
           <AlerteFlash message={message} />
-
-          {onNaviguer && (
-            <p className="etat" style={{ marginBottom: '1rem' }}>
-              Amont :{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('exercices')}
-              >
-                Exercices
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('ecritures')}
-              >
-                Écritures / lots
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('dotations')}
-              >
-                Amortissements
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('campagnes')}
-              >
-                Campagnes inventaire
-              </button>
-            </p>
-          )}
 
           {peutExecuter && (
             <div className="formulaire" style={{ marginBottom: '1.25rem' }}>
@@ -289,8 +244,13 @@ export function Rapprochements({ entiteId, peutExecuter, filtresInitiaux, onNavi
                 </label>
               </div>
               <label>
-                Balance ERP (CSV compte;solde)
-                <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={6} />
+                Collez ici votre balance : une ligne par compte, « compte;solde »
+                <textarea
+                  value={csv}
+                  onChange={(e) => setCsv(e.target.value)}
+                  rows={6}
+                  placeholder={'compte;solde\n2441;1500000'}
+                />
               </label>
             </div>
           )}
@@ -298,9 +258,7 @@ export function Rapprochements({ entiteId, peutExecuter, filtresInitiaux, onNavi
           {!rapprochement ? (
             <div className="empty-state">
               <strong>Aucun rapprochement affiché</strong>
-              <span>
-                Après export du lot et clôture de période : importez la balance ERP et lancez le calcul.
-              </span>
+              <span>Collez la balance de votre logiciel comptable, puis lancez la comparaison.</span>
             </div>
           ) : (
             <>

@@ -11,13 +11,17 @@ import {
   type TableauDeBord,
 } from './api.js';
 import { AlerteFlash } from './flash.js';
+import { Picto } from './picto.js';
 import { PastilleOffre } from './offre.js';
 import { RecapDetenteur } from './recap-detenteur.js';
 import {
   choisirIndicateurs,
   LIBELLES_MOUVEMENT,
+  pictoIndicateur,
+  PICTOS_MOUVEMENT,
   LIBELLES_STATUT,
   RECAP_PAR_PROFIL,
+  RECAP_PARTICULIER,
   sectionsPourProfil,
   TITRE_RECAP,
   type ProfilUi,
@@ -79,6 +83,8 @@ interface Proprietes {
   modeAvance: boolean;
   /** Vrai : la personne ne fait que détenir des biens ; son accueil ne parle que d'eux. */
   simpleUtilisateur: boolean;
+  /** Espace d'un particulier : moins de chiffres, des mots du foyer. */
+  particulier: boolean;
   onNaviguer: (nav: NavigationDashboard) => void;
   /** Absent si l'utilisateur n'a pas accès à l'écran Abonnement. */
   onVoirAbonnement?: (() => void) | undefined;
@@ -99,27 +105,11 @@ const VUE_PAR_LIEN: Record<string, string> = { 'ordres-travail': 'gmao', conform
 
 /* ------------------------------------------------------------------ Pictogrammes */
 const TRACES = {
-  boite: 'M3 7.5 12 3l9 4.5v9L12 21l-9-4.5v-9zM3 7.5 12 12l9-4.5M12 12v9',
-  argent: 'M3 6h18v12H3zM7 12h.01M17 12h.01M12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
-  jauge: 'M4 18a8 8 0 1 1 16 0M12 18l4-6',
-  alerte: 'M12 4 2.5 20h19L12 4zM12 10v4M12 17h.01',
-  outil: 'M14.5 6.5a4 4 0 0 0-5.2 5.2L4 17l3 3 5.3-5.3a4 4 0 0 0 5.2-5.2l-2.5 2.5-2.5-.5-.5-2.5 2.5-2.5z',
-  camion:
-    'M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM17 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
-  etiquette: 'M3 12V4h8l10 10-8 8L3 12zM7.5 8h.01',
-  tache: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9',
-  cloche: 'M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16zM10 20a2 2 0 0 0 4 0',
-  reception: 'M4 13h4l2 3h4l2-3h4M4 13l2.5-7h11L20 13v6H4v-6z',
-  inventaire: 'M9 5h6M9 3h6v4H9zM6 5H5v16h14V5h-1M9 12l2 2 4-4M9 17h6',
-  etat: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h4',
-  bouclier: 'M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3z',
-  mission:
-    'M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
   fleche: 'M5 12h14M13 6l6 6-6 6',
   pdf: 'M12 4v11M7 10l5 5 5-5M5 20h14',
 } as const;
 
-function Picto({ trace, className }: { trace: keyof typeof TRACES; className?: string }) {
+function Trait({ trace, className }: { trace: keyof typeof TRACES; className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} aria-hidden>
       <path d={TRACES[trace]} />
@@ -129,19 +119,15 @@ function Picto({ trace, className }: { trace: keyof typeof TRACES; className?: s
 
 type Ton = 'bleu' | 'violet' | 'vert' | 'ambre' | 'rouge' | 'gris';
 
-/** Pictogramme et ton d'un indicateur, déduits de son code. */
-function apparence(ind: Indicateur): { trace: keyof typeof TRACES; ton: Ton } {
+/** Couleur d'un indicateur, déduite de son code. */
+function tonIndicateur(ind: Indicateur): Ton {
   const code = ind.code.toUpperCase();
   const valeur = Number(ind.valeur) || 0;
-  const risque = /MANQUANT|ECART|RETARD|ECHEC|SANS_|RENOUVELER/.test(code);
-  if (risque) return { trace: 'alerte', ton: valeur > 0 ? 'rouge' : 'gris' };
-  if (/VNC/.test(code)) return { trace: 'argent', ton: 'vert' };
-  if (/VALEUR|DOTATION|COUT|ACQUISITION|SORTIES/.test(code)) return { trace: 'argent', ton: 'violet' };
-  if (/TAUX|PCT|AVANCEMENT/.test(code)) return { trace: 'jauge', ton: 'ambre' };
-  if (/MAINTENANCE|OT_/.test(code)) return { trace: 'outil', ton: 'bleu' };
-  if (/TRANSIT/.test(code)) return { trace: 'camion', ton: 'bleu' };
-  if (/ETIQUETTE/.test(code)) return { trace: 'etiquette', ton: 'bleu' };
-  return { trace: 'boite', ton: 'bleu' };
+  if (/MANQUANT|ECART|RETARD|ECHEC|SANS_|RENOUVELER/.test(code)) return valeur > 0 ? 'rouge' : 'gris';
+  if (/VNC/.test(code)) return 'vert';
+  if (/VALEUR|DOTATION|COUT|ACQUISITION|SORTIES/.test(code)) return 'violet';
+  if (/TAUX|PCT|AVANCEMENT/.test(code)) return 'ambre';
+  return 'bleu';
 }
 
 /* ------------------------------------------------------------------ Formats */
@@ -393,6 +379,7 @@ export function TableauDeBordPage({
   permissions,
   modeAvance,
   simpleUtilisateur,
+  particulier,
   onNaviguer,
   onVoirAbonnement,
 }: Proprietes) {
@@ -480,15 +467,18 @@ export function TableauDeBordPage({
   }
 
   const indicateurs = tableau?.indicateurs ?? [];
-  const alertes = tableau?.alertes ?? [];
+  // Chez un particulier, un bien sans responsable ni étiquette est normal.
+  const alertes = (tableau?.alertes ?? []).filter((al) => !particulier || !/SANS_/.test(al.code ?? ''));
   const aucunBien = indicateurs.every((i) => i.valeur === '0' || i.valeur === '0.0');
   const principaux = modeAvance
     ? indicateurs.slice(0, 4)
-    : choisirIndicateurs(indicateurs, RECAP_PAR_PROFIL[profilDefaut]);
+    : choisirIndicateurs(indicateurs, particulier ? RECAP_PARTICULIER : RECAP_PAR_PROFIL[profilDefaut]);
   const secondaires = modeAvance ? indicateurs.slice(4) : [];
   const registreVide = indicateurs.find((i) => i.code === 'NB_BIENS_ACTIFS')?.valeur === '0';
   const sections =
-    modeAvance || registreVide ? [] : sectionsPourProfil(indicateurs, profilDefaut, permissions);
+    modeAvance || registreVide || particulier
+      ? []
+      : sectionsPourProfil(indicateurs, profilDefaut, permissions);
   const graphiques = modeAvance
     ? profil === 'DIRECTION' || profil === 'FINANCES'
     : permissions.includes('bien:lire-valorisation') && !registreVide;
@@ -506,7 +496,6 @@ export function TableauDeBordPage({
     vue: VueDashboard;
     titre: string;
     sous: string;
-    trace: keyof typeof TRACES;
     visible: boolean;
   }[] = [
     {
@@ -514,7 +503,6 @@ export function TableauDeBordPage({
       vue: 'biens',
       titre: 'Biens',
       sous: 'Parc patrimonial',
-      trace: 'boite',
       visible: permissions.includes('bien:lire'),
     },
     {
@@ -522,7 +510,6 @@ export function TableauDeBordPage({
       vue: 'pieces-entree',
       titre: 'Réceptions',
       sous: 'Entrées de biens',
-      trace: 'reception',
       visible: permissions.includes('piece-entree:lire'),
     },
     {
@@ -530,7 +517,6 @@ export function TableauDeBordPage({
       vue: 'campagnes',
       titre: 'Inventaire',
       sous: 'Campagnes',
-      trace: 'inventaire',
       visible: permissions.includes('campagne:lire'),
     },
     {
@@ -538,7 +524,6 @@ export function TableauDeBordPage({
       vue: 'rapports',
       titre: 'États',
       sous: 'Rapports et exports',
-      trace: 'etat',
       visible: permissions.includes('etat:produire'),
     },
     {
@@ -546,7 +531,6 @@ export function TableauDeBordPage({
       vue: 'assurances',
       titre: 'Assurances',
       sous: 'Polices et garanties',
-      trace: 'bouclier',
       visible: permissions.includes('assurance:lire'),
     },
     {
@@ -554,13 +538,12 @@ export function TableauDeBordPage({
       vue: 'reservations',
       titre: 'Missions',
       sous: 'Réservations flotte',
-      trace: 'mission',
       visible: permissions.includes('exploitation-vehicule:lire'),
     },
   ];
 
   const carteIndicateur = (ind: Indicateur, grand: boolean): ReactNode => {
-    const { trace, ton } = apparence(ind);
+    const ton = tonIndicateur(ind);
     const v = valeurAffichee(ind);
     return (
       <li key={ind.code}>
@@ -573,7 +556,7 @@ export function TableauDeBordPage({
         >
           <span className="dash2-kpi-tete">
             <span className="dash2-kpi-picto">
-              <Picto trace={trace} />
+              <Picto vue={pictoIndicateur(ind.code)} />
             </span>
             <span className="dash2-kpi-libelle">{ind.libelle}</span>
           </span>
@@ -583,7 +566,7 @@ export function TableauDeBordPage({
           </span>
           {ind.lien && (
             <span className="dash2-kpi-lien">
-              Voir le détail <Picto trace="fleche" />
+              Voir le détail <Trait trace="fleche" />
             </span>
           )}
         </button>
@@ -632,7 +615,7 @@ export function TableauDeBordPage({
                 disabled={exportEnCours}
                 onClick={() => void exporterPdf()}
               >
-                <Picto trace="pdf" />
+                <Trait trace="pdf" />
                 {exportEnCours ? 'Export…' : 'Exporter en PDF'}
               </button>
             </div>
@@ -640,9 +623,14 @@ export function TableauDeBordPage({
         </div>
       </header>
 
-      <ActionsAccueil permissions={permissions} onNaviguer={(vue, filtres) => onNaviguer({ vue, filtres })} />
+      <ActionsAccueil
+        permissions={permissions}
+        particulier={particulier}
+        onNaviguer={(vue, filtres) => onNaviguer({ vue, filtres })}
+      />
       <GuideDemarrage
         key={entiteId}
+        particulier={particulier}
         entiteId={entiteId}
         permissions={permissions}
         onNaviguer={(vue, filtres) => onNaviguer({ vue, filtres })}
@@ -666,13 +654,15 @@ export function TableauDeBordPage({
               ))}
             </div>
           ) : (
-            <h2 className="dash2-titre-recap">{TITRE_RECAP[profilDefaut]}</h2>
+            <h2 className="dash2-titre-recap">
+              {particulier ? TITRE_RECAP.PATRIMOINE : TITRE_RECAP[profilDefaut]}
+            </h2>
           )}
           <div className="dash2-selects">
             <label>
-              <span>Site</span>
+              <span>{particulier ? 'Lieu' : 'Site'}</span>
               <select value={siteId} onChange={(e) => setSiteId(e.target.value)}>
-                <option value="">Tous les sites</option>
+                <option value="">{particulier ? 'Tous les lieux' : 'Tous les sites'}</option>
                 {sites.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.libelle}
@@ -681,7 +671,7 @@ export function TableauDeBordPage({
               </select>
             </label>
             <label>
-              <span>Exercice</span>
+              <span>{particulier ? 'Année' : 'Exercice'}</span>
               <select value={exercice} onChange={(e) => setExercice(e.target.value)}>
                 {Array.from({ length: 6 }, (_, i) => String(anneeCourante - i)).map((a) => (
                   <option key={a} value={a}>
@@ -709,7 +699,7 @@ export function TableauDeBordPage({
           {modeAvance && aucunBien && (profil === 'PATRIMOINE' || profil === 'DIRECTION') && (
             <div className="dash2-demarrage">
               <span>
-                <Picto trace="boite" />
+                <Picto vue="biens" />
               </span>
               <div>
                 <strong>Aucun bien enregistré pour l’instant</strong>
@@ -734,7 +724,10 @@ export function TableauDeBordPage({
 
           {sections.map((s) => (
             <section key={s.titre} className="dash2-section">
-              <h2>{s.titre}</h2>
+              <h2>
+                <Picto vue={s.picto} />
+                {s.titre}
+              </h2>
               <ul className={`dash2-kpis secondaires${chargement ? ' recharge' : ''}`}>
                 {s.indicateurs.map((i) => carteIndicateur(i, false))}
               </ul>
@@ -746,7 +739,10 @@ export function TableauDeBordPage({
               {graphiques && tableau?.evolution && tableau.evolution.length > 0 && (
                 <article className="dash2-carte">
                   <header>
-                    <h2>Évolution du patrimoine</h2>
+                    <h2>
+                      <Picto vue="hausse" />
+                      Évolution du patrimoine
+                    </h2>
                     <p>Valeur brute et valeur nette comptable en fin d’exercice (XOF)</p>
                   </header>
                   <GraphiqueEvolution points={tableau.evolution} />
@@ -756,7 +752,10 @@ export function TableauDeBordPage({
               {graphiques && tableau?.repartitions && (
                 <article className="dash2-carte">
                   <header>
-                    <h2>Répartition de la valeur</h2>
+                    <h2>
+                      <Picto vue="rapports" />
+                      Répartition de la valeur
+                    </h2>
                     <p>Valeur brute par catégorie et par site</p>
                   </header>
                   <div className="dash2-repartitions">
@@ -769,7 +768,10 @@ export function TableauDeBordPage({
               {!modeAvance && tableau?.recents && (
                 <article className="dash2-carte">
                   <header>
-                    <h2>Derniers mouvements</h2>
+                    <h2>
+                      <Picto vue="deplacer-bien" />
+                      Derniers mouvements
+                    </h2>
                     <p>Affectations, déplacements et retours</p>
                   </header>
                   <ul className="dash2-recents">
@@ -779,6 +781,7 @@ export function TableauDeBordPage({
                           type="button"
                           onClick={() => onNaviguer({ vue: 'biens', filtres: { bienId: m.bienId } })}
                         >
+                          <Picto vue={PICTOS_MOUVEMENT[m.typePiece] ?? 'deplacer-bien'} />
                           <span>
                             <strong>
                               {m.bien}
@@ -804,7 +807,10 @@ export function TableauDeBordPage({
               {!modeAvance && tableau?.recents && tableau.recents.biens.length > 0 && (
                 <article className="dash2-carte">
                   <header>
-                    <h2>Derniers biens ajoutés</h2>
+                    <h2>
+                      <Picto vue="biens" />
+                      Derniers biens ajoutés
+                    </h2>
                   </header>
                   <ul className="dash2-recents">
                     {tableau.recents.biens.map((b) => (
@@ -813,6 +819,7 @@ export function TableauDeBordPage({
                           type="button"
                           onClick={() => onNaviguer({ vue: 'biens', filtres: { bienId: b.id } })}
                         >
+                          <Picto vue="biens" />
                           <span>
                             <strong>{b.libelle}</strong>
                             <small>{b.codeBien}</small>
@@ -828,7 +835,10 @@ export function TableauDeBordPage({
               {modeAvance && (
                 <article className="dash2-carte">
                   <header>
-                    <h2>Accès rapides</h2>
+                    <h2>
+                      <Picto vue="rapide" />
+                      Accès rapides
+                    </h2>
                   </header>
                   <div className="dash2-raccourcis">
                     {raccourcis
@@ -836,7 +846,7 @@ export function TableauDeBordPage({
                       .map((r) => (
                         <button key={r.cle} type="button" onClick={() => onNaviguer({ vue: r.vue })}>
                           <span className="dash2-raccourci-picto">
-                            <Picto trace={r.trace} />
+                            <Picto vue={r.vue} />
                           </span>
                           <span>
                             <strong>{r.titre}</strong>
@@ -852,13 +862,15 @@ export function TableauDeBordPage({
             <aside className="dash2-colonne">
               <article className="dash2-carte">
                 <header>
-                  <h2>À traiter</h2>
+                  <h2>
+                    <Picto vue="taches" />À traiter
+                  </h2>
                   <p>Ce qui attend une action de votre part</p>
                 </header>
                 <div className="dash2-compteurs">
                   <button type="button" onClick={() => onNaviguer({ vue: 'taches' })}>
                     <span className="dash2-compteur-picto ton-bleu">
-                      <Picto trace="tache" />
+                      <Picto vue="taches" />
                     </span>
                     <span>
                       <strong>{nbTaches}</strong>
@@ -867,7 +879,7 @@ export function TableauDeBordPage({
                   </button>
                   <button type="button" onClick={() => onNaviguer({ vue: 'notifications' })}>
                     <span className="dash2-compteur-picto ton-violet">
-                      <Picto trace="cloche" />
+                      <Picto vue="notifications" />
                     </span>
                     <span>
                       <strong>{nonLues}</strong>
@@ -882,6 +894,7 @@ export function TableauDeBordPage({
               <article className="dash2-carte">
                 <header>
                   <h2>
+                    <Picto vue="declarer" />
                     Alertes
                     {alertes.length > 0 && <span className="dash2-pastille">{alertes.length}</span>}
                   </h2>
@@ -898,7 +911,7 @@ export function TableauDeBordPage({
                       <li key={`${alerte.code ?? 'a'}-${index}`}>
                         <button type="button" onClick={() => ouvrirLien(alerte.lien)} disabled={!alerte.lien}>
                           <span className="dash2-alerte-picto">
-                            <Picto trace="alerte" />
+                            <Picto vue="declarer" />
                           </span>
                           <span className="dash2-alerte-texte">
                             <strong>{alerte.message ?? alerte.code ?? 'Alerte'}</strong>
@@ -909,7 +922,7 @@ export function TableauDeBordPage({
                               </small>
                             )}
                           </span>
-                          {alerte.lien && <Picto trace="fleche" className="dash2-alerte-fleche" />}
+                          {alerte.lien && <Trait trace="fleche" className="dash2-alerte-fleche" />}
                         </button>
                       </li>
                     ))}

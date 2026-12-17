@@ -3,6 +3,7 @@ import type { Ecriture, PageEcriture } from '@sigp/contracts';
 import { ErreurMetier } from '@sigp/shared-kernel';
 
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
+import { jour } from '../socle/jour.js';
 
 /** Écritures comptables (US-057 T1 lecture). */
 @Injectable()
@@ -55,7 +56,7 @@ export class EcrituresService {
       dateComptable:
         r['date_comptable'] instanceof Date
           ? r['date_comptable'].toISOString().slice(0, 10)
-          : String(r['date_comptable']).slice(0, 10),
+          : jour(r['date_comptable']),
       periodeId: String(r['periode_id']),
       journal: String(r['journal']),
       libelle: String(r['libelle']),

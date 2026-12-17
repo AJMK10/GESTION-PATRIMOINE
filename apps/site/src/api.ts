@@ -13,7 +13,10 @@ export interface Offre {
   avantages: string[];
   surDevis: boolean;
   miseEnAvant: boolean;
+  clientele: string[];
 }
+
+export type Fournisseur = 'google' | 'microsoft';
 
 export interface Pays {
   code: string;
@@ -71,6 +74,14 @@ async function appeler<T>(chemin: string, init?: RequestInit, base = '/api/v1/pu
 export const api = {
   offres: () => appeler<Offre[]>('/offres'),
   pays: () => appeler<Pays[]>('/pays'),
+  /** Comptes extérieurs proposés : google, microsoft. */
+  connexions: () => appeler<{ fournisseurs: Fournisseur[] }>('/connexions'),
+  /** Compte déjà prouvé par Google ou Microsoft (jeton reçu au retour). */
+  compte: (jeton: string) =>
+    appeler<{ email: string; prenom: string; nom: string }>('/inscriptions/compte', {
+      method: 'POST',
+      body: JSON.stringify({ jeton }),
+    }),
   inscrire: (corps: Record<string, unknown>) =>
     appeler<ResultatInscription>('/inscriptions', { method: 'POST', body: JSON.stringify(corps) }),
   demanderDemo: (corps: Record<string, unknown>) =>

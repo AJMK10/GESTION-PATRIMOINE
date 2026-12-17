@@ -79,6 +79,7 @@ export function ecritureAutoriseeEnLectureSeule(chemin: string): boolean {
   return (
     chemin.startsWith('/api/v1/abonnement') ||
     chemin.startsWith('/api/v1/plateforme') ||
+    chemin.startsWith('/api/v1/assistance') ||
     chemin.startsWith('/auth/') ||
     chemin.startsWith('/api/v1/moi')
   );

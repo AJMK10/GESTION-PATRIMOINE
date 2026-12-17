@@ -3,6 +3,7 @@ import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 're
 import {
   api,
   ErreurApi,
+  type Fournisseur,
   nombre,
   type Offre,
   type Pays,
@@ -10,6 +11,7 @@ import {
   type ResultatInscription,
   URL_APPLICATION,
 } from './api.js';
+import { CadreConnexion } from './cadre-connexion.js';
 import { type PageLegale, PageLegaleVue } from './legal.js';
 import { PageMobile, SectionMobile } from './mobile.js';
 import {
@@ -73,9 +75,11 @@ export function Site() {
       .catch(() => setErreurOffres('Les tarifs n’ont pas pu être chargés. Réessayez dans un instant.'));
   }, []);
 
+  // Inscription et activation : page plein écran, sans le menu du site, comme la connexion.
+  const pleinEcran = route.page === 'inscription' || route.page === 'activation';
   return (
     <>
-      <EnTete page={route.page} />
+      {!pleinEcran && <EnTete page={route.page} />}
       <main>
         {route.page === 'accueil' && <Accueil offres={offres} />}
         {route.page === 'fonctionnalites' && <Fonctionnalites />}
@@ -86,6 +90,7 @@ export function Site() {
             offres={offres}
             offreInitiale={route.params.get('offre')}
             periodiciteInitiale={route.params.get('periodicite')}
+            jeton={route.params.get('jeton')}
           />
         )}
         {route.page === 'demo' && <Demo offreInitiale={route.params.get('offre')} />}
@@ -99,7 +104,7 @@ export function Site() {
           <PageLegaleVue page={route.page} />
         )}
       </main>
-      <PiedDePage />
+      {!pleinEcran && <PiedDePage />}
     </>
   );
 }
@@ -471,7 +476,28 @@ function Fonctionnalites() {
 
 /* ------------------------------------------------------------------ Tarifs */
 
-function Bascule({ valeur, onChange }: { valeur: Periodicite; onChange: (p: Periodicite) => void }) {
+/** Ce que fait gagner le paiement à l'année : « 2 mois offerts », « -12 % », ou rien. */
+function economieAnnuelle(o: Offre | undefined): string | null {
+  if (!o?.prixMensuel || !o.prixAnnuel) return null;
+  const mois = 12 - o.prixAnnuel / o.prixMensuel;
+  if (mois <= 0) return null;
+  if (Number.isInteger(mois)) return `${mois} mois offert${mois > 1 ? 's' : ''}`;
+  const pourcent = Math.floor((mois / 12) * 100);
+  return pourcent > 0 ? `-${pourcent} %` : null;
+}
+
+function Bascule({
+  valeur,
+  onChange,
+  offres,
+}: {
+  valeur: Periodicite;
+  onChange: (p: Periodicite) => void;
+  offres: Offre[];
+}) {
+  // L'avantage n'est annoncé que s'il vaut pour toutes les offres affichées.
+  const economies = new Set(offres.filter((o) => !o.surDevis).map(economieAnnuelle));
+  const cadeau = economies.size === 1 ? [...economies][0] : null;
   return (
     <div className="bascule" role="radiogroup" aria-label="Périodicité de facturation">
       {(['MENSUELLE', 'ANNUELLE'] as const).map((p) => (
@@ -484,7 +510,7 @@ function Bascule({ valeur, onChange }: { valeur: Periodicite; onChange: (p: Peri
           onClick={() => onChange(p)}
         >
           {p === 'MENSUELLE' ? 'Mensuel' : 'Annuel'}
-          {p === 'ANNUELLE' && <span className="badge-eco">2 mois offerts</span>}
+          {p === 'ANNUELLE' && cadeau && <span className="badge-eco">{cadeau}</span>}
         </button>
       ))}
     </div>
@@ -500,6 +526,7 @@ function GrilleOffres({
   periodicite: Periodicite;
   compacte?: boolean;
 }) {
+  const [particulier, setParticulier] = useState(false);
   if (offres.length === 0) {
     return (
       <div className="grille-offres squelette" aria-busy="true">
@@ -509,49 +536,66 @@ function GrilleOffres({
       </div>
     );
   }
+  const visibles = offres.filter((o) => o.clientele.includes('PARTICULIER') === particulier);
   return (
-    <div className="grille-offres">
-      {offres.map((o) => {
-        const montant = periodicite === 'ANNUELLE' ? o.prixAnnuel : o.prixMensuel;
-        return (
-          <article key={o.code} className={o.miseEnAvant ? 'carte-offre en-avant' : 'carte-offre'}>
-            {o.miseEnAvant && <span className="ruban">Le plus choisi</span>}
-            <h3>{o.libelle}</h3>
-            <p className="accroche">{o.accroche}</p>
-            <div className="montant">
-              {o.surDevis || montant === null ? (
-                <strong>Sur devis</strong>
-              ) : (
-                <>
-                  <strong>{nombre(montant)}</strong>
-                  <span>FCFA HT / {periodicite === 'ANNUELLE' ? 'an' : 'mois'}</span>
-                </>
+    <>
+      <div className="bascule bascule-clientele" role="radiogroup" aria-label="Vous êtes">
+        {[false, true].map((p) => (
+          <button
+            key={String(p)}
+            type="button"
+            role="radio"
+            aria-checked={particulier === p}
+            className={particulier === p ? 'actif' : undefined}
+            onClick={() => setParticulier(p)}
+          >
+            {p ? 'Particuliers' : 'Entreprises et organisations'}
+          </button>
+        ))}
+      </div>
+      <div className={particulier ? 'grille-offres grille-particulier' : 'grille-offres'}>
+        {visibles.map((o) => {
+          const montant = periodicite === 'ANNUELLE' ? o.prixAnnuel : o.prixMensuel;
+          return (
+            <article key={o.code} className={o.miseEnAvant ? 'carte-offre en-avant' : 'carte-offre'}>
+              {o.miseEnAvant && <span className="ruban">Le plus choisi</span>}
+              <h3>{o.libelle}</h3>
+              <p className="accroche">{o.accroche}</p>
+              <div className="montant">
+                {o.surDevis || montant === null ? (
+                  <strong>Sur devis</strong>
+                ) : (
+                  <>
+                    <strong>{nombre(montant)}</strong>
+                    <span>FCFA HT / {periodicite === 'ANNUELLE' ? 'an' : 'mois'}</span>
+                  </>
+                )}
+              </div>
+              {!o.surDevis && periodicite === 'ANNUELLE' && o.prixMensuel !== null && (
+                <p className="equivalent">soit {prix(Math.round((o.prixAnnuel ?? 0) / 12))} / mois</p>
               )}
-            </div>
-            {!o.surDevis && periodicite === 'ANNUELLE' && o.prixMensuel !== null && (
-              <p className="equivalent">soit {prix(Math.round((o.prixAnnuel ?? 0) / 12))} / mois</p>
-            )}
-            {o.surDevis ? (
-              <a href={`#/demo?offre=${o.code}`} className="bouton bouton-secondaire bouton-large">
-                Nous contacter
-              </a>
-            ) : (
-              <a
-                href={`#/inscription?offre=${o.code}&periodicite=${periodicite}`}
-                className={`bouton bouton-large ${o.miseEnAvant ? 'bouton-primaire' : 'bouton-secondaire'}`}
-              >
-                Essayer 14 jours
-              </a>
-            )}
-            <ul className="liste-coches">
-              {(compacte ? o.avantages.slice(0, 4) : o.avantages).map((a) => (
-                <li key={a}>{a}</li>
-              ))}
-            </ul>
-          </article>
-        );
-      })}
-    </div>
+              {o.surDevis ? (
+                <a href={`#/demo?offre=${o.code}`} className="bouton bouton-secondaire bouton-large">
+                  Nous contacter
+                </a>
+              ) : (
+                <a
+                  href={`#/inscription?offre=${o.code}&periodicite=${periodicite}`}
+                  className={`bouton bouton-large ${o.miseEnAvant ? 'bouton-primaire' : 'bouton-secondaire'}`}
+                >
+                  Essayer 14 jours
+                </a>
+              )}
+              <ul className="liste-coches">
+                {(compacte ? o.avantages.slice(0, 4) : o.avantages).map((a) => (
+                  <li key={a}>{a}</li>
+                ))}
+              </ul>
+            </article>
+          );
+        })}
+      </div>
+    </>
   );
 }
 
@@ -603,6 +647,7 @@ const FAQ: Array<[string, string]> = [
 
 function Tarifs({ offres, erreur }: { offres: Offre[]; erreur: string | null }) {
   const [periodicite, setPeriodicite] = useState<Periodicite>('MENSUELLE');
+  const professionnelles = offres.filter((o) => !o.clientele.includes('PARTICULIER'));
   return (
     <>
       <section className="section entete-page">
@@ -613,7 +658,7 @@ function Tarifs({ offres, erreur }: { offres: Offre[]; erreur: string | null }) 
             Le prix dépend du nombre de biens que vous gérez. Tous les plans incluent l’hébergement, les mises
             à jour et le support.
           </p>
-          <Bascule valeur={periodicite} onChange={setPeriodicite} />
+          <Bascule valeur={periodicite} onChange={setPeriodicite} offres={offres} />
         </div>
       </section>
       <section className="section section-serree">
@@ -628,13 +673,13 @@ function Tarifs({ offres, erreur }: { offres: Offre[]; erreur: string | null }) 
       {offres.length > 0 && (
         <section className="section">
           <div className="conteneur">
-            <h2 className="centre">Comparer les offres</h2>
+            <h2 className="centre">Comparer les offres pour entreprises et organisations</h2>
             <div className="tableau-defilant">
               <table className="comparaison">
                 <thead>
                   <tr>
                     <th scope="col">Fonctionnalité</th>
-                    {offres.map((o) => (
+                    {professionnelles.map((o) => (
                       <th key={o.code} scope="col" className={o.miseEnAvant ? 'en-avant' : undefined}>
                         {o.libelle}
                       </th>
@@ -645,7 +690,7 @@ function Tarifs({ offres, erreur }: { offres: Offre[]; erreur: string | null }) 
                   {LIGNES_COMPARAISON.map(([libelle, valeur]) => (
                     <tr key={libelle}>
                       <th scope="row">{libelle}</th>
-                      {offres.map((o) => {
+                      {professionnelles.map((o) => {
                         const v = valeur(o);
                         return (
                           <td key={o.code} className={o.miseEnAvant ? 'en-avant' : undefined}>
@@ -716,6 +761,49 @@ function Champ({
 }
 
 /** Activation d'un compte invité (#/activation?identifiant=…&jeton=…) : l'invité choisit son mot de passe. */
+/** Mot de passe choisi : on peut l'afficher, et les règles se cochent pendant la saisie. */
+function ChampMotDePasse({
+  valeur,
+  onChange,
+  erreur,
+}: {
+  valeur: string;
+  onChange: (v: string) => void;
+  erreur?: string | undefined;
+}) {
+  const [visible, setVisible] = useState(false);
+  const regles: Array<[string, boolean]> = [
+    ['12 caractères', valeur.length >= 12],
+    ['une lettre', /[A-Za-z]/.test(valeur)],
+    ['un chiffre', /[0-9]/.test(valeur)],
+  ];
+  return (
+    <div className="mot-de-passe">
+      <Champ libelle="Mot de passe" erreur={erreur}>
+        <input
+          name="motDePasse"
+          type={visible ? 'text' : 'password'}
+          value={valeur}
+          onChange={(e) => onChange(e.target.value)}
+          required
+          minLength={12}
+          autoComplete="new-password"
+        />
+      </Champ>
+      <button type="button" className="lien-bouton" onClick={() => setVisible((v) => !v)}>
+        {visible ? 'Cacher' : 'Afficher'}
+      </button>
+      <ul className="regles" aria-label="Le mot de passe doit avoir">
+        {regles.map(([texte, ok]) => (
+          <li key={texte} className={ok ? 'ok' : undefined}>
+            <span aria-hidden>{ok ? '✓' : '○'}</span> {texte}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function Activation({ identifiant, jeton }: { identifiant: string; jeton: string }) {
   const [motDePasse, setMotDePasse] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -748,22 +836,22 @@ function Activation({ identifiant, jeton }: { identifiant: string; jeton: string
 
   if (!identifiant || !jeton) {
     return (
-      <section className="section">
-        <div className="conteneur etroit carte-succes">
+      <CadreConnexion logo={<Logo />}>
+        <div className="cadre-message">
           <h1>Lien d’activation incomplet</h1>
           <p>
             Ouvrez le lien reçu par e-mail tel quel, ou demandez une nouvelle invitation à votre
             administrateur.
           </p>
         </div>
-      </section>
+      </CadreConnexion>
     );
   }
 
   if (active) {
     return (
-      <section className="section">
-        <div className="conteneur etroit carte-succes">
+      <CadreConnexion logo={<Logo />}>
+        <div className="cadre-message">
           <div className="icone-succes" aria-hidden>
             ✓
           </div>
@@ -776,55 +864,43 @@ function Activation({ identifiant, jeton }: { identifiant: string; jeton: string
             Se connecter à SIGP
           </a>
         </div>
-      </section>
+      </CadreConnexion>
     );
   }
 
   return (
-    <section className="section">
-      <div className="conteneur etroit">
-        <form className="formulaire carte-formulaire" onSubmit={(e) => void soumettre(e)} noValidate>
-          <p className="surtitre">Invitation</p>
-          <h1>Activez votre compte SIGP</h1>
-          <p className="chapo">
-            Choisissez votre mot de passe. Vous l’utiliserez sur le web et sur l’application mobile.
+    <CadreConnexion logo={<Logo />}>
+      <form className="formulaire" onSubmit={(e) => void soumettre(e)} noValidate>
+        <p className="surtitre">Invitation</p>
+        <h1>Activez votre compte SIGP</h1>
+        <p className="chapo">
+          Choisissez votre mot de passe. Vous l’utiliserez sur le web et sur l’application mobile.
+        </p>
+        {erreur && (
+          <p className="alerte" role="alert">
+            {erreur}
           </p>
-          {erreur && (
-            <p className="alerte" role="alert">
-              {erreur}
-            </p>
-          )}
-          <Champ libelle="Identifiant de connexion">
-            <input name="identifiant" value={identifiant} readOnly />
-          </Champ>
-          <Champ libelle="Mot de passe" aide="12 caractères minimum, avec lettres et chiffres.">
-            <input
-              name="motDePasse"
-              type="password"
-              value={motDePasse}
-              onChange={(e) => setMotDePasse(e.target.value)}
-              required
-              minLength={12}
-              autoComplete="new-password"
-            />
-          </Champ>
-          <Champ libelle="Confirmation du mot de passe">
-            <input
-              name="confirmation"
-              type="password"
-              value={confirmation}
-              onChange={(e) => setConfirmation(e.target.value)}
-              required
-              minLength={12}
-              autoComplete="new-password"
-            />
-          </Champ>
-          <button type="submit" className="bouton bouton-primaire bouton-large" disabled={envoi}>
-            {envoi ? 'Activation…' : 'Activer mon compte'}
-          </button>
-        </form>
-      </div>
-    </section>
+        )}
+        <Champ libelle="Identifiant de connexion">
+          <input name="identifiant" value={identifiant} readOnly />
+        </Champ>
+        <ChampMotDePasse valeur={motDePasse} onChange={setMotDePasse} />
+        <Champ libelle="Confirmation du mot de passe">
+          <input
+            name="confirmation"
+            type="password"
+            value={confirmation}
+            onChange={(e) => setConfirmation(e.target.value)}
+            required
+            minLength={12}
+            autoComplete="new-password"
+          />
+        </Champ>
+        <button type="submit" className="bouton bouton-primaire bouton-large" disabled={envoi}>
+          {envoi ? 'Activation…' : 'Activer mon compte'}
+        </button>
+      </form>
+    </CadreConnexion>
   );
 }
 
@@ -833,20 +909,79 @@ function erreursParChamp(e: unknown): Record<string, string> {
   return Object.fromEntries(e.champs.map((c) => [c.champ, c.message]));
 }
 
+const TYPES_CLIENT = [
+  { code: 'PARTICULIER', titre: 'Un particulier', sous: 'Mes biens et ceux de ma famille' },
+  { code: 'PRIVE', titre: 'Une entreprise', sous: 'Société, commerce, indépendant' },
+  { code: 'PUBLIC', titre: 'Une organisation', sous: 'Administration, association, ONG' },
+] as const;
+
+const CHAMPS_ETAPE_1 = ['typeOrganisation', 'organisation', 'pays', 'offre', 'periodicite'];
+
+/** Choix déjà faits, gardés pendant l'aller-retour chez Google ou Microsoft (jamais le mot de passe). */
+const CLE_BROUILLON = 'sigp-inscription';
+
+function ecrireBrouillon(v: Record<string, string>): void {
+  const garde = [...CHAMPS_ETAPE_1, 'telephone'].map((c) => [c, v[c] ?? '']);
+  sessionStorage.setItem(CLE_BROUILLON, JSON.stringify(Object.fromEntries(garde)));
+}
+
+function lireBrouillon(): Record<string, string> {
+  try {
+    return JSON.parse(sessionStorage.getItem(CLE_BROUILLON) ?? '{}') as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+/** Toujours montrés ; celui qui n'est pas encore en service porte la mention « Bientôt ». */
+const FOURNISSEURS: Fournisseur[] = ['google', 'microsoft'];
+
+function LogoFournisseur({ fournisseur }: { fournisseur: Fournisseur }) {
+  return fournisseur === 'google' ? (
+    <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden>
+      <path
+        fill="#EA4335"
+        d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+      />
+      <path
+        fill="#4285F4"
+        d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M10.53 28.59a14.5 14.5 0 0 1 0-9.18l-7.98-6.19a24 24 0 0 0 0 21.56l7.98-6.19z"
+      />
+      <path
+        fill="#34A853"
+        d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+      />
+    </svg>
+  ) : (
+    <svg viewBox="0 0 21 21" width="20" height="20" aria-hidden>
+      <path fill="#f25022" d="M0 0h10v10H0z" />
+      <path fill="#7fba00" d="M11 0h10v10H11z" />
+      <path fill="#00a4ef" d="M0 11h10v10H0z" />
+      <path fill="#ffb900" d="M11 11h10v10H11z" />
+    </svg>
+  );
+}
+
 function Inscription({
   offres,
   offreInitiale,
   periodiciteInitiale,
+  jeton,
 }: {
   offres: Offre[];
   offreInitiale: string | null;
   periodiciteInitiale: string | null;
+  /** Retour de Google ou Microsoft : compte déjà prouvé. */
+  jeton: string | null;
 }) {
-  const souscriptibles = useMemo(() => offres.filter((o) => !o.surDevis), [offres]);
   const [pays, setPays] = useState<Pays[]>([]);
   const [valeurs, setValeurs] = useState({
     organisation: '',
-    typeOrganisation: 'PRIVE',
+    typeOrganisation: offreInitiale?.toUpperCase() === 'PARTICULIER' ? 'PARTICULIER' : 'PRIVE',
     pays: 'CI',
     prenom: '',
     nom: '',
@@ -856,7 +991,13 @@ function Inscription({
     periodicite: periodiciteInitiale === 'ANNUELLE' ? 'ANNUELLE' : 'MENSUELLE',
     motDePasse: '',
     siteWeb: '',
+    ...(jeton ? lireBrouillon() : {}),
   });
+  /** Comptes extérieurs en service ; null tant que l'API n'a pas répondu. */
+  const [fournisseurs, setFournisseurs] = useState<Fournisseur[] | null>(null);
+  /** Adresse prouvée : ni e-mail ni mot de passe à saisir. */
+  const [compte, setCompte] = useState<string | null>(null);
+  const [etape, setEtape] = useState<1 | 2>(1);
   const [accepte, setAccepte] = useState(false);
   const [erreurs, setErreurs] = useState<Record<string, string>>({});
   const [erreurGenerale, setErreurGenerale] = useState<string | null>(null);
@@ -868,8 +1009,33 @@ function Inscription({
       .pays()
       .then(setPays)
       .catch(() => undefined);
+    api
+      .connexions()
+      .then((c) => setFournisseurs(c.fournisseurs))
+      .catch(() => setFournisseurs([]));
   }, []);
 
+  useEffect(() => {
+    if (!jeton) return;
+    api
+      .compte(jeton)
+      .then((c) => {
+        setCompte(c.email);
+        setValeurs((v) => ({ ...v, prenom: v.prenom || c.prenom, nom: v.nom || c.nom, email: c.email }));
+      })
+      .catch((e) => setErreurGenerale(e instanceof Error ? e.message : 'Recommencez la connexion.'));
+  }, [jeton]);
+
+  function continuerAvec(f: Fournisseur) {
+    ecrireBrouillon(valeurs);
+    window.location.href = `${URL_APPLICATION}/auth/connexion?force=1&origine=inscription&fournisseur=${f}`;
+  }
+
+  const particulier = valeurs.typeOrganisation === 'PARTICULIER';
+  const souscriptibles = useMemo(
+    () => offres.filter((o) => !o.surDevis && o.clientele.includes(valeurs.typeOrganisation)),
+    [offres, valeurs.typeOrganisation],
+  );
   const offre =
     souscriptibles.find((o) => o.code === valeurs.offre) ?? souscriptibles[1] ?? souscriptibles[0];
   const maj = (champ: keyof typeof valeurs) => (e: { target: { value: string } }) =>
@@ -879,6 +1045,15 @@ function Inscription({
     e.preventDefault();
     setErreurs({});
     setErreurGenerale(null);
+    if (etape === 1) {
+      if (!particulier && valeurs.organisation.trim().length < 2) {
+        setErreurs({ organisation: 'Indiquez le nom.' });
+        return;
+      }
+      setEtape(2);
+      window.scrollTo({ top: 0 });
+      return;
+    }
     setEnvoi(true);
     try {
       const r = await api.inscrire({
@@ -886,11 +1061,15 @@ function Inscription({
         offre: offre?.code ?? valeurs.offre,
         telephone: valeurs.telephone || undefined,
         accepteConditions: accepte,
+        ...(compte ? { jeton } : {}),
       });
       setResultat(r);
       window.scrollTo({ top: 0 });
     } catch (err) {
-      setErreurs(erreursParChamp(err));
+      const champs = erreursParChamp(err);
+      setErreurs(champs);
+      // L'erreur porte sur la première étape : on y revient pour la montrer.
+      if (CHAMPS_ETAPE_1.some((c) => champs[c])) setEtape(1);
       setErreurGenerale(err instanceof Error ? err.message : 'Inscription impossible pour le moment.');
     } finally {
       setEnvoi(false);
@@ -899,8 +1078,8 @@ function Inscription({
 
   if (resultat) {
     return (
-      <section className="section">
-        <div className="conteneur etroit carte-succes">
+      <CadreConnexion logo={<Logo />}>
+        <div className="cadre-message">
           <div className="icone-succes" aria-hidden>
             ✓
           </div>
@@ -932,70 +1111,98 @@ function Inscription({
             Accéder à mon espace
           </a>
           <p className="mention">
-            À votre première connexion, nous vous enverrons un lien pour confirmer votre adresse e-mail.
+            {compte
+              ? 'Connectez-vous avec le même bouton Google ou Microsoft. Pour l’application mobile d’inventaire, choisissez un mot de passe avec « Mot de passe oublié ? ».'
+              : 'À votre première connexion, nous vous enverrons un lien pour confirmer votre adresse e-mail.'}{' '}
             Conservez votre code client : il vous sera demandé par le support.
           </p>
         </div>
-      </section>
+      </CadreConnexion>
     );
   }
 
   return (
-    <section className="section">
-      <div className="conteneur grille-inscription">
-        <div className="colonne-argument">
-          <p className="surtitre">Essai gratuit 14 jours</p>
-          <h1>Créez votre espace SIGP</h1>
-          <p className="chapo">Sans carte bancaire. Votre espace est prêt en quelques secondes.</p>
-          {offre && (
-            <div className="resume-offre">
-              <div className="resume-entete">
-                <span>Offre {offre.libelle}</span>
-                <strong>
-                  {valeurs.periodicite === 'ANNUELLE'
-                    ? `${prix(offre.prixAnnuel ?? 0)} / an`
-                    : `${prix(offre.prixMensuel ?? 0)} / mois`}
-                </strong>
-              </div>
-              <ul className="liste-coches">
-                {offre.avantages.map((a) => (
-                  <li key={a}>{a}</li>
-                ))}
-              </ul>
-              <p className="mention">Aucun prélèvement pendant l’essai. Prix HT.</p>
-            </div>
-          )}
+    <CadreConnexion logo={<Logo />}>
+      <form className="formulaire" onSubmit={(e) => void soumettre(e)} noValidate>
+        <div>
+          <h1>Créez votre espace</h1>
+          <p className="cadre-chapo">Essai gratuit 14 jours, sans carte bancaire.</p>
         </div>
-
-        <form className="formulaire carte-formulaire" onSubmit={(e) => void soumettre(e)} noValidate>
-          {erreurGenerale && (
-            <p className="alerte" role="alert">
-              {erreurGenerale}
-            </p>
-          )}
-          <fieldset>
-            <legend>Votre organisation</legend>
-            <Champ libelle="Nom de l’organisation" erreur={erreurs['organisation']}>
-              <input
-                name="organisation"
-                value={valeurs.organisation}
-                onChange={maj('organisation')}
-                required
-                maxLength={150}
-                autoComplete="organization"
-              />
-            </Champ>
-            <div className="deux-colonnes">
-              <Champ libelle="Type" erreur={erreurs['typeOrganisation']}>
-                <select
-                  name="typeOrganisation"
-                  value={valeurs.typeOrganisation}
-                  onChange={maj('typeOrganisation')}
-                >
-                  <option value="PRIVE">Entreprise privée</option>
-                  <option value="PUBLIC">Administration / établissement public</option>
-                </select>
+        {compte ? (
+          <p className="compte-prouve">
+            <span aria-hidden>✓</span> Compte <strong>{compte}</strong> reconnu. Complétez votre espace.
+          </p>
+        ) : (
+          etape === 1 &&
+          fournisseurs && (
+            <div className="fournisseurs">
+              {FOURNISSEURS.map((f) => {
+                const nom = f === 'google' ? 'Google' : 'Microsoft';
+                const pret = fournisseurs.includes(f);
+                return (
+                  <button key={f} type="button" disabled={!pret} onClick={() => continuerAvec(f)}>
+                    <LogoFournisseur fournisseur={f} />
+                    {pret ? `S’inscrire avec ${nom}` : nom}
+                    {!pret && <small>Bientôt</small>}
+                  </button>
+                );
+              })}
+              <p className="ou">ou avec votre e-mail</p>
+            </div>
+          )
+        )}
+        <ol className="etapes-inscription">
+          <li className={etape === 2 ? 'faite' : 'active'} aria-current={etape === 1 ? 'step' : undefined}>
+            <span>{etape === 2 ? '✓' : 1}</span> Votre espace
+          </li>
+          <li className={etape === 2 ? 'active' : undefined} aria-current={etape === 2 ? 'step' : undefined}>
+            <span>2</span> Votre compte
+          </li>
+        </ol>
+        {erreurGenerale && (
+          <p className="alerte" role="alert">
+            {erreurGenerale}
+          </p>
+        )}
+        {etape === 1 && (
+          <fieldset key="espace" className="etape-inscription">
+            <legend>Vous êtes</legend>
+            <div className="choix-type" role="radiogroup" aria-label="Vous êtes">
+              {TYPES_CLIENT.map((c) => (
+                <label key={c.code} className={valeurs.typeOrganisation === c.code ? 'actif' : undefined}>
+                  <input
+                    type="radio"
+                    name="typeOrganisation"
+                    value={c.code}
+                    checked={valeurs.typeOrganisation === c.code}
+                    onChange={maj('typeOrganisation')}
+                  />
+                  <span>
+                    <strong>{c.titre}</strong>
+                    <small>{c.sous}</small>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {erreurs['typeOrganisation'] && <p className="alerte">{erreurs['typeOrganisation']}</p>}
+            {!particulier && (
+              <Champ
+                libelle={
+                  valeurs.typeOrganisation === 'PUBLIC' ? 'Nom de l’organisation' : 'Nom de l’entreprise'
+                }
+                erreur={erreurs['organisation']}
+              >
+                <input
+                  name="organisation"
+                  value={valeurs.organisation}
+                  onChange={maj('organisation')}
+                  required
+                  maxLength={150}
+                  autoComplete="organization"
+                />
               </Champ>
+            )}
+            <div className={particulier ? undefined : 'deux-colonnes'}>
               <Champ libelle="Pays" erreur={erreurs['pays']} aide="Autre pays ? Demandez une démo.">
                 <select name="pays" value={valeurs.pays} onChange={maj('pays')}>
                   {(pays.length ? pays : [{ code: 'CI', libelle: 'Côte d’Ivoire', devise: 'XOF' }]).map(
@@ -1007,27 +1214,49 @@ function Inscription({
                   )}
                 </select>
               </Champ>
+              {!particulier && (
+                <Champ libelle="Offre" erreur={erreurs['offre']}>
+                  <select name="offre" value={offre?.code ?? valeurs.offre} onChange={maj('offre')}>
+                    {souscriptibles.map((o) => (
+                      <option key={o.code} value={o.code}>
+                        {o.libelle}
+                      </option>
+                    ))}
+                  </select>
+                </Champ>
+              )}
             </div>
-            <div className="deux-colonnes">
-              <Champ libelle="Offre" erreur={erreurs['offre']}>
-                <select name="offre" value={offre?.code ?? valeurs.offre} onChange={maj('offre')}>
-                  {souscriptibles.map((o) => (
-                    <option key={o.code} value={o.code}>
-                      {o.libelle} — {o.plafondBiens ? `${nombre(o.plafondBiens)} biens` : 'illimité'}
-                    </option>
+            <Champ libelle="Facturation" erreur={erreurs['periodicite']}>
+              <select name="periodicite" value={valeurs.periodicite} onChange={maj('periodicite')}>
+                <option value="MENSUELLE">Mensuelle</option>
+                <option value="ANNUELLE">
+                  Annuelle{economieAnnuelle(offre) && ` (${economieAnnuelle(offre)})`}
+                </option>
+              </select>
+            </Champ>
+            {offre && (
+              <details className="resume-offre">
+                <summary>
+                  <span>Offre {offre.libelle}</span>
+                  <strong>
+                    {valeurs.periodicite === 'ANNUELLE'
+                      ? `${prix(offre.prixAnnuel ?? 0)} / an`
+                      : `${prix(offre.prixMensuel ?? 0)} / mois`}
+                  </strong>
+                </summary>
+                <ul className="liste-coches">
+                  {offre.avantages.map((a) => (
+                    <li key={a}>{a}</li>
                   ))}
-                </select>
-              </Champ>
-              <Champ libelle="Facturation" erreur={erreurs['periodicite']}>
-                <select name="periodicite" value={valeurs.periodicite} onChange={maj('periodicite')}>
-                  <option value="MENSUELLE">Mensuelle</option>
-                  <option value="ANNUELLE">Annuelle (2 mois offerts)</option>
-                </select>
-              </Champ>
-            </div>
+                </ul>
+                <p className="mention">Aucun prélèvement pendant l’essai. Prix HT.</p>
+              </details>
+            )}
           </fieldset>
-          <fieldset>
-            <legend>Votre compte administrateur</legend>
+        )}
+        {etape === 2 && (
+          <fieldset key="compte" className="etape-inscription">
+            <legend>{particulier ? 'Vous' : 'Votre compte administrateur'}</legend>
             <div className="deux-colonnes">
               <Champ libelle="Prénom" erreur={erreurs['prenom']}>
                 <input
@@ -1050,21 +1279,23 @@ function Inscription({
                 />
               </Champ>
             </div>
-            <Champ
-              libelle="E-mail professionnel"
-              erreur={erreurs['email']}
-              aide="Ce sera votre identifiant de connexion."
-            >
-              <input
-                name="email"
-                type="email"
-                value={valeurs.email}
-                onChange={maj('email')}
-                required
-                maxLength={200}
-                autoComplete="email"
-              />
-            </Champ>
+            {!compte && (
+              <Champ
+                libelle={particulier ? 'E-mail' : 'E-mail professionnel'}
+                erreur={erreurs['email']}
+                aide="Ce sera votre identifiant de connexion."
+              >
+                <input
+                  name="email"
+                  type="email"
+                  value={valeurs.email}
+                  onChange={maj('email')}
+                  required
+                  maxLength={200}
+                  autoComplete="email"
+                />
+              </Champ>
+            )}
             <Champ libelle="Téléphone (facultatif)" erreur={erreurs['telephone']}>
               <input
                 name="telephone"
@@ -1076,60 +1307,64 @@ function Inscription({
                 placeholder="+225 07 00 00 00 00"
               />
             </Champ>
-            <Champ
-              libelle="Mot de passe"
-              erreur={erreurs['motDePasse']}
-              aide="12 caractères minimum, avec lettres et chiffres."
-            >
-              <input
-                name="motDePasse"
-                type="password"
-                value={valeurs.motDePasse}
-                onChange={maj('motDePasse')}
-                required
-                minLength={12}
-                autoComplete="new-password"
+            {!compte && (
+              <ChampMotDePasse
+                valeur={valeurs.motDePasse}
+                onChange={(v) => setValeurs((x) => ({ ...x, motDePasse: v }))}
+                erreur={erreurs['motDePasse']}
               />
-            </Champ>
-          </fieldset>
-          {/* Champ piège anti-robots : invisible pour les humains. */}
-          <input
-            className="piege"
-            tabIndex={-1}
-            autoComplete="off"
-            aria-hidden
-            name="siteWeb"
-            value={valeurs.siteWeb}
-            onChange={maj('siteWeb')}
-          />
-          <label className={erreurs['accepteConditions'] ? 'case en-erreur' : 'case'}>
+            )}
+
+            {/* Champ piège anti-robots : invisible pour les humains. */}
             <input
-              type="checkbox"
-              name="accepteConditions"
-              checked={accepte}
-              onChange={(e) => setAccepte(e.target.checked)}
+              className="piege"
+              tabIndex={-1}
+              autoComplete="off"
+              aria-hidden
+              name="siteWeb"
+              value={valeurs.siteWeb}
+              onChange={maj('siteWeb')}
             />
-            <span>
-              J’accepte les{' '}
-              <a href="#/cgu" target="_blank" rel="noopener">
-                conditions générales d’utilisation et de vente
-              </a>{' '}
-              et la{' '}
-              <a href="#/confidentialite" target="_blank" rel="noopener">
-                politique de confidentialité
-              </a>
-              .
-            </span>
-          </label>
-          <button type="submit" className="bouton bouton-primaire bouton-large" disabled={envoi}>
-            {envoi ? 'Création de votre espace…' : 'Créer mon espace gratuitement'}
+            <label className={erreurs['accepteConditions'] ? 'case en-erreur' : 'case'}>
+              <input
+                type="checkbox"
+                name="accepteConditions"
+                checked={accepte}
+                onChange={(e) => setAccepte(e.target.checked)}
+              />
+              <span>
+                J’accepte les{' '}
+                <a href="#/cgu" target="_blank" rel="noopener">
+                  conditions générales d’utilisation et de vente
+                </a>{' '}
+                et la{' '}
+                <a href="#/confidentialite" target="_blank" rel="noopener">
+                  politique de confidentialité
+                </a>
+                .
+              </span>
+            </label>
+          </fieldset>
+        )}
+        <div className="actions-inscription">
+          {etape === 2 && (
+            <button type="button" className="bouton bouton-secondaire" onClick={() => setEtape(1)}>
+              Retour
+            </button>
+          )}
+          <button type="submit" className="bouton bouton-primaire" disabled={envoi}>
+            {etape === 1
+              ? 'Continuer'
+              : envoi
+                ? 'Création de votre espace…'
+                : 'Créer mon espace gratuitement'}
           </button>
-          <p className="mention centre">
-            Déjà client ? <a href={URL_APPLICATION}>Se connecter</a>
-          </p>
-        </form>
-      </div>
-    </section>
+        </div>
+        <p className="mention centre">
+          Déjà client ? <a href={URL_APPLICATION}>Se connecter</a>
+        </p>
+      </form>
+    </CadreConnexion>
   );
 }
 

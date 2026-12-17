@@ -14,12 +14,16 @@ export interface IdentiteConnectee {
   identifiant: string;
   /** Adresse prouvée par le fournisseur d'identité ; null si elle n'est pas vérifiée. */
   emailVerifie: string | null;
+  prenom: string;
+  nom: string;
   jetonRafraichissement?: string;
 }
 
 export function emailVerifie(claims: Record<string, unknown> | undefined): string | null {
   return claims?.['email_verified'] === true && typeof claims['email'] === 'string' ? claims['email'] : null;
 }
+
+const texte = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 @Injectable()
 export class OidcService implements OnModuleInit {
@@ -54,7 +58,9 @@ export class OidcService implements OnModuleInit {
     }
   }
 
-  async preparerConnexion(options: { forcerFormulaire?: boolean } = {}): Promise<DemandeDeConnexion> {
+  async preparerConnexion(
+    options: { forcerFormulaire?: boolean; fournisseur?: string } = {},
+  ): Promise<DemandeDeConnexion> {
     const state = client.randomState();
     const verificateur = client.randomPKCECodeVerifier();
     const defi = await client.calculatePKCECodeChallenge(verificateur);
@@ -65,6 +71,8 @@ export class OidcService implements OnModuleInit {
       code_challenge: defi,
       code_challenge_method: 'S256',
       ...(options.forcerFormulaire ? { prompt: 'login' } : {}),
+      // Keycloak ouvre directement la page du fournisseur, sans passer par son formulaire.
+      ...(options.fournisseur ? { kc_idp_hint: options.fournisseur } : {}),
     });
     return { url, state, verificateur };
   }
@@ -83,6 +91,8 @@ export class OidcService implements OnModuleInit {
     return {
       identifiant,
       emailVerifie: emailVerifie(claims),
+      prenom: texte(claims?.['given_name']),
+      nom: texte(claims?.['family_name']),
       ...(jetons.refresh_token ? { jetonRafraichissement: jetons.refresh_token } : {}),
     };
   }

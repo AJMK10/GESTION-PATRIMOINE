@@ -214,11 +214,8 @@ export function PanierMouvements({ entiteId }: Proprietes) {
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Panier de mouvements</h1>
-            <p>
-              Scannez ou saisissez des codes, vérifiez leur éligibilité, puis générez le procès-verbal de
-              mouvement.
-            </p>
+            <h1>Plusieurs biens à la fois</h1>
+            <p>Scannez ou tapez les codes des biens, puis affectez-les ou déplacez-les ensemble.</p>
           </div>
         </div>
         <div className="ak-card-body">
@@ -292,7 +289,7 @@ export function PanierMouvements({ entiteId }: Proprietes) {
             </table>
           )}
 
-          <h3 style={{ marginTop: '1.5rem' }}>Conversion</h3>
+          <h3 style={{ marginTop: '1.5rem' }}>Que faire de ces biens ?</h3>
           <div className="filtre-ligne">
             <select
               value={operation}

@@ -20,6 +20,7 @@ import type {
   DemandeImpressionEtiquettes,
   LotConfirmationsEtiquetage,
   ModificationBien,
+  CarteBiens,
   PageBienResume,
   PageEvenementHistorique,
   ResultatLot,
@@ -46,12 +47,22 @@ import {
   type ContexteEntite,
 } from '../../socle/identite/entite-de-travail.js';
 import { BiensService } from './biens.service.js';
+import { CarteBiensService } from './carte-biens.service.js';
 
 /** Biens, étiquetage (US-023), liste (US-027), composants (US-025), modification (US-029). */
 @Controller('api/v1/biens')
 @UseGuards(GardeAuthentification)
 export class BiensController {
-  constructor(@Inject(BiensService) private readonly biens: BiensService) {}
+  constructor(
+    @Inject(BiensService) private readonly biens: BiensService,
+    @Inject(CarteBiensService) private readonly carteBiens: CarteBiensService,
+  ) {}
+
+  @Get('carte')
+  @PermissionExigee('bien:lire')
+  async carte(@EntiteDeTravail(false) contexte: ContexteEntite): Promise<CarteBiens> {
+    return this.carteBiens.lire(contexte.entiteIds[0]!);
+  }
 
   @Get()
   @PermissionExigee('bien:lire')

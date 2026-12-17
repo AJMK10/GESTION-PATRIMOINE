@@ -14,6 +14,7 @@ import { type ContexteTrace, JournalService } from '../socle/audit/journal.servi
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { MoteurEcritures } from '../socle/comptabilite/moteur-ecritures.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
+import { jour } from '../socle/jour.js';
 
 /** Traitements de dotation (US-053 T1). */
 @Injectable()
@@ -461,7 +462,7 @@ export class TraitementsDotationService {
 
     let nb = 0;
     for (const ag of agregats.rows) {
-      const dateComptable = String(ag.date_fin).slice(0, 10);
+      const dateComptable = jour(ag.date_fin);
       const commun = {
         entiteId,
         categorieId: ag.categorie_id,

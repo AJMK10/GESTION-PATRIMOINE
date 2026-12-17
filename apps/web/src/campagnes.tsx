@@ -150,7 +150,7 @@ export function Campagnes({
   const [sites, setSites] = useState<Localisation[]>([]);
   const [siteId, setSiteId] = useState('');
   const [agents, setAgents] = useState<Agent[]>([]);
-  const [libelle, setLibelle] = useState('Inventaire démo site');
+  const [libelle, setLibelle] = useState('');
   const [debut, setDebut] = useState(dateEffetAujourdhui());
   const [fin, setFin] = useState(datePlusJours(14));
   const [campagneZones, setCampagneZones] = useState<CampagneInventaire | null>(null);
@@ -199,7 +199,7 @@ export function Campagnes({
   }, [campagneCibleId, campagnes]);
 
   function ouvrirModalCreation() {
-    setLibelle('Inventaire démo site');
+    setLibelle(`Inventaire ${new Date().getFullYear()}`);
     setDebut(dateEffetAujourdhui());
     setFin(datePlusJours(14));
     setModalOuvert(true);
@@ -732,11 +732,8 @@ export function Campagnes({
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Campagnes d’inventaire</h1>
-            <p>
-              Créez la campagne, découpez-la en zones, ouvrez-la, faites scanner les équipes, validez les
-              zones, rapprochez puis clôturez.
-            </p>
+            <h1>Inventaire</h1>
+            <p>Créez un inventaire, scannez les biens dans les bureaux, puis terminez-le.</p>
           </div>
           {peutCreer ? (
             <BoutonIcone
@@ -788,16 +785,13 @@ export function Campagnes({
           )}
           {campagnes.length === 0 ? (
             <div className="empty-state">
-              <strong>Aucune campagne active</strong>
-              <span>
-                Créez une campagne partielle sur le site KOPA, générez les zones (locaux), puis ouvrez et
-                scannez les biens EN_SERVICE.
-              </span>
+              <strong>Aucun inventaire en cours</strong>
+              <span>Créez un inventaire, puis scannez les biens bureau par bureau.</span>
               {peutCreer && (
                 <BoutonIcone
                   action="ajouter"
                   avecLibelle
-                  libelle="Créer la campagne démo"
+                  libelle="Créer un inventaire"
                   onClick={ouvrirModalCreation}
                 />
               )}

@@ -127,7 +127,7 @@ export function Ecritures({
       setMessage(
         tache.statut === 'ECHOUEE'
           ? 'Génération échouée — voir les tâches asynchrones.'
-          : 'Lot généré — téléchargez le CSV puis transmettez à l’ERP (DAF).',
+          : 'Fichier prêt : téléchargez-le, puis donnez-le à votre comptable.',
       );
       await charger();
     } catch (erreur: unknown) {
@@ -179,16 +179,12 @@ export function Ecritures({
         ifMatch: `"${lot.version ?? 0}"`,
         corps: { canal: 'TELECHARGEMENT_ERP' },
       });
-      setMessage(
-        `Lot ${apres.numero} transmis (statut ${apres.statut}). Suite : Exercices → clôturer la période.`,
-      );
+      setMessage(`Fichier ${apres.numero} transmis. Vous pouvez clôturer le mois dans Années comptables.`);
       await charger();
     } catch (erreur: unknown) {
       setMessage(erreur instanceof ErreurApi ? erreur.message : 'Transmission refusée.');
     }
   }
-
-  const lotPret = lots.find((l) => l.statut === 'GENERE');
 
   return (
     <div className="contenu">
@@ -196,10 +192,7 @@ export function Ecritures({
         <div className="ak-card-header">
           <div>
             <h1>Écritures comptables</h1>
-            <p>
-              Lots d’écritures à transmettre à votre logiciel comptable, après validation des amortissements
-              de l’exercice ouvert.
-            </p>
+            <p>Préparez les écritures à transmettre à votre logiciel comptable.</p>
           </div>
           <div className="actions-groupe">
             <BoutonIcone
@@ -216,7 +209,7 @@ export function Ecritures({
               <BoutonIcone
                 action="ajouter"
                 avecLibelle
-                libelle={enCours ? 'Génération…' : 'Générer un lot CSV'}
+                libelle={enCours ? 'Génération…' : 'Préparer le fichier'}
                 onClick={() => void genererLot()}
                 disabled={!debut || !fin}
               />
@@ -225,34 +218,6 @@ export function Ecritures({
         </div>
         <div className="ak-card-body">
           <AlerteFlash message={message} />
-
-          {onNaviguer && (
-            <p className="etat" style={{ marginBottom: '1rem' }}>
-              Parcours :{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('dotations')}
-              >
-                Amortissements
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('rapports', { code: 'E02' })}
-              >
-                États E02/E04
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('exercices')}
-              >
-                Exercices / clôture
-              </button>
-              {lotPret && peutTransmettre && <> — lot {lotPret.numero} prêt à transmettre.</>}
-            </p>
-          )}
 
           {peutGenerer && (
             <div className="toolbar-inline" style={{ marginBottom: '1rem' }}>
@@ -290,7 +255,7 @@ export function Ecritures({
             </div>
           )}
 
-          <h2>Lots d’export</h2>
+          <h2>Fichiers pour la comptabilité</h2>
           {lots.length > 0 && peutGenerer && (
             <div className="toolbar-inline" style={{ marginBottom: '0.75rem' }}>
               <label>
@@ -313,11 +278,11 @@ export function Ecritures({
           )}
           {lots.length === 0 ? (
             <div className="empty-state">
-              <strong>Aucun lot</strong>
+              <strong>Aucun fichier</strong>
               <span>
                 {ecritures.length === 0
-                  ? 'Aucune écriture VALIDEE à exporter — validez d’abord un calcul d’amortissements définitif.'
-                  : 'Générez le lot CSV sur la période de l’exercice ouvert, puis transmission ERP.'}
+                  ? 'Validez d’abord le calcul des amortissements.'
+                  : 'Choisissez les dates, puis préparez le fichier.'}
               </span>
               {ecritures.length === 0 && onNaviguer ? (
                 <BoutonIcone
@@ -388,7 +353,7 @@ export function Ecritures({
                           {peutTransmettre && l.statut === 'GENERE' && (
                             <BoutonIcone
                               action="ouvrir"
-                              title="Transmettre à l’ERP"
+                              title="Marquer comme transmis"
                               avecLibelle
                               libelle="Transmettre"
                               onClick={() => void transmettre(l)}
@@ -407,10 +372,7 @@ export function Ecritures({
           {ecritures.length === 0 ? (
             <div className="empty-state">
               <strong>Aucune écriture</strong>
-              <span>
-                Les écritures naissent des événements (Dotation validée, IEC, mouvement). Pas de saisie
-                manuelle.
-              </span>
+              <span>Les écritures se créent toutes seules, à chaque achat, amortissement ou sortie.</span>
               {onNaviguer && (
                 <BoutonIcone
                   action="ouvrir"

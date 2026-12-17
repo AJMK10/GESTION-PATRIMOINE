@@ -37,13 +37,13 @@ function prochaineEtapeDossier(d: DossierSortie, ex: ExecutionSortieResume | nul
     case 'EN_EXAMEN':
       return avisComplets(d) ? '3. Approuver le dossier' : '3. Avis + PV réforme';
     case 'APPROUVE':
-      if (ex?.statut === 'SOUMISE') return '5. Valider l’exécution (DAF)';
+      if (ex?.statut === 'SOUMISE') return '5. Valider la sortie';
       return !ex || ex.statut === 'BROUILLON' ? '4. Créer / soumettre l’exécution' : '4. Suivre l’exécution';
     case 'EXECUTE':
     case 'CLOTURE':
       return 'Terminé — voir registre Sorties';
     default:
-      if (ex?.statut === 'SOUMISE') return '5. Valider l’exécution (DAF)';
+      if (ex?.statut === 'SOUMISE') return '5. Valider la sortie';
       return d.statut;
   }
 }
@@ -57,7 +57,6 @@ type Proprietes = {
   peutValiderExecution?: boolean;
   /** Deep-link depuis une notification (dossierId, executionId). */
   filtresInitiaux?: Record<string, string>;
-  onNaviguer?: (vue: string, filtres?: Record<string, string>) => void;
 };
 
 const COMMISSION_DEMO = 'd1000000-0000-0000-0000-000000000001';
@@ -71,7 +70,6 @@ export function DossiersSortie({
   peutExecuter = false,
   peutValiderExecution = false,
   filtresInitiaux,
-  onNaviguer,
 }: Proprietes) {
   const [dossiers, setDossiers] = useState<DossierSortie[]>([]);
   const [commissions, setCommissions] = useState<CommissionReforme[]>([]);
@@ -434,11 +432,8 @@ export function DossiersSortie({
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Dossiers de sortie</h1>
-            <p>
-              Réforme, cession ou mise au rebut : création, examen en commission, procès-verbal, approbation,
-              exécution puis validation financière.
-            </p>
+            <h1>Ventes et mises au rebut</h1>
+            <p>Proposez la sortie d’un bien. Une autre personne l’approuve, puis le bien sort de la liste.</p>
           </div>
           {peutCreer && (
             <BoutonIcone
@@ -452,35 +447,6 @@ export function DossiersSortie({
 
         <div className="ak-card-body">
           <AlerteFlash message={message} />
-          {onNaviguer && (
-            <p className="etat" style={{ marginBottom: '1rem' }}>
-              Amont / aval :{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('campagnes')}
-              >
-                Campagnes
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('declarations-perte')}
-              >
-                Perte / vol
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('sorties')}
-              >
-                Sorties exécutées
-              </button>{' '}
-              <button type="button" className="bouton bouton-secondaire" onClick={() => onNaviguer('gmao')}>
-                GMAO
-              </button>
-            </p>
-          )}
           {commissions.length === 0 && (
             <p className="etat" style={{ marginBottom: '0.75rem' }}>
               Aucune commission active.{' '}
@@ -604,7 +570,7 @@ export function DossiersSortie({
                             {peutValiderExecution && ex?.statut === 'SOUMISE' && (
                               <BoutonIcone
                                 action="valider"
-                                title="Valider l’exécution (DAF)"
+                                title="Valider la sortie"
                                 avecLibelle
                                 libelle="Valider DAF"
                                 onClick={() => void validerExecution(d)}

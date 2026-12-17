@@ -58,7 +58,15 @@ export interface FactureVue {
 }
 
 export interface EtatAbonnementVue extends EtatAbonnement {
-  offre: { code: string; libelle: string; plafondBiens: number | null; plafondUtilisateurs: number | null };
+  offre: {
+    code: string;
+    libelle: string;
+    plafondBiens: number | null;
+    plafondUtilisateurs: number | null;
+    prixMensuel: number | null;
+    prixAnnuel: number | null;
+    surDevis: boolean;
+  };
   periodicite: string;
   finEssai: string | null;
   prochaineEcheance: string | null;
@@ -153,9 +161,14 @@ export class FacturationService {
         plafond_biens: number | null;
         plafond_utilisateurs: number | null;
         modules: string[];
+        sur_devis: boolean;
+        prix_mensuel: number | null;
+        prix_annuel: number | null;
       }>(
         `SELECT a.statut, a.periodicite, a.fin_essai_le, a.prochaine_echeance, a.fin_prevue_le,
-                a.resiliation_demandee_le, o.code, o.libelle, o.plafond_biens, o.plafond_utilisateurs, o.modules
+                a.resiliation_demandee_le, o.code, o.libelle, o.plafond_biens + a.biens_supplementaires AS plafond_biens,
+                o.plafond_utilisateurs, o.modules, o.sur_devis,
+                o.prix_mensuel_xof::float8 AS prix_mensuel, o.prix_annuel_xof::float8 AS prix_annuel
          FROM saas.abonnement a JOIN saas.offre o ON o.code = a.offre_code
          WHERE a.groupe_id = $1`,
         [groupeId],
@@ -185,6 +198,9 @@ export class FacturationService {
           libelle: ab.libelle,
           plafondBiens: ab.plafond_biens,
           plafondUtilisateurs: ab.plafond_utilisateurs,
+          prixMensuel: ab.prix_mensuel,
+          prixAnnuel: ab.prix_annuel,
+          surDevis: ab.sur_devis,
         },
         periodicite: ab.periodicite,
         finEssai: ab.fin_essai_le?.toISOString() ?? null,
@@ -314,15 +330,28 @@ export class FacturationService {
         plafond_biens: number | null;
         plafond_utilisateurs: number | null;
         plafond_entites: number | null;
+        pour_ce_client: boolean;
       }>(
         `SELECT code, libelle, prix_mensuel_xof::text, prix_annuel_xof::text, sur_devis,
-                plafond_biens, plafond_utilisateurs, plafond_entites
-         FROM saas.offre WHERE code = ANY ($1::text[])`,
-        [[offreCode, abonnement.offre_code]],
+                plafond_biens + coalesce((SELECT a.biens_supplementaires FROM saas.abonnement a
+                                          WHERE a.groupe_id = $2), 0) AS plafond_biens,
+                plafond_utilisateurs, plafond_entites,
+                NOT EXISTS (SELECT 1 FROM referentiel.entite e
+                            WHERE e.groupe_id = $2 AND e.type_organisation <> ALL (clientele)) AS pour_ce_client
+         FROM saas.offre
+         -- Une offre retirée de la vente reste payable par ceux qui l'ont déjà.
+         WHERE code = ANY ($1::text[]) AND (publique OR code = $3)`,
+        [[offreCode, abonnement.offre_code], groupeId, abonnement.offre_code],
       );
       const o = offres.rows.find((x) => x.code === offreCode);
       const actuelle = offres.rows.find((x) => x.code === abonnement.offre_code);
       if (!o || o.sur_devis) throw new ErreurMetier('REQUETE_INVALIDE', 'Offre non souscriptible en ligne.');
+      if (offreCode !== abonnement.offre_code && !o.pour_ce_client) {
+        throw new ErreurMetier(
+          'REQUETE_INVALIDE',
+          `L’offre ${o.libelle} ne correspond pas à votre type de compte. Contactez le support pour en changer.`,
+        );
+      }
       const prixCatalogue = Number(periodicite === 'ANNUELLE' ? o.prix_annuel_xof : o.prix_mensuel_xof);
 
       // L'utilisation actuelle doit tenir dans les plafonds de l'offre visée.

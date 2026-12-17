@@ -5,6 +5,7 @@ import type { PoolClient } from 'pg';
 import { type ContexteTrace, JournalService } from '../audit/journal.service.js';
 import { BaseDeDonnees } from '../base-de-donnees.service.js';
 import { filtrerParOffre, type ModulesParEntite } from '../modules-offre.js';
+import { acteurPlateforme, identifiantPlateforme } from '../plateforme.js';
 import { EVENEMENT_ENTITE_RETENUE, OutboxService } from '../outbox/outbox.service.js';
 import { type Acteur, type EntiteDeLActeur, type PermissionBrute } from './acteur.js';
 
@@ -36,6 +37,8 @@ export class IdentiteService {
    * connexion est inconnu de SIGP : compte créé chez le fournisseur sous un autre nom.
    */
   async resoudre(identifiantPresente: string, emailVerifie?: string | null): Promise<Acteur> {
+    const exploitant = identifiantPlateforme(identifiantPresente, emailVerifie);
+    if (exploitant) return acteurPlateforme(exploitant);
     return this.base.avecEntites([], async (client) => {
       const identifiant = await this.identifiantConnu(client, identifiantPresente, emailVerifie);
       const entiteIds = await this.entitesAutorisees(client, identifiant);
@@ -63,7 +66,8 @@ export class IdentiteService {
       }
 
       const entites = await client.query<EntiteDeLActeur & { raison_sociale: string }>(
-        `SELECT id, code, raison_sociale FROM referentiel.entite WHERE id = ANY ($1::uuid[]) ORDER BY code`,
+        `SELECT id, code, raison_sociale, type_organisation AS "typeOrganisation"
+         FROM referentiel.entite WHERE id = ANY ($1::uuid[]) ORDER BY code`,
         [entiteIds],
       );
       // Offre SaaS : les droits des modules non souscrits sont retirés (API et interface).
@@ -102,7 +106,12 @@ export class IdentiteService {
         email: ligne.email,
         profils: profils.rows.map((p) => p.code),
         mfaExigee: ligne.mfa_force || profils.rows.some((p) => p.sensible),
-        entites: entites.rows.map((e) => ({ id: e.id, code: e.code, raisonSociale: e.raison_sociale })),
+        entites: entites.rows.map((e) => ({
+          id: e.id,
+          code: e.code,
+          raisonSociale: e.raison_sociale,
+          typeOrganisation: e.typeOrganisation,
+        })),
         derniereEntiteId: entiteIds.includes(ligne.derniere_entite_id ?? '')
           ? ligne.derniere_entite_id
           : null,

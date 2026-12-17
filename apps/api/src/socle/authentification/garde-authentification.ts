@@ -6,6 +6,7 @@ import { ecritureAutoriseeEnLectureSeule } from '../abonnement-etat.js';
 import { AbonnementGardeService } from '../abonnement-garde.service.js';
 import { contexteTrace, JournalService } from '../audit/journal.service.js';
 import { IdentiteService } from '../identite/identite.service.js';
+import { routeDeLaPlateforme } from '../plateforme.js';
 import { DoubleAuthentificationService } from './double-authentification.service.js';
 import { type JetonVerifie, JetonService } from './jeton.service.js';
 import { SessionService } from './session.service.js';
@@ -48,10 +49,16 @@ export class GardeAuthentification implements CanActivate {
       await this.journal.tracerConnexion(
         'CONNEXION',
         identifiant,
-        requete.acteur.utilisateurId,
+        requete.acteur.plateforme ? null : requete.acteur.utilisateurId,
         requete.acteur.derniereEntiteId,
         trace,
         true,
+      );
+    }
+    if (requete.acteur.plateforme && !routeDeLaPlateforme(requete.url)) {
+      throw new ErreurMetier(
+        'ACCES_REFUSE',
+        'L’équipe d’exploitation n’a pas accès aux données des clients.',
       );
     }
     await this.mfa.verifier(requete.acteur);

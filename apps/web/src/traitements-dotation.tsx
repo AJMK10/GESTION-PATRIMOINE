@@ -120,8 +120,8 @@ export function TraitementsDotation({
         tache.statut === 'ECHOUEE'
           ? `Échec : ${tache.probleme?.detail ?? tache.message ?? 'erreur'}`
           : mode === 'SIMULATION'
-            ? 'Simulation terminée — lancez un définitif puis validation DPAT (k.traore).'
-            : 'Définitif à valider (DPAT ≠ lanceur, SoD).',
+            ? 'Essai terminé. Si les montants sont bons, lancez le calcul définitif.'
+            : 'Calcul définitif fait. Une autre personne doit maintenant le valider.',
       );
     } catch (e: unknown) {
       setMessage(e instanceof ErreurApi ? e.message : 'Lancement refusé.');
@@ -133,22 +133,18 @@ export function TraitementsDotation({
   async function valider(t: TraitementDotation) {
     setMessage(null);
     try {
-      const apres = await appeler<TraitementDotation>(`/api/v1/traitements-dotation/${t.id}/validation`, {
+      await appeler<TraitementDotation>(`/api/v1/traitements-dotation/${t.id}/validation`, {
         entiteId,
         method: 'POST',
         ifMatch: `"${t.version ?? 0}"`,
         corps: {},
       });
-      setMessage(
-        `Comptabilisé ${apres.numero ?? apres.id} — écritures DOTATION générées. Suite : Écritures → lot CSV.`,
-      );
+      setMessage('Amortissements validés : les écritures comptables sont prêtes.');
       await charger();
     } catch (e: unknown) {
-      setMessage(e instanceof ErreurApi ? e.message : 'Validation refusée (SoD ?).');
+      setMessage(e instanceof ErreurApi ? e.message : 'Validation refusée.');
     }
   }
-
-  const aValider = traitements.find((t) => t.statut === 'A_VALIDER');
 
   return (
     <div className="contenu">
@@ -157,15 +153,17 @@ export function TraitementsDotation({
           <div>
             <h1>Amortissements</h1>
             <p>
-              Calcul des amortissements de l’exercice ouvert : simulation, puis calcul définitif et validation
-              avant génération des écritures.
+              Calculez la perte de valeur de vos biens sur l’année : faites un essai, puis le calcul
+              définitif.
             </p>
           </div>
           {peutCreer && (
             <BoutonIcone
               action="ajouter"
               avecLibelle
-              libelle={enCours ? 'Calcul…' : `Lancer ${mode === 'SIMULATION' ? 'simulation' : 'définitif'}`}
+              libelle={
+                enCours ? 'Calcul…' : mode === 'SIMULATION' ? 'Faire un essai' : 'Lancer le calcul définitif'
+              }
               onClick={() => void lancer()}
               disabled={!periodeId}
             />
@@ -173,41 +171,6 @@ export function TraitementsDotation({
         </div>
         <div className="ak-card-body">
           <AlerteFlash message={message} />
-
-          {onNaviguer && (
-            <p className="etat" style={{ marginBottom: '1rem' }}>
-              Parcours :{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('exercices')}
-              >
-                Exercices
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('valorisation')}
-              >
-                Valorisation / plans
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('ecritures')}
-              >
-                Écritures
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('rapports', { code: 'E04' })}
-              >
-                État E04
-              </button>
-              {aValider && peutValider && <> — {aValider.numero ?? 'DOT'} à valider (compte DPAT).</>}
-            </p>
-          )}
 
           {periodes.length === 0 && (
             <div className="empty-state">
@@ -259,16 +222,13 @@ export function TraitementsDotation({
 
           {traitements.length === 0 ? (
             <div className="empty-state">
-              <strong>Aucun traitement</strong>
-              <span>
-                Prérequis : exercice ouvert + plan d’amortissement ACTIF. Lancez une simulation puis un
-                définitif, validation DPAT (≠ lanceur).
-              </span>
+              <strong>Aucun calcul</strong>
+              <span>Faites d’abord un essai. Quand les montants sont bons, lancez le calcul définitif.</span>
               {onNaviguer && (
                 <BoutonIcone
                   action="ouvrir"
                   avecLibelle
-                  libelle="Vérifier Valorisation / plans"
+                  libelle="Voir la valeur des biens"
                   onClick={() => onNaviguer('valorisation')}
                 />
               )}
@@ -310,7 +270,7 @@ export function TraitementsDotation({
                             <BoutonIcone
                               action="valider"
                               avecLibelle
-                              libelle="Valider DPAT"
+                              libelle="Valider"
                               onClick={() => void valider(t)}
                             />
                           )}

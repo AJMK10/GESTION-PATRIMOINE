@@ -2,65 +2,58 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 
 import { appeler, ErreurApi, type EtatDemarrage, type Localisation } from './api.js';
 import { AlerteFlash } from './flash.js';
+import { Picto } from './picto.js';
 
 type Naviguer = (vue: string, filtres?: Record<string, string>) => void;
 
 /* ------------------------------------------------------------------ Gros boutons de l'accueil */
-const TRACES = {
-  ajouter: 'M12 5v14M5 12h14',
-  affecter: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-2a5 5 0 0 1 5-5h4M15 18h7M19 15l3 3-3 3',
-  inventaire: 'M9 5h6M9 3h6v4H9zM6 5H5v16h14V5h-1M9 13l2 2 4-4',
-  declarer: 'M12 4 2.5 20h19L12 4zM12 10v4M12 17h.01',
-  portail: 'M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4',
-  etiquettes: 'M3 12V4h8l10 10-8 8L3 12zM7.5 8h.01',
-} as const;
-
 /** Droits exigés par chaque action ; un module absent de l'offre a déjà retiré les siens. */
-export function actionsAccueil(
-  permissions: readonly string[],
-): { vue: string; titre: string; trace: keyof typeof TRACES }[] {
+export function actionsAccueil(permissions: readonly string[]): { vue: string; titre: string }[] {
   const a = (p: string) => permissions.includes(p);
   // Le gestionnaire a déjà ses cinq actions ; pour un simple utilisateur, signer est le geste principal.
   const simpleUtilisateur = !a('piece-entree:creer') && !a('piece-mouvement:creer');
   return [
     ...(simpleUtilisateur && a('portail:consulter')
-      ? [{ vue: 'portail', titre: 'Mes biens et signatures', trace: 'portail' as const }]
+      ? [{ vue: 'portail', titre: 'Mes biens et signatures' }]
       : []),
     ...(a('piece-entree:creer') && a('categorie:lire') && a('localisation:lire')
-      ? [{ vue: 'ajouter-bien', titre: 'Ajouter un bien', trace: 'ajouter' as const }]
+      ? [{ vue: 'ajouter-bien', titre: 'Ajouter un bien' }]
       : []),
     ...(a('piece-mouvement:creer') && a('agent:lire') && a('bien:lire')
-      ? [{ vue: 'affecter-bien', titre: 'Affecter un bien', trace: 'affecter' as const }]
+      ? [{ vue: 'affecter-bien', titre: 'Affecter un bien' }]
       : []),
     ...(a('campagne:lire') && (a('campagne:creer') || a('constat:saisir'))
-      ? [{ vue: 'campagnes', titre: 'Faire un inventaire', trace: 'inventaire' as const }]
+      ? [{ vue: 'campagnes', titre: 'Faire un inventaire' }]
       : []),
     ...(a('bien:lire') && (a('incident:declarer') || a('perte-vol:declarer'))
-      ? [{ vue: 'declarer', titre: 'Signaler une panne ou une perte', trace: 'declarer' as const }]
+      ? [{ vue: 'declarer', titre: 'Signaler une panne ou une perte' }]
       : []),
     ...(a('bien:lire') && a('etiquette:imprimer')
-      ? [{ vue: 'etiquetage', titre: 'Imprimer des étiquettes', trace: 'etiquettes' as const }]
+      ? [{ vue: 'etiquetage', titre: 'Imprimer des étiquettes' }]
       : []),
   ];
 }
 
 export function ActionsAccueil({
   permissions,
+  particulier = false,
   onNaviguer,
 }: {
   permissions: readonly string[];
+  /** À la maison, on signale une panne plus souvent qu'on n'affecte un bien. */
+  particulier?: boolean;
   onNaviguer: Naviguer;
 }) {
   // Trois gestes au plus ; les autres se font depuis la fiche d'un bien.
-  const actions = actionsAccueil(permissions).slice(0, 3);
+  const actions = actionsAccueil(permissions)
+    .filter((a) => !particulier || a.vue !== 'affecter-bien')
+    .slice(0, 3);
   if (actions.length === 0) return null;
   return (
     <nav className="accueil-actions" aria-label="Que voulez-vous faire ?">
       {actions.map((a) => (
         <button key={a.vue} type="button" onClick={() => onNaviguer(a.vue)}>
-          <svg viewBox="0 0 24 24" aria-hidden>
-            <path d={TRACES[a.trace]} />
-          </svg>
+          <Picto vue={a.vue} />
           <span>{a.titre}</span>
         </button>
       ))}
@@ -70,13 +63,14 @@ export function ActionsAccueil({
 
 /* ------------------------------------------------------------------ Guide de démarrage */
 interface ProprietesGuide {
+  particulier?: boolean;
   entiteId: string;
   permissions: readonly string[];
   onNaviguer: Naviguer;
 }
 
 /** Les quatre premières étapes d'un nouvel espace ; disparaît une fois terminé ou masqué. */
-export function GuideDemarrage({ entiteId, permissions, onNaviguer }: ProprietesGuide) {
+export function GuideDemarrage({ entiteId, permissions, particulier = false, onNaviguer }: ProprietesGuide) {
   const cle = `sigp.demarrage.masque.${entiteId}`;
   const [masque, setMasque] = useState(() => {
     try {
@@ -137,11 +131,16 @@ export function GuideDemarrage({ entiteId, permissions, onNaviguer }: Proprietes
 
   if (!concerne || masque || !etat) return null;
 
-  const etapes: { titre: string; aide: string; fait: boolean; contenu: ReactNode }[] = [
+  const etapes: { picto: string; titre: string; aide: string; fait: boolean; contenu: ReactNode }[] = [
     {
+      picto: 'localisations',
       titre: 'Vos lieux',
       aide:
-        etat.nbLieux > 0 ? compte(etat.nbLieux, 'lieu créé', 'lieux créés') : 'Bureaux, magasins, agences…',
+        etat.nbLieux > 0
+          ? compte(etat.nbLieux, 'lieu créé', 'lieux créés')
+          : particulier
+            ? 'Salon, chambre, garage…'
+            : 'Bureaux, magasins, agences…',
       fait: etat.nbLieux > 0,
       contenu: (
         <form onSubmit={(e) => void ajouterLieu(e)}>
@@ -149,7 +148,7 @@ export function GuideDemarrage({ entiteId, permissions, onNaviguer }: Proprietes
             value={lieu}
             onChange={(e) => setLieu(e.target.value)}
             maxLength={150}
-            placeholder="Ex. Bureau direction"
+            placeholder={particulier ? 'Ex. Salon' : 'Ex. Bureau direction'}
             aria-label="Nom du lieu"
           />
           <button type="submit" className="bouton" disabled={enCours || !lieu.trim()}>
@@ -159,6 +158,7 @@ export function GuideDemarrage({ entiteId, permissions, onNaviguer }: Proprietes
       ),
     },
     {
+      picto: 'biens',
       titre: 'Vos biens',
       aide:
         etat.nbBiens > 0
@@ -179,7 +179,8 @@ export function GuideDemarrage({ entiteId, permissions, onNaviguer }: Proprietes
       ),
     },
     {
-      titre: 'Vos collègues',
+      picto: 'agents',
+      titre: particulier ? 'Votre famille' : 'Vos collègues',
       aide:
         etat.nbUtilisateurs > 1
           ? compte(etat.nbUtilisateurs, 'compte actif', 'comptes actifs')
@@ -189,11 +190,12 @@ export function GuideDemarrage({ entiteId, permissions, onNaviguer }: Proprietes
       fait: etat.nbUtilisateurs > 1,
       contenu: a('utilisateur:creer') && (
         <button type="button" className="bouton" onClick={() => onNaviguer('utilisateurs')}>
-          Inviter un collègue
+          {particulier ? 'Inviter un proche' : 'Inviter un collègue'}
         </button>
       ),
     },
     {
+      picto: 'etiquetage',
       titre: 'Vos étiquettes',
       aide:
         etat.nbEtiquettes > 0
@@ -238,7 +240,7 @@ export function GuideDemarrage({ entiteId, permissions, onNaviguer }: Proprietes
             </span>
             <div>
               <strong>
-                {e.titre}
+                <Picto vue={e.picto} /> {e.titre}
                 {e.fait && <span className="sr-only"> (terminé)</span>}
               </strong>
               <p>{e.aide}</p>
@@ -264,7 +266,7 @@ export interface CarteRubrique {
   visible: boolean;
 }
 
-/** Page « Réglages » ou « Autres opérations » du menu simple ; un groupe vide ne s'affiche pas. */
+/** Page de cartes d'une entrée du menu ; un groupe vide ne s'affiche pas. */
 export function PageRubrique({
   titre,
   groupes,
@@ -272,27 +274,38 @@ export function PageRubrique({
   onNaviguer,
 }: {
   titre: string;
-  groupes: { titre?: string; cartes: CarteRubrique[] }[];
+  groupes: { titre: string; replie?: boolean | undefined; cartes: CarteRubrique[] }[];
   pied?: ReactNode;
   onNaviguer: Naviguer;
 }) {
   return (
     <section className="rubrique">
       <h1>{titre}</h1>
-      {groupes.map((g, i) => {
+      {groupes.map((g) => {
         const visibles = g.cartes.filter((c) => c.visible);
         if (visibles.length === 0) return null;
-        return (
-          <section key={g.titre ?? i} className="rubrique-groupe">
-            {g.titre && <h2>{g.titre}</h2>}
-            <div className="rubrique-cartes">
-              {visibles.map((c) => (
-                <button key={c.vue} type="button" onClick={() => onNaviguer(c.vue)}>
+        const cartes = (
+          <div className="rubrique-cartes">
+            {visibles.map((c) => (
+              <button key={c.vue} type="button" onClick={() => onNaviguer(c.vue)}>
+                <Picto vue={c.vue} />
+                <span>
                   <strong>{c.titre}</strong>
                   <small>{c.sous}</small>
-                </button>
-              ))}
-            </div>
+                </span>
+              </button>
+            ))}
+          </div>
+        );
+        return g.replie ? (
+          <details key={g.titre} className="rubrique-groupe">
+            <summary>{g.titre}</summary>
+            {cartes}
+          </details>
+        ) : (
+          <section key={g.titre} className="rubrique-groupe">
+            <h2>{g.titre}</h2>
+            {cartes}
           </section>
         );
       })}

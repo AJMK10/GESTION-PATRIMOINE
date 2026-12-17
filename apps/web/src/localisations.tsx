@@ -10,6 +10,7 @@ interface Proprietes {
   entiteId: string;
   peutGerer: boolean;
   peutImprimer: boolean;
+  onCarte?: () => void;
 }
 
 type ModalMode = 'creer' | 'modifier' | null;
@@ -64,7 +65,7 @@ function parentsPourNiveau(lieux: Localisation[], niveau: NiveauLoc): Localisati
 }
 
 /** Localisations et impression des QR (US-011) — arborescence pliable + actions. */
-export function Localisations({ entiteId, peutGerer, peutImprimer }: Proprietes) {
+export function Localisations({ entiteId, peutGerer, peutImprimer, onCarte }: Proprietes) {
   const { demander, dialogue } = useConfirmation();
   const [lieux, setLieux] = useState<Localisation[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -230,10 +231,15 @@ export function Localisations({ entiteId, peutGerer, peutImprimer }: Proprietes)
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Localisations</h1>
-            <p>Sites, bâtiments, étages et locaux.</p>
+            <h1>Lieux</h1>
+            <p>Vos sites, bâtiments, étages et bureaux.</p>
           </div>
           <div className="actions-groupe">
+            {onCarte && (
+              <button type="button" className="bouton bouton-secondaire" onClick={onCarte}>
+                {peutGerer ? 'Placer sur la carte' : 'Voir la carte'}
+              </button>
+            )}
             {peutGerer && (
               <BoutonIcone action="ajouter" avecLibelle libelle="Ajouter" onClick={() => ouvrirCreation()} />
             )}
@@ -245,7 +251,7 @@ export function Localisations({ entiteId, peutGerer, peutImprimer }: Proprietes)
 
           {arbre.length === 0 ? (
             <div className="empty-state">
-              <strong>Aucune localisation</strong>
+              <strong>Aucun lieu</strong>
               <span>
                 Commencez par le pays (ex. CI — Côte d’Ivoire), puis ville → site → bâtiment → étage → local.
               </span>

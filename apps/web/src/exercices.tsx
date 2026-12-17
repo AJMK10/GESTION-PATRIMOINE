@@ -22,7 +22,6 @@ type Proprietes = {
   peutDemanderReouverture?: boolean;
   peutDemanderClotureExercice?: boolean;
   filtresInitiaux?: Record<string, string>;
-  onNaviguer?: (vue: string, filtres?: Record<string, string>) => void;
 };
 
 /** Exercices comptables (US-050 / US-058) — suite export ERP. */
@@ -33,7 +32,6 @@ export function Exercices({
   peutDemanderReouverture = false,
   peutDemanderClotureExercice = false,
   filtresInitiaux,
-  onNaviguer,
 }: Proprietes) {
   const [exercices, setExercices] = useState<Exercice[]>([]);
   const [periodes, setPeriodes] = useState<Periode[]>([]);
@@ -157,8 +155,8 @@ export function Exercices({
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Exercices & périodes</h1>
-            <p>Exercices comptables et leurs périodes : point de départ de la comptabilité.</p>
+            <h1>Années comptables</h1>
+            <p>Ouvrez une année, puis clôturez ses mois au fur et à mesure.</p>
           </div>
           {peutGerer && (
             <BoutonIcone
@@ -172,45 +170,10 @@ export function Exercices({
         <div className="ak-card-body">
           <AlerteFlash message={message} />
 
-          {onNaviguer && (
-            <p className="etat" style={{ marginBottom: '1rem' }}>
-              Suite :{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('valorisation')}
-              >
-                Valorisation / plans
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('dotations')}
-              >
-                Amortissements
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('ecritures')}
-              >
-                Écritures / lots
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('rapports', { code: 'E02' })}
-              >
-                États E02
-              </button>
-              {' — clôturer la période après export ERP.'}
-            </p>
-          )}
-
           {exercices.length === 0 ? (
             <div className="empty-state">
               <strong>Aucun exercice</strong>
-              <span>Créez un exercice comptable pour générer les périodes (ex. année en cours).</span>
+              <span>Créez l’année en cours : ses douze mois sont préparés pour vous.</span>
               {peutGerer && (
                 <BoutonIcone
                   action="ajouter"

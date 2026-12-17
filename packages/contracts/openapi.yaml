@@ -3994,6 +3994,28 @@ paths:
           $ref: "#/components/responses/TropDeRequetes"
       x-permission: bien:lire
       x-stories: [US-027]
+  /api/v1/biens/carte:
+    get:
+      tags: [patrimoine]
+      operationId: lireCarteBiens
+      summary: Lieux de l'organisation, leur position et leur nombre de biens
+      description: >-
+        Un bien est montre a la position de son lieu. Un lieu sans position reprend celle de son etage,
+        de son batiment ou de son site. Permission : `bien:lire`.
+      x-lot: L2
+      x-permission: bien:lire
+      parameters:
+        - $ref: "#/components/parameters/XEntiteId"
+        - $ref: "#/components/parameters/XCorrelationId"
+      responses:
+        '200':
+          description: Carte des biens
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CarteBiens" }
+        '401': { $ref: "#/components/responses/NonAuthentifie" }
+        '403': { $ref: "#/components/responses/Interdit" }
+        '429': { $ref: "#/components/responses/TropDeRequetes" }
   /api/v1/biens/par-etiquette/{identifiantEtiquette}:
     get:
       tags: [patrimoine]
@@ -22362,6 +22384,30 @@ components:
           type: string
           description: Valeur d'achat en devise de tenue ; absente si inconnue (bien a valoriser).
         date: { type: string, format: date }
+    LieuCarte:
+      type: object
+      required: [id, code, libelle, niveau, version, nbBiens]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        libelle: { type: string }
+        niveau: { type: string, enum: [PAYS, REGION, VILLE, SITE, BATIMENT, ETAGE, LOCAL] }
+        version: { type: integer }
+        nbBiens: { type: integer, description: Biens non sortis places directement dans ce lieu. }
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+        positionDe:
+          type: string
+          description: Libelle du lieu parent dont la position est reprise ; absent si elle est propre au lieu.
+    CarteBiens:
+      type: object
+      required: [lieux, biensSansLieu]
+      properties:
+        lieux:
+          type: array
+          items: { $ref: "#/components/schemas/LieuCarte" }
+        biensSansLieu: { type: integer }
+        pays: { type: string, description: Code du pays servant a centrer une carte encore vide. }
     BienAjoute:
       type: object
       required: [id, codeBien, libelle, valeurOrigine, aValoriser]
@@ -23848,10 +23894,11 @@ components:
           readOnly: true
     CreationAgent:
       type: object
-      required: [matricule, nom, prenoms, structureId]
+      required: [nom, prenoms, structureId]
       properties:
         matricule:
           type: string
+          description: Attribué par le système (M0001, M0002…) s'il est absent
           maxLength: 30
         nom:
           type: string
@@ -26780,7 +26827,7 @@ components:
           format: uuid
         typeOrganisation:
           type: string
-          enum: [PRIVE, PUBLIC]
+          enum: [PARTICULIER, PRIVE, PUBLIC]
           description: "Q-01 : PRIVE pour le pilote"
         deviseTenue:
           $ref: "#/components/schemas/CodeDevise"
@@ -26798,6 +26845,10 @@ components:
           type: string
         raisonSociale:
           type: string
+        typeOrganisation:
+          type: string
+          enum: [PARTICULIER, PRIVE, PUBLIC]
+          description: PUBLIC = organisation (administration, association, ONG)
         parDefaut:
           type: boolean
     EntreeAudit:
@@ -30605,7 +30656,7 @@ components:
           properties:
             typeOrganisation:
               type: string
-              enum: [PRIVE, PUBLIC]
+              enum: [PARTICULIER, PRIVE, PUBLIC]
             deviseTenue:
               $ref: "#/components/schemas/CodeDevise"
               description: Code ISO 4217 de la devise du montant

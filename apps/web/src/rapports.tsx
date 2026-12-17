@@ -16,7 +16,6 @@ import { useActualisation } from './use-actualisation.js';
 type Proprietes = {
   entiteId: string;
   filtresInitiaux?: Record<string, string>;
-  onNaviguer?: (vue: string, filtres?: Record<string, string>) => void;
 };
 
 const CODES_TELECHARGEABLES = ['E01', 'E02', 'E03', 'E04', 'E05', 'E06', 'E09', 'E10', 'E19', 'E20', 'E21'];
@@ -24,7 +23,7 @@ const CODES_TELECHARGEABLES = ['E01', 'E02', 'E03', 'E04', 'E05', 'E06', 'E09', 
 const CODES_PAR_EXERCICE = ['E02', 'E04', 'E19', 'E20', 'E21'];
 
 /** Catalogue et production d’états (US-101 T1) — exercice / biens du système. */
-export function Rapports({ entiteId, filtresInitiaux, onNaviguer }: Proprietes) {
+export function Rapports({ entiteId, filtresInitiaux }: Proprietes) {
   const [etats, setEtats] = useState<DefinitionEtat[]>([]);
   const [biens, setBiens] = useState<BienResume[]>([]);
   const [exercices, setExercices] = useState<Exercice[]>([]);
@@ -116,39 +115,12 @@ export function Rapports({ entiteId, filtresInitiaux, onNaviguer }: Proprietes) 
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>États</h1>
-            <p>États réglementaires et de gestion de l’exercice, à exporter ou imprimer.</p>
+            <h1>Rapports</h1>
+            <p>Choisissez un rapport, puis imprimez-le ou exportez-le.</p>
           </div>
         </div>
         <div className="ak-card-body">
           <AlerteFlash message={message} />
-
-          {onNaviguer && (
-            <p className="etat" style={{ marginBottom: '1rem' }}>
-              Parcours :{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('dotations')}
-              >
-                Amortissements
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('ecritures')}
-              >
-                Écritures — lot CSV
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('exercices')}
-              >
-                Exercices
-              </button>
-            </p>
-          )}
 
           <div className="toolbar-inline" style={{ marginBottom: '1rem' }}>
             <label>
@@ -169,7 +141,7 @@ export function Rapports({ entiteId, filtresInitiaux, onNaviguer }: Proprietes) 
             <label>
               Bien (E03)
               <select value={bienId} onChange={(e) => setBienId(e.target.value)}>
-                {biens.length === 0 && <option value="">Aucun bien EN_SERVICE</option>}
+                {biens.length === 0 && <option value="">Aucun bien en service</option>}
                 {biens.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.codeBien ?? b.id.slice(0, 8)} — {b.libelle}

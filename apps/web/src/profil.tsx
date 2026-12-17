@@ -9,18 +9,25 @@ import {
   type Utilisateur,
 } from './api.js';
 import { Avatar } from './avatar.js';
-import { BadgesProfils, profilPrincipal } from './profil-badges.js';
+import { BadgeProfessionnel } from './badge-professionnel.js';
+import { MesAcces, type GroupeAcces } from './mes-acces.js';
+import { Picto } from './picto.js';
+import { profilPrincipal } from './profil-badges.js';
 import { AlerteFlash } from './flash.js';
 import { MesDonneesPersonnelles } from './mes-donnees-personnelles.js';
 
 interface Proprietes {
   entiteId: string;
   moi: Moi;
+  /** Espace d'un particulier : pas de badge professionnel. */
+  particulier: boolean;
+  acces: GroupeAcces[];
+  onNaviguer: (vue: string) => void;
   onPhotoChange?: (photoProfilUrl: string) => void;
 }
 
 /** Mon profil — photo, identité et préférences (AdminKit). */
-export function Profil({ entiteId, moi, onPhotoChange }: Proprietes) {
+export function Profil({ entiteId, moi, particulier, acces, onNaviguer, onPhotoChange }: Proprietes) {
   const [prefs, setPrefs] = useState<PreferencesNotification | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [photoUrl, setPhotoUrl] = useState(moi.photoProfilUrl ?? null);
@@ -99,27 +106,64 @@ export function Profil({ entiteId, moi, onPhotoChange }: Proprietes) {
     }
   }
 
+  const organisation =
+    (moi.entites.find((e) => e.id === entiteId) ?? moi.entites[0])?.raisonSociale ?? 'SIGP';
+
   return (
     <div className="contenu">
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
             <h1>Mon profil</h1>
-            <p>Identité, photo et préférences de notification</p>
+            <p>
+              {particulier
+                ? 'Vos informations, vos accès et vos notifications'
+                : 'Votre badge, vos accès et vos notifications'}
+            </p>
           </div>
         </div>
         <div className="ak-card-body">
           <AlerteFlash message={message} />
 
           <div className="profil-hero">
-            <div className="photo-upload-stack">
+            {particulier ? (
               <Avatar
                 url={photoUrl}
-                nom={moi.nomComplet ?? moi.email ?? '?'}
+                nom={moi.nomComplet ?? moi.identifiant}
                 taille={96}
                 className="avatar-circle avatar-lg"
               />
+            ) : (
+              <BadgeProfessionnel moi={moi} photoUrl={photoUrl} organisation={organisation} />
+            )}
+            <div className="profil-infos">
+              <h2>Mes informations</h2>
+              <dl>
+                <dt>Nom</dt>
+                <dd>{moi.nomComplet ?? moi.identifiant}</dd>
+                <dt>Rôle</dt>
+                <dd>{profilPrincipal(moi.profils)?.libelle ?? 'Utilisateur'}</dd>
+                {moi.email && (
+                  <>
+                    <dt>E-mail</dt>
+                    <dd>{moi.email}</dd>
+                  </>
+                )}
+                {moi.identifiant !== moi.email && (
+                  <>
+                    <dt>Identifiant</dt>
+                    <dd>{moi.identifiant}</dd>
+                  </>
+                )}
+                {!particulier && (
+                  <>
+                    <dt>{moi.entites.length > 1 ? 'Organisations' : 'Organisation'}</dt>
+                    <dd>{moi.entites.map((e) => e.raisonSociale).join(', ')}</dd>
+                  </>
+                )}
+              </dl>
               <label className={`bouton bouton-secondaire${envoiPhoto ? ' is-disabled' : ''}`}>
+                <Picto vue="photos" />
                 {envoiPhoto ? 'Envoi…' : photoUrl ? 'Changer la photo' : 'Ajouter une photo'}
                 <input
                   type="file"
@@ -132,32 +176,26 @@ export function Profil({ entiteId, moi, onPhotoChange }: Proprietes) {
                   }}
                 />
               </label>
-              <span className="etat">JPG, PNG ou WebP · 2 Mo max.</span>
-            </div>
-            <div>
-              <h2>{moi.nomComplet ?? moi.identifiant}</h2>
-              <p className="etat">{moi.email}</p>
-              <p>
-                Identifiant : <code>{moi.identifiant}</code>
-              </p>
-              <p className="etat" style={{ marginBottom: '0.75rem' }}>
-                Badge{(moi.profils ?? []).length > 1 ? 's' : ''} de certification
-                {profilPrincipal(moi.profils) ? ` — ${profilPrincipal(moi.profils)!.libelle}` : ''}
-              </p>
-              <BadgesProfils profils={moi.profils} />
-              <p className="etat" style={{ marginTop: '0.75rem' }}>
-                Entités : {moi.entites.map((e) => e.code).join(', ')}
+              <p className="etat">
+                Photo JPG, PNG ou WebP, 2 Mo au plus.{!particulier && ' Elle apparaît sur le badge.'}
               </p>
             </div>
           </div>
         </div>
       </div>
 
+      <MesAcces
+        particulier={particulier}
+        profils={moi.profils ?? []}
+        groupes={acces}
+        onNaviguer={onNaviguer}
+      />
+
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
             <h2>Notifications</h2>
-            <p>Canaux in-app et courriel</p>
+            <p>Comment voulez-vous être prévenu ?</p>
           </div>
         </div>
         <form
@@ -169,14 +207,15 @@ export function Profil({ entiteId, moi, onPhotoChange }: Proprietes) {
           }}
         >
           <label>
-            <input type="checkbox" checked={inApp} onChange={(e) => setInApp(e.target.checked)} /> In-app
+            <input type="checkbox" checked={inApp} onChange={(e) => setInApp(e.target.checked)} /> Dans
+            l’application
           </label>
           <label>
-            <input type="checkbox" checked={email} onChange={(e) => setEmail(e.target.checked)} /> Courriel
+            <input type="checkbox" checked={email} onChange={(e) => setEmail(e.target.checked)} /> Par e-mail
           </label>
           <label>
-            <input type="checkbox" checked={recap} onChange={(e) => setRecap(e.target.checked)} />{' '}
-            Récapitulatif quotidien
+            <input type="checkbox" checked={recap} onChange={(e) => setRecap(e.target.checked)} /> Un résumé
+            chaque jour
           </label>
           <button type="submit" className="bouton" disabled={!prefs}>
             Enregistrer

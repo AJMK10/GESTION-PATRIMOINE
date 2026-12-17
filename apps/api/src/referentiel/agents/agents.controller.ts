@@ -135,7 +135,8 @@ function creation(corps: unknown, obligatoire = true): CreationAgent {
   if (!estObjet(corps)) throw new ErreurMetier('REQUETE_INVALIDE', 'Corps de création attendu.');
   if (obligatoire) {
     return {
-      matricule: texte(corps.matricule, 30, true),
+      // Sans matricule, le système attribue le suivant.
+      ...(corps.matricule ? { matricule: texte(corps.matricule, 30, true) } : {}),
       nom: texte(corps.nom, 100, true),
       prenoms: texte(corps.prenoms, 150, true),
       structureId: uuid(corps.structureId, 'structureId'),
@@ -149,8 +150,7 @@ function creation(corps: unknown, obligatoire = true): CreationAgent {
     };
   }
   return {
-    matricule:
-      corps.matricule !== undefined ? texte(corps.matricule, 30, true) : (undefined as unknown as string),
+    ...(corps.matricule !== undefined ? { matricule: texte(corps.matricule, 30, true) } : {}),
     nom: corps.nom !== undefined ? texte(corps.nom, 100, true) : (undefined as unknown as string),
     prenoms: corps.prenoms !== undefined ? texte(corps.prenoms, 150, true) : (undefined as unknown as string),
     structureId:

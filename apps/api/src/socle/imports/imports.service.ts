@@ -9,6 +9,7 @@ import { type ContexteTrace, JournalService } from '../audit/journal.service.js'
 import { BaseDeDonnees } from '../base-de-donnees.service.js';
 import { champ, type LigneCsv } from './csv.js';
 import { analyserTableau } from './tableau.js';
+import { prochainMatricule } from '../../referentiel/agents/matricule.js';
 
 type ModeApi = 'A_BLANC' | 'DEFINITIF';
 type ModeDb = 'SIMULATION' | 'DEFINITIF';
@@ -559,11 +560,8 @@ export class ImportsService {
       const nom = champ(ligne.valeurs, 'nom');
       const prenoms = champ(ligne.valeurs, 'prenoms', 'prenom');
       const codeStructure = champ(ligne.valeurs, 'codestructure', 'structure', 'code_structure');
-      if (!matricule) {
-        rejets.push(rejet(ligne.numero, 'matricule', 'REQUETE_INVALIDE', 'Matricule obligatoire.', null));
-        continue;
-      }
-      if (vus.has(matricule.toUpperCase())) {
+      // Matricule vide : il sera attribué au chargement.
+      if (matricule && vus.has(matricule.toUpperCase())) {
         rejets.push(
           rejet(ligne.numero, 'matricule', 'DOUBLON', 'Matricule en double dans le fichier.', matricule),
         );
@@ -605,8 +603,12 @@ export class ImportsService {
       [entiteId],
     );
     const parCode = new Map(structures.rows.map((s) => [s.code.toUpperCase(), s.id]));
-    for (const ligne of lignes) {
-      const matricule = champ(ligne.valeurs, 'matricule');
+    // Les matricules fournis d'abord : un numéro attribué ne peut pas prendre celui d'une ligne suivante.
+    const ordonnees = [...lignes].sort(
+      (a, b) => Number(!champ(a.valeurs, 'matricule')) - Number(!champ(b.valeurs, 'matricule')),
+    );
+    for (const ligne of ordonnees) {
+      const matricule = champ(ligne.valeurs, 'matricule') || (await prochainMatricule(client, entiteId));
       const nom = champ(ligne.valeurs, 'nom');
       const prenoms = champ(ligne.valeurs, 'prenoms', 'prenom');
       const codeStructure = champ(ligne.valeurs, 'codestructure', 'structure', 'code_structure');

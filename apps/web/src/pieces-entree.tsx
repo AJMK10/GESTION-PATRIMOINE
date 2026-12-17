@@ -103,8 +103,8 @@ export function PiecesEntree({
   const [fournisseurId, setFournisseurId] = useState('');
   const [categorieId, setCategorieId] = useState('');
   const [quantite, setQuantite] = useState('1');
-  const [libelle, setLibelle] = useState('Bien reçu');
-  const [valeur, setValeur] = useState('650000');
+  const [libelle, setLibelle] = useState('');
+  const [valeur, setValeur] = useState('');
   const [referenceActe, setReferenceActe] = useState('');
   const [methodeEstimationId, setMethodeEstimationId] = useState('');
   const [methodes, setMethodes] = useState<{ id: string; code: string; libelle: string }[]>([]);
@@ -558,15 +558,12 @@ export function PiecesEntree({
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>{modeValideur ? 'Validation des réceptions' : 'Réceptions / entrées'}</h1>
+            <h1>{modeValideur ? 'Réceptions à valider' : 'Réceptions'}</h1>
             <p>
               {modeValideur ? (
-                <>Contrôle et décision sur les PV soumis — séparation des tâches.</>
+                <>Vérifiez chaque réception, puis validez-la ou refusez-la.</>
               ) : (
-                <>
-                  Naissance du bien : brouillon → soumission → validation → fiches en <code>RECEPTIONNE</code>
-                  .
-                </>
+                <>Enregistrez ce qui a été livré. Une fois la réception validée, les biens sont créés.</>
               )}
             </p>
             <span className={`role-pill ${modeValideur ? 'role-pill-valideur' : 'role-pill-gestionnaire'}`}>

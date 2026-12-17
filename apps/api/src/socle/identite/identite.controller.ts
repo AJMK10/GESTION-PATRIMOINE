@@ -6,7 +6,6 @@ import type { FastifyRequest } from 'fastify';
 import { contexteTrace } from '../audit/journal.service.js';
 import { GardeAuthentification } from '../authentification/garde-authentification.js';
 import { AbonnementGardeService } from '../abonnement-garde.service.js';
-import { estAdminPlateforme } from '../plateforme.js';
 import { permissionsEffectives } from './acteur.js';
 import { EntiteDeTravail, type ContexteEntite } from './entite-de-travail.js';
 import { IdentiteService } from './identite.service.js';
@@ -36,14 +35,19 @@ export class IdentiteController {
       nomComplet: acteur.nomComplet,
       email: acteur.email,
       photoProfilUrl: `/api/v1/utilisateurs/${acteur.utilisateurId}/photo-profil`,
-      entites: acteur.entites.map((e) => ({ id: e.id, code: e.code, raisonSociale: e.raisonSociale })),
+      entites: acteur.entites.map((e) => ({
+        id: e.id,
+        code: e.code,
+        raisonSociale: e.raisonSociale,
+        typeOrganisation: e.typeOrganisation,
+      })),
       derniereEntiteId: entiteCourante,
       exerciceParDefautId: null,
       profils: acteur.profils,
       detenteur: acteur.profils.includes('DETENTEUR'),
       modulesParEntite: acteur.modulesParEntite ?? {},
       offreParEntite: acteur.offreParEntite ?? {},
-      adminPlateforme: estAdminPlateforme(acteur.identifiant),
+      adminPlateforme: acteur.plateforme === true,
     };
   }
 

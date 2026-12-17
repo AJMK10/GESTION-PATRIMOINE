@@ -5,7 +5,7 @@ const echapper = (texte: string): string => texte.replace(/[&<>"']/g, (c) => `&#
  * Le navigateur est arrivé par une redirection : une réponse JSON y serait illisible.
  */
 export function pageConnexionRefusee(
-  motif: { type: 'EXPIREE' } | { type: 'SANS_ESPACE'; compte: string },
+  motif: { type: 'EXPIREE' } | { type: 'SANS_ESPACE'; compte: string; jeton?: string },
   urlSite: string,
 ): string {
   const sansEspace = motif.type === 'SANS_ESPACE';
@@ -14,7 +14,8 @@ export function pageConnexionRefusee(
     ? `Vous êtes connecté avec « ${echapper(motif.compte)} », mais ce compte n’a aucun espace actif. ` +
       'Créez votre espace avec la même adresse e-mail. Si votre entreprise utilise déjà SIGP, demandez un accès à votre administrateur.'
     : 'Trop de temps s’est écoulé, ou la page a été ouverte deux fois. Reconnectez-vous.';
-  const creer = `<a class="principal" href="${echapper(urlSite)}/#/inscription">Créer mon espace</a>`;
+  const suite = sansEspace && motif.jeton ? `?jeton=${encodeURIComponent(motif.jeton)}` : '';
+  const creer = `<a class="principal" href="${echapper(urlSite)}/#/inscription${suite}">Créer mon espace</a>`;
   const connexion = `<a class="${sansEspace ? '' : 'principal'}" href="/auth/connexion?force=1">${
     sansEspace ? 'Utiliser un autre compte' : 'Se connecter'
   }</a>`;

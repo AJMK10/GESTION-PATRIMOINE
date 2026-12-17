@@ -6,10 +6,16 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { contexteTrace, JournalService } from '../audit/journal.service.js';
 import { JETON_CONFIGURATION, type Configuration } from '../configuration.js';
 import { IdentiteService } from '../identite/identite.service.js';
+import { estFournisseur } from './fournisseurs-connexion.service.js';
 import { NOM_COOKIE } from './garde-authentification.js';
 import { type IdentiteConnectee, OidcService } from './oidc.service.js';
 import { pageConnexionRefusee } from './page-connexion-refusee.js';
 import { SessionService } from './session.service.js';
+
+const urlSite = () => (process.env['SAAS_URL_SITE'] ?? 'http://localhost:5174').replace(/\/$/, '');
+
+/** Devant le défi d'une connexion lancée depuis l'inscription (« : » n'existe pas dans un défi PKCE). */
+const MARQUE_INSCRIPTION = 'inscription:';
 
 /** Parcours de connexion du BFF (ADR-005). Hors du préfixe /api/v1 : ce n'est pas une ressource métier. */
 @Controller('auth')
@@ -24,9 +30,17 @@ export class AuthController {
 
   @Get('connexion')
   async connexion(@Req() requete: FastifyRequest, @Res() reponse: FastifyReply) {
-    const forcer = new URL(requete.url, 'http://localhost').searchParams.get('force') === '1';
-    const demande = await this.oidc.preparerConnexion({ forcerFormulaire: forcer });
-    await this.sessions.memoriserDefi(demande.state, demande.verificateur);
+    const params = new URL(requete.url, 'http://localhost').searchParams;
+    const fournisseur = params.get('fournisseur');
+    const demande = await this.oidc.preparerConnexion({
+      forcerFormulaire: params.get('force') === '1',
+      ...(estFournisseur(fournisseur) ? { fournisseur } : {}),
+    });
+    const depuisInscription = params.get('origine') === 'inscription';
+    await this.sessions.memoriserDefi(
+      demande.state,
+      `${depuisInscription ? MARQUE_INSCRIPTION : ''}${demande.verificateur}`,
+    );
     return reponse.status(302).redirect(demande.url.href);
   }
 
@@ -36,7 +50,9 @@ export class AuthController {
     const navigateur = requete.headers.accept?.includes('text/html') === true;
     const url = new URL(requete.url, this.configuration.oidc.uriRappel);
     const state = url.searchParams.get('state');
-    const verificateur = state ? await this.sessions.consommerDefi(state) : null;
+    const defi = state ? await this.sessions.consommerDefi(state) : null;
+    const depuisInscription = defi?.startsWith(MARQUE_INSCRIPTION) ?? false;
+    const verificateur = depuisInscription ? defi!.slice(MARQUE_INSCRIPTION.length) : defi;
     if (!state || !verificateur) {
       await this.journal.tracerConnexion('ECHEC_CONNEXION', null, null, null, trace);
       if (navigateur) return this.refuser(reponse, { type: 'EXPIREE' });
@@ -59,14 +75,29 @@ export class AuthController {
         if (connecte.jetonRafraichissement) {
           await this.oidc.fermerSession(connecte.jetonRafraichissement).catch(() => undefined);
         }
-        return this.refuser(reponse, { type: 'SANS_ESPACE', compte: connecte.emailVerifie ?? identifiant });
+        // Adresse prouvée : l'espace se crée sans la ressaisir ni inventer un nouveau mot de passe.
+        const jeton = connecte.emailVerifie
+          ? await this.sessions.memoriserCompte({
+              email: connecte.emailVerifie.toLowerCase(),
+              prenom: connecte.prenom,
+              nom: connecte.nom,
+            })
+          : undefined;
+        if (jeton && depuisInscription) {
+          return reponse.status(302).redirect(`${urlSite()}/#/inscription?jeton=${jeton}`);
+        }
+        return this.refuser(reponse, {
+          type: 'SANS_ESPACE',
+          compte: connecte.emailVerifie ?? identifiant,
+          ...(jeton ? { jeton } : {}),
+        });
       }
       throw erreur;
     }
     await this.journal.tracerConnexion(
       'CONNEXION',
       identifiant,
-      acteur.utilisateurId,
+      acteur.plateforme ? null : acteur.utilisateurId,
       acteur.derniereEntiteId,
       trace,
       true,
@@ -84,12 +115,11 @@ export class AuthController {
   }
 
   private refuser(reponse: FastifyReply, motif: Parameters<typeof pageConnexionRefusee>[0]) {
-    const site = (process.env['SAAS_URL_SITE'] ?? 'http://localhost:5174').replace(/\/$/, '');
     return reponse
       .status(401)
       .header('content-type', 'text/html; charset=utf-8')
       .header('cache-control', 'no-store')
-      .send(pageConnexionRefusee(motif, site));
+      .send(pageConnexionRefusee(motif, urlSite()));
   }
 
   @Post('deconnexion')

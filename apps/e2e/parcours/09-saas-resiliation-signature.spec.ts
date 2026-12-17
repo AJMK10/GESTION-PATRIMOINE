@@ -7,6 +7,7 @@ import {
   bandeau,
   cliquer,
   connexionClient,
+  connexionExploitation,
   menu,
   pause,
   suffixe,
@@ -15,7 +16,7 @@ import {
 
 /**
  * Partie 9 — Résiliation signée électroniquement, historique des transactions, console Burinfort.
- * Prérequis : API en SAAS_PAIEMENT_MODE=SIMULATION, SAAS_ADMINS_PLATEFORME=k.traore, conteneur sigp-postgres-1.
+ * Prérequis : API en SAAS_PAIEMENT_MODE=SIMULATION, SAAS_ADMINS_PLATEFORME=equipe.burinfort, conteneur sigp-postgres-1.
  */
 const SITE = process.env['SIGP_SITE'] ?? 'http://localhost:5173';
 
@@ -71,7 +72,7 @@ test('Partie 9 — résiliation signée, historique des transactions, console Bu
 
   await connexionClient(page, email, motDePasse, 'Connexion du client — essai gratuit');
   await bandeau(page, 'Menu Compte → Abonnement', 'État de l’essai et historique des transactions');
-  await menu(page, null, 'Abonnement');
+  await menu(page, 'Réglages', 'Abonnement');
   await expect(page.locator('.abo-statut')).toHaveText('Essai gratuit');
   await pause(page, 1500);
 
@@ -134,23 +135,13 @@ test('Partie 9 — résiliation signée, historique des transactions, console Bu
   await pause(page, 2000);
 
   // 5. Console Burinfort : visibilité admin de la résiliation programmée + preuve de signature
-  await page.context().clearCookies();
-  await page.goto('/');
-  await page.locator('#username').waitFor();
-  await taper(page.locator('#username'), 'k.traore');
-  await taper(page.locator('#password'), 'Patrimoine-Dev-2026');
-  await cliquer(page.locator('#kc-login'));
-  await page
-    .getByRole('button', { name: 'Tableau de bord', exact: true })
-    .first()
-    .waitFor({ timeout: 30_000 });
+  await connexionExploitation(page);
   await bandeau(
     page,
     'Console Burinfort',
     'Vue d’exploitation : résiliations programmées, preuve de signature',
   );
-  await menu(page, null, 'Console Burinfort');
-  await expect(page.getByRole('heading', { name: 'Console Burinfort' })).toBeVisible();
+  await menu(page, null, 'Clients');
   await taper(page.locator('.console-recherche'), s);
   const ligne = page.locator('tbody tr', { has: page.getByText(organisation) });
   await expect(ligne).toBeVisible();
@@ -178,9 +169,12 @@ test('Partie 9 — résiliation signée, historique des transactions, console Bu
     `UPDATE saas.abonnement SET fin_prevue_le = current_date
      WHERE groupe_id = (SELECT groupe_id FROM saas.inscription WHERE email = '${email}')`,
   );
+  await menu(page, null, 'Nos gains');
   await cliquer(page.getByRole('button', { name: 'Envoyer les relances dues' }));
   await pause(page, 2500);
-  await expect(ligne.getByText('RESILIE')).toBeVisible({ timeout: 10_000 });
+  await menu(page, null, 'Clients');
+  await taper(page.locator('.console-recherche'), s);
+  await expect(ligne.getByText('Résilié', { exact: true })).toBeVisible({ timeout: 10_000 });
   await bandeau(page, 'Fin de la partie 9', 'Résiliation signée → historique → console : parcours complet');
   await pause(page, 3500);
 });

@@ -43,6 +43,17 @@ describe('inscription SaaS', () => {
     });
   });
 
+  it('donne son nom à l’espace d’un particulier, sans demander d’organisation', () => {
+    const d = validerInscription({
+      ...VALIDE,
+      organisation: undefined,
+      typeOrganisation: 'PARTICULIER',
+      offre: 'PARTICULIER',
+    });
+    expect(d.organisation).toBe('Awa Koné');
+    expect(champsEnErreur({ ...VALIDE, typeOrganisation: 'AUTRE' })).toEqual(['typeOrganisation']);
+  });
+
   it('liste tous les champs invalides d’un coup', () => {
     expect(
       champsEnErreur({

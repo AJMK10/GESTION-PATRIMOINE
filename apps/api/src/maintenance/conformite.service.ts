@@ -12,6 +12,7 @@ import { ErreurMetier } from '@sigp/shared-kernel';
 
 import { type ContexteTrace, JournalService } from '../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
+import { jour } from '../socle/jour.js';
 
 const DOMAINES = new Set([
   'INCENDIE',
@@ -186,7 +187,7 @@ export class ConformiteService {
       categorieId: r.categorie_id == null ? null : String(r.categorie_id),
       localisationId: r.localisation_id == null ? null : String(r.localisation_id),
       actif: Boolean(r.actif),
-      prochaineEcheance: r.prochaine_echeance == null ? null : String(r.prochaine_echeance).slice(0, 10),
+      prochaineEcheance: r.prochaine_echeance == null ? null : jour(r.prochaine_echeance),
       alerteJoursAvant: Number(r.alerte_jours_avant),
       version: Number(r.version),
     };

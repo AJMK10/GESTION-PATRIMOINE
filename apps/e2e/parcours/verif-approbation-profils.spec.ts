@@ -55,10 +55,7 @@ test('profils sensibles : amorçage puis séparation des tâches', async ({ page
     await page.fill('#username', 'k.traore');
     await page.fill('#password', MOT_DE_PASSE_DEMO);
     await page.click('#kc-login');
-    await page
-      .getByRole('button', { name: 'Tableau de bord', exact: true })
-      .first()
-      .waitFor({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Accueil', exact: true }).first().waitFor({ timeout: 30_000 });
 
     const profils = (await (await page.request.get('/api/v1/profils', { headers: entetes })).json()) as {
       id: string;

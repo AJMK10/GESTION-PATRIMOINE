@@ -15,7 +15,12 @@ function acteur(entitesAvecDroit: string[]): Acteur {
     nomComplet: 'Kouassi TRAORE',
     email: 'k@example',
     profils: ['DIRECTEUR_PATRIMOINE'],
-    entites: [PILOTE, FILIALE].map((id) => ({ id, code: id, raisonSociale: id })),
+    entites: [PILOTE, FILIALE].map((id) => ({
+      id,
+      code: id,
+      raisonSociale: id,
+      typeOrganisation: 'PRIVE' as const,
+    })),
     derniereEntiteId: PILOTE,
     permissions: entitesAvecDroit.map((entiteId) => ({
       permission: 'tableau-bord:lire',

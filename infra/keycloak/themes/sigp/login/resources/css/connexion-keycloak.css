@@ -1,0 +1,350 @@
+/* Habillage des pages de Keycloak (connexion, mot de passe oublié, code à usage unique, messages). */
+#keycloak-bg {
+  --pf-v5-global--primary-color--100: #2563eb;
+  --pf-v5-global--primary-color--200: #1d4ed8;
+  --pf-v5-global--link--Color: #1d4ed8;
+  --pf-v5-global--link--Color--hover: #1e40af;
+  font-family:
+    Inter,
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+}
+#keycloak-bg > .pf-v5-c-login {
+  align-items: stretch;
+  align-content: stretch;
+  padding: 0;
+}
+/* Après une erreur de saisie, la page revient sans rejouer l'animation d'entrée. */
+#keycloak-bg:has([aria-invalid='true'])::before,
+#keycloak-bg:has([aria-invalid='true'])::after,
+#keycloak-bg:has([aria-invalid='true']) > .pf-v5-c-login {
+  animation: none;
+}
+#keycloak-bg .pf-v5-c-login__container {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+  padding: 24px 36px 20px;
+  box-sizing: border-box;
+}
+#keycloak-bg .pf-v5-c-login__header {
+  margin: 0;
+  padding: 0;
+  text-align: left;
+}
+#sigp-retour-site {
+  font-size: 0.88rem;
+  color: #475569;
+  text-decoration: none;
+}
+#sigp-retour-site:hover {
+  color: #1d4ed8;
+}
+#keycloak-bg #kc-header-wrapper {
+  color: #0b1f3a !important; /* le thème parent force le blanc */
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+#kc-header-wrapper::before {
+  content: '';
+  flex: none;
+  width: 38px;
+  height: 38px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Cpath d='M8 12l8-4 8 4-8 4z M8 16l8 4 8-4 M8 20l8 4 8-4' fill='none' stroke='white' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+#keycloak-bg .pf-v5-c-login__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  max-width: 400px;
+  margin: 12px auto;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+#keycloak-bg .pf-v5-c-login__main-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 0 14px;
+  border: 0;
+}
+#kc-page-title {
+  margin: 0;
+  font-family: inherit;
+  font-size: 1.7rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #0b1f3a;
+}
+#keycloak-bg .pf-v5-c-login__main-header-utilities {
+  position: absolute;
+  top: 18px;
+  right: 36px;
+  width: 112px;
+  font-size: 0.85rem;
+}
+#login-select-toggle {
+  padding-block: 4px;
+  font-size: 0.85rem;
+}
+#keycloak-bg .pf-v5-c-login__main-body,
+#keycloak-bg .pf-v5-c-login__main-footer {
+  padding: 0;
+}
+#keycloak-bg .pf-v5-c-form {
+  gap: 12px;
+}
+#keycloak-bg .pf-v5-c-form__label-text {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #334155;
+}
+#keycloak-bg main form .pf-v5-c-form-control {
+  --pf-v5-c-form-control--before--BorderWidth: 0;
+  --pf-v5-c-form-control--after--BorderBottomWidth: 0;
+  border: 1px solid #94a3b8;
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+#keycloak-bg main form .pf-v5-c-form-control::before,
+#keycloak-bg main form .pf-v5-c-form-control::after {
+  border: 0;
+}
+#keycloak-bg main form .pf-v5-c-form-control:focus-within {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.16);
+}
+#keycloak-bg main form .pf-v5-c-form-control > input {
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 1rem;
+  outline: none;
+}
+#username,
+#password {
+  background: no-repeat 14px center / 20px;
+}
+#keycloak-bg main form .pf-v5-c-form-control > #username,
+#keycloak-bg main form .pf-v5-c-form-control > #password {
+  padding-left: 46px;
+}
+#username {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='2.5'/%3E%3Cpath d='M4 7.5l8 6 8-6'/%3E%3C/svg%3E");
+}
+#password {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='10.5' width='14' height='10' rx='2.5'/%3E%3Cpath d='M8 10.5V7.5a4 4 0 0 1 8 0v3'/%3E%3C/svg%3E");
+}
+#keycloak-bg .pf-v5-c-input-group {
+  gap: 8px;
+}
+#keycloak-bg [data-password-toggle] {
+  height: 46px;
+  min-width: 48px;
+  border: 1px solid #94a3b8;
+  border-radius: 10px;
+}
+#keycloak-bg [data-password-toggle]::after {
+  border: 0;
+}
+#keycloak-bg main .pf-v5-c-button.pf-m-primary {
+  min-height: 46px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, #2563eb, #1d4ed8);
+  font-size: 1rem;
+  font-weight: 700;
+  transition:
+    transform 0.15s,
+    box-shadow 0.15s;
+}
+#keycloak-bg main .pf-v5-c-button.pf-m-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(37, 99, 235, 0.35);
+}
+#sigp-inscription {
+  margin: 12px 0 0;
+  text-align: center;
+  color: #475569;
+}
+#sigp-inscription a {
+  font-weight: 700;
+}
+#sigp-pied {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  font-size: 0.82rem;
+}
+#sigp-pied a {
+  color: #475569;
+}
+#sigp-pied img {
+  width: 96px;
+  height: auto;
+  margin-right: auto;
+}
+@media (max-width: 900px) {
+  #keycloak-bg .pf-v5-c-login__container {
+    padding: 20px 20px 18px;
+  }
+  #keycloak-bg .pf-v5-c-login__main-header-utilities {
+    top: 14px;
+    right: 20px;
+  }
+}
+
+/* Google et Microsoft */
+#keycloak-bg .pf-v5-c-login__main-footer-band:has(+ #kc-social-providers) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0 10px;
+  padding: 0;
+  border: 0;
+}
+#keycloak-bg .pf-v5-c-login__main-footer-band:has(+ #kc-social-providers) > span {
+  flex: none;
+  padding: 0;
+  font-size: 0.88rem;
+  color: #64748b;
+}
+#keycloak-bg .pf-v5-c-login__main-footer-band:has(+ #kc-social-providers)::before,
+#keycloak-bg .pf-v5-c-login__main-footer-band:has(+ #kc-social-providers)::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #e2e8f0;
+}
+#kc-social-providers ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#kc-social-providers a,
+#kc-social-providers button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  border: 1px solid #94a3b8;
+  border-radius: 10px;
+  background: #fff;
+  color: #0b1f3a;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    transform 0.15s,
+    box-shadow 0.15s;
+}
+#kc-social-providers a:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+}
+#kc-social-providers a > i,
+#kc-social-providers a > svg {
+  display: none;
+}
+#kc-social-providers a::after {
+  border: 0;
+}
+#kc-social-providers a::before,
+#kc-social-providers button::before {
+  content: '';
+  position: static;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  background: center / contain no-repeat;
+}
+#kc-social-providers button {
+  width: 100%;
+  border-color: #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  font: inherit;
+  font-weight: 600;
+  cursor: not-allowed;
+}
+#kc-social-providers small {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 0.72rem;
+}
+#social-google::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath fill='%23EA4335' d='M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z'/%3E%3Cpath fill='%234285F4' d='M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z'/%3E%3Cpath fill='%23FBBC05' d='M10.53 28.59a14.5 14.5 0 0 1 0-9.18l-7.98-6.19a24 24 0 0 0 0 21.56l7.98-6.19z'/%3E%3Cpath fill='%2334A853' d='M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z'/%3E%3C/svg%3E") !important;
+}
+#social-microsoft::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 21 21'%3E%3Cpath fill='%23f25022' d='M0 0h10v10H0z'/%3E%3Cpath fill='%237fba00' d='M11 0h10v10H11z'/%3E%3Cpath fill='%2300a4ef' d='M0 11h10v10H0z'/%3E%3Cpath fill='%23ffb900' d='M11 11h10v10H11z'/%3E%3C/svg%3E") !important;
+}
+
+/* Relier Google ou Microsoft à un compte qui existe déjà */
+#kc-register-form #linkAccount,
+#kc-register-form #updateProfile {
+  min-height: 50px;
+  border: 1px solid #94a3b8;
+  border-radius: 10px;
+  background: #fff;
+  color: #0b1f3a;
+  font-weight: 600;
+}
+#kc-register-form #linkAccount {
+  order: -1;
+  border: 0;
+  background: #2563eb;
+  color: #fff;
+}
+#kc-register-form :has(> #linkAccount) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+[data-page-id='login-login-idp-link-confirm'] .pf-v5-c-alert {
+  --pf-v5-c-alert--BorderTopColor: #2563eb;
+  --pf-v5-c-alert--BackgroundColor: #eff4ff;
+  --pf-v5-c-alert--m-inline--BackgroundColor: #eff4ff;
+  --pf-v5-c-alert__title--Color: #0b1f3a;
+  border-top-color: #2563eb;
+  background: #eff4ff;
+}
+
+/* Blocs empilés par Keycloak : mêmes petits écarts partout. */
+#keycloak-bg .pf-v5-c-login__main-footer {
+  display: block;
+  margin-top: 12px;
+}
+#keycloak-bg .pf-v5-c-login__main-footer:not(:has(*)) {
+  display: none;
+}
+
+/* Le fond reste ainsi sur la page elle-même : sans lui, le filigrane garde un cadre blanc. */
+html:has(> #keycloak-bg) {
+  background: #eaf0f9;
+}

@@ -46,9 +46,9 @@ export function Commandes({ entiteId, peutGerer }: Proprietes) {
   const [message, setMessage] = useState<string | null>(null);
   const [modalOuvert, setModalOuvert] = useState(false);
   const [numero, setNumero] = useState('');
-  const [designation, setDesignation] = useState('Ordinateur portable');
-  const [quantite, setQuantite] = useState('2');
-  const [prix, setPrix] = useState('650000');
+  const [designation, setDesignation] = useState('');
+  const [quantite, setQuantite] = useState('1');
+  const [prix, setPrix] = useState('');
   const [fournisseurId, setFournisseurId] = useState('');
   const [categorieId, setCategorieId] = useState('');
   const [devise, setDevise] = useState<'XOF' | 'EUR'>('XOF');
@@ -153,18 +153,17 @@ export function Commandes({ entiteId, peutGerer }: Proprietes) {
               designation,
               categorieId,
               quantiteCommandee: String(Math.max(1, Math.trunc(Number(quantite) || 1))),
-              prixUnitaireHt: prix,
+              prixUnitaireHt: prix.replace(/\s/g, '').replace(',', '.'),
             },
           ],
         },
       });
       setNumero('');
       setDevise('XOF');
-      setPrix('650000');
+      setPrix('');
+      setDesignation('');
       setModalOuvert(false);
-      setMessage(
-        `Commande « ${creee.numero} » créée (ouverte). Passez ensuite dans Réceptions pour générer les biens.`,
-      );
+      setMessage(`Commande « ${creee.numero} » enregistrée. À la livraison, ouvrez la page Réceptions.`);
       await charger();
       setSelection(creee);
     } catch (erreur: unknown) {
@@ -181,10 +180,7 @@ export function Commandes({ entiteId, peutGerer }: Proprietes) {
         <div className="ak-card-header">
           <div>
             <h1>Commandes</h1>
-            <p>
-              Engagements d’achat. Enchaînement : <strong>Commande</strong> → <strong>Réception</strong> →
-              validation → biens en statut <code>RECEPTIONNE</code>.
-            </p>
+            <p>Vos commandes aux fournisseurs. À la livraison, enregistrez la réception.</p>
           </div>
           {peutGerer && (
             <BoutonIcone
@@ -202,7 +198,7 @@ export function Commandes({ entiteId, peutGerer }: Proprietes) {
           {commandes.length === 0 ? (
             <div className="empty-state">
               <strong>Aucune commande</strong>
-              <span>Créez une commande (ex. auprès d’AITEK) pour pouvoir réceptionner.</span>
+              <span>Enregistrez votre première commande à un fournisseur.</span>
               {peutGerer && (
                 <BoutonIcone
                   action="ajouter"
@@ -359,7 +355,7 @@ export function Commandes({ entiteId, peutGerer }: Proprietes) {
           <label>
             Catégorie
             <select value={categorieId} onChange={(e) => setCategorieId(e.target.value)} required>
-              {categoriesFeuille.length === 0 && <option value="">Aucune catégorie feuille</option>}
+              {categoriesFeuille.length === 0 && <option value="">Aucune catégorie</option>}
               {categoriesFeuille.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.libelle || c.code}
@@ -368,7 +364,7 @@ export function Commandes({ entiteId, peutGerer }: Proprietes) {
             </select>
           </label>
           <label>
-            Désignation
+            Qu’achetez-vous ?
             <input
               value={designation}
               onChange={(e) => setDesignation(e.target.value)}
@@ -393,10 +389,7 @@ export function Commandes({ entiteId, peutGerer }: Proprietes) {
             <select
               value={devise}
               onChange={(e) => {
-                const d = e.target.value as 'XOF' | 'EUR';
-                setDevise(d);
-                if (d === 'EUR' && (prix === '650000' || !prix)) setPrix('990');
-                if (d === 'XOF' && (prix === '990' || !prix)) setPrix('650000');
+                setDevise(e.target.value as 'XOF' | 'EUR');
               }}
             >
               <option value="XOF">XOF (Franc CFA)</option>

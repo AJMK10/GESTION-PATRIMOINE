@@ -140,6 +140,15 @@ export class FiltreProbleme implements ExceptionFilter {
         statut: 409,
       };
     }
+    if (err.code === '23505') {
+      return {
+        code: 'DOUBLON',
+        detail: err.constraint?.endsWith('_bien_id_key')
+          ? 'Ce bien a déjà une fiche : choisissez un autre bien.'
+          : 'Cet élément est déjà enregistré.',
+        statut: 409,
+      };
+    }
     return null;
   }
 }

@@ -8,6 +8,15 @@ import { JETON_CONFIGURATION, type Configuration } from '../configuration.js';
 const DUREE_SESSION_SECONDES = 30 * 60;
 const DUREE_DEFI_SECONDES = 15 * 60;
 
+const DUREE_INSCRIPTION_SECONDES = 30 * 60;
+
+/** Compte de connexion prouvé (Google, Microsoft ou mot de passe) mais encore sans espace SIGP. */
+export interface CompteSansEspace {
+  email: string;
+  prenom: string;
+  nom: string;
+}
+
 interface Session {
   identifiant: string;
 }
@@ -34,6 +43,23 @@ export class SessionService implements OnModuleDestroy {
     const valeur = await this.redis.get(cle);
     if (valeur) await this.redis.del(cle);
     return valeur;
+  }
+
+  /** Garde le compte prouvé le temps de remplir l'inscription. Rend un jeton à usage unique. */
+  async memoriserCompte(compte: CompteSansEspace): Promise<string> {
+    const jeton = randomUUID();
+    await this.redis.set(`inscription:${jeton}`, JSON.stringify(compte), 'EX', DUREE_INSCRIPTION_SECONDES);
+    return jeton;
+  }
+
+  async lireCompte(jeton: unknown): Promise<CompteSansEspace | null> {
+    if (typeof jeton !== 'string' || !/^[0-9a-f-]{36}$/.test(jeton)) return null;
+    const valeur = await this.redis.get(`inscription:${jeton}`);
+    return valeur ? (JSON.parse(valeur) as CompteSansEspace) : null;
+  }
+
+  async oublierCompte(jeton: string): Promise<void> {
+    await this.redis.del(`inscription:${jeton}`);
   }
 
   async ouvrir(identifiant: string): Promise<string> {

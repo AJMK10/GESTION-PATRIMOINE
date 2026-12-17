@@ -9,6 +9,7 @@ import { type ContexteTrace, JournalService } from '../socle/audit/journal.servi
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { NotificationsService } from '../socle/notifications/notifications.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
+import { jour } from '../socle/jour.js';
 
 /** UUID déterministe pour l’idempotence des notifications. */
 function uuidEvenement(cle: string): string {
@@ -413,7 +414,7 @@ function mapDeclaration(r: Record<string, unknown>): DeclarationPerte {
     entiteId: String(r['entite_id']),
     bienId: String(r['bien_id']),
     type: r['nature'] as 'PERTE' | 'VOL',
-    dateConstat: String(r['date_constat']).slice(0, 10),
+    dateConstat: jour(r['date_constat']),
     circonstances: String(r['circonstances']),
     lieuConstat: String(r['lieu_constat']),
     declarantId: String(r['declarant_id']),
@@ -423,7 +424,7 @@ function mapDeclaration(r: Record<string, unknown>): DeclarationPerte {
       ? {
           plainte: {
             numero: String(r['plainte_numero']),
-            date: String(r['plainte_date']).slice(0, 10),
+            date: jour(r['plainte_date']),
             autorite: String(r['plainte_autorite'] ?? ''),
           },
         }

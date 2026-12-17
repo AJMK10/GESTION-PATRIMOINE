@@ -190,8 +190,8 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Reprise patrimoniale</h1>
-            <p>Import du patrimoine existant.</p>
+            <h1>Importer mes biens</h1>
+            <p>Chargez les biens que vous avez déjà dans un fichier.</p>
           </div>
           {peutExecuter && (
             <button type="button" className="bouton" onClick={() => setModalDepot(true)}>
@@ -204,8 +204,8 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
 
           {reprises.length === 0 ? (
             <div className="empty-state">
-              <strong>Aucune reprise</strong>
-              <span>Déposez un fichier CSV pour démarrer une reprise patrimoniale.</span>
+              <strong>Aucun import</strong>
+              <span>Envoyez votre fichier CSV pour charger vos biens.</span>
               {peutExecuter && (
                 <button type="button" className="bouton" onClick={() => setModalDepot(true)}>
                   Nouveau dépôt

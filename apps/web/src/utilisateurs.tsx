@@ -16,6 +16,7 @@ import { useConfirmation } from './confirmation.js';
 import { BoutonIcone } from './icones.js';
 import { Modal } from './modal.js';
 import { AlerteFlash } from './flash.js';
+import { Picto } from './picto.js';
 
 interface ProfilOption {
   id: string;
@@ -24,6 +25,8 @@ interface ProfilOption {
 }
 
 interface Proprietes {
+  /** Espace d'un particulier : le rôle de comptable n'y a pas de sens. */
+  particulier?: boolean;
   entiteId: string;
   peutCreer?: boolean;
   peutGererAgents?: boolean;
@@ -41,25 +44,41 @@ const STATUTS_ATTRIBUTION: Record<string, { libelle: string; ton: string }> = {
   RETIREE: { libelle: 'Retiré', ton: 'neutre' },
 };
 
-type RoleSimple = 'ADMINISTRATEUR' | 'GESTIONNAIRE' | 'UTILISATEUR';
+type RoleSimple = 'ADMINISTRATEUR' | 'GESTIONNAIRE' | 'COMPTABLE' | 'UTILISATEUR';
 
-/** Les trois rôles du mode simple et les profils détaillés qu'ils attribuent. */
-const ROLES: { code: RoleSimple; libelle: string; aide: string; profils: readonly string[] }[] = [
+/** Les rôles de l'affichage simple et les profils détaillés qu'ils attribuent. */
+const ROLES: {
+  code: RoleSimple;
+  libelle: string;
+  picto: string;
+  aide: string;
+  profils: readonly string[];
+}[] = [
   {
     code: 'ADMINISTRATEUR',
     libelle: 'Administrateur',
+    picto: 'administrateur',
     aide: 'Gère les comptes et les réglages, et valide le travail des autres.',
     profils: ['ADMIN_SYSTEME', 'ADMIN_FONCTIONNEL', 'DIRECTEUR_PATRIMOINE'],
   },
   {
     code: 'GESTIONNAIRE',
     libelle: 'Gestionnaire',
+    picto: 'campagnes',
     aide: 'Ajoute les biens, les affecte et fait les inventaires.',
     profils: ['GESTIONNAIRE_PATRIMOINE'],
   },
   {
+    code: 'COMPTABLE',
+    libelle: 'Comptable',
+    picto: 'comptabilite',
+    aide: 'Calcule les amortissements et prépare les écritures.',
+    profils: ['COMPTABLE'],
+  },
+  {
     code: 'UTILISATEUR',
     libelle: 'Simple utilisateur',
+    picto: 'personne',
     aide: 'Voit les biens, signe les remises et déclare une panne ou une perte.',
     profils: ['DETENTEUR'],
   },
@@ -75,8 +94,10 @@ export function Utilisateurs({
   peutGererAgents = false,
   peutApprouver = false,
   modeAvance = false,
+  particulier = false,
 }: Proprietes) {
   const { demander, dialogue } = useConfirmation();
+  const roles = particulier ? ROLES.filter((r) => r.code !== 'COMPTABLE') : ROLES;
   const [page, setPage] = useState<PageUtilisateur | null>(null);
   const [profils, setProfils] = useState<ProfilOption[]>([]);
   const [agentsSansCompte, setAgentsSansCompte] = useState<Agent[]>([]);
@@ -91,7 +112,6 @@ export function Utilisateurs({
   const [modeAgent, setModeAgent] = useState<'existant' | 'nouveau'>('nouveau');
 
   const [agentId, setAgentId] = useState('');
-  const [matricule, setMatricule] = useState('');
   const [nom, setNom] = useState('');
   const [prenoms, setPrenoms] = useState('');
   const [structureId, setStructureId] = useState('');
@@ -264,7 +284,7 @@ export function Utilisateurs({
     });
   }
 
-  /** Profils à donner : celui choisi en mode avancé, sinon ceux du rôle simple non encore attribués. */
+  /** Profils à donner : celui choisi en affichage détaillé, sinon ceux du rôle simple non encore attribués. */
   function profilsAAttribuer(dejaAttribues: readonly (string | undefined)[] = []): string[] {
     if (modeAvance) return profilId ? [profilId] : [];
     return (ROLES.find((r) => r.code === role)?.profils ?? [])
@@ -400,6 +420,7 @@ export function Utilisateurs({
     setEnCours(true);
     setMessage(null);
     let agentCree: Agent | null = null;
+    let agentCreeMatricule = '';
     try {
       let cibleAgentId = agentId;
       if (modeAgent === 'nouveau') {
@@ -408,8 +429,6 @@ export function Utilisateurs({
           entiteId,
           method: 'POST',
           corps: {
-            // En mode simple, le numéro d'agent est attribué automatiquement.
-            matricule: modeAvance ? matricule.trim() : `AG-${Date.now().toString(36).toUpperCase()}`,
             nom: nom.trim(),
             prenoms: prenoms.trim(),
             structureId,
@@ -418,6 +437,7 @@ export function Utilisateurs({
         });
         cibleAgentId = agent.id;
         agentCree = agent;
+        agentCreeMatricule = `, matricule ${agent.matricule}`;
       }
       if (!cibleAgentId) throw new Error('Sélectionnez un agent.');
 
@@ -450,10 +470,10 @@ export function Utilisateurs({
 
       try {
         await donnerProfils(user.id, profilsAAttribuer(), 'Attribution initiale à la création');
-        if (!modeAvance && role === 'ADMINISTRATEUR') {
+        if (!modeAvance && (role === 'ADMINISTRATEUR' || role === 'COMPTABLE')) {
           avertissement += peutApprouver
-            ? ' Son rôle d’administrateur reste à approuver sur sa fiche, ci-dessous.'
-            : ' Son rôle d’administrateur doit être approuvé par un autre administrateur.';
+            ? ' Son rôle reste à approuver sur sa fiche, ci-dessous.'
+            : ' Son rôle doit être approuvé par un autre administrateur.';
         }
       } catch {
         avertissement += ' Le profil n’a pas pu être attribué : attribuez-le depuis la fiche.';
@@ -461,8 +481,8 @@ export function Utilisateurs({
 
       resetForm();
       const confirmation = email.trim()
-        ? `Compte créé — invitation envoyée à ${email.trim()}.`
-        : 'Compte créé — invitation envoyée par e-mail.';
+        ? `Compte créé${agentCreeMatricule} — invitation envoyée à ${email.trim()}.`
+        : `Compte créé${agentCreeMatricule} — invitation envoyée par e-mail.`;
       await charger();
       await ouvrirVoir(user.id);
       setMessage(confirmation + avertissement);
@@ -488,7 +508,6 @@ export function Utilisateurs({
   function resetForm() {
     setModeAgent(peutGererAgents ? 'nouveau' : 'existant');
     setAgentId('');
-    setMatricule('');
     setNom('');
     setPrenoms('');
     setIdentifiant('');
@@ -504,8 +523,8 @@ export function Utilisateurs({
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Gestion des utilisateurs</h1>
-            <p>Créez les comptes, attribuez les profils, suspendez ou réactivez un accès.</p>
+            <h1>Comptes et accès</h1>
+            <p>Créez un compte, donnez-lui un rôle, suspendez-le ou réactivez-le.</p>
           </div>
           {peutCreer && onglet === 'actifs' && (
             <BoutonIcone
@@ -860,7 +879,7 @@ export function Utilisateurs({
                       </select>
                     ) : (
                       <select value={role} onChange={(ev) => setRole(ev.target.value as RoleSimple)}>
-                        {ROLES.map((r) => (
+                        {roles.map((r) => (
                           <option key={r.code} value={r.code}>
                             {r.libelle}
                           </option>
@@ -998,17 +1017,7 @@ export function Utilisateurs({
             </label>
           ) : (
             <>
-              {modeAvance && (
-                <label>
-                  Matricule (ID)
-                  <input
-                    value={matricule}
-                    onChange={(ev) => setMatricule(ev.target.value)}
-                    maxLength={30}
-                    required
-                  />
-                </label>
-              )}
+              <p className="etat">Le matricule de la personne est créé automatiquement.</p>
               <label>
                 Nom
                 <input value={nom} onChange={(ev) => setNom(ev.target.value)} maxLength={100} required />
@@ -1077,7 +1086,7 @@ export function Utilisateurs({
           ) : (
             <fieldset className="simple-choix">
               <legend>Rôle</legend>
-              {ROLES.map((r) => (
+              {roles.map((r) => (
                 <label key={r.code} className={role === r.code ? 'actif' : undefined}>
                   <input
                     type="radio"
@@ -1085,6 +1094,7 @@ export function Utilisateurs({
                     checked={role === r.code}
                     onChange={() => setRole(r.code)}
                   />
+                  <Picto vue={r.picto} />
                   <span>
                     <strong>{r.libelle}</strong>
                     <small>{r.aide}</small>

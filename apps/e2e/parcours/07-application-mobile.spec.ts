@@ -72,7 +72,7 @@ test('Partie 7 — application mobile et rappels d’essai', async ({ page, brow
   await pause(page, 1500);
 
   await bandeau(page, 'Menu « Application mobile »', 'QR code à scanner avec le téléphone + instructions');
-  await menu(page, null, 'Application mobile');
+  await menu(page, 'Réglages', 'Application mobile');
   await expect(page.getByRole('heading', { name: 'Application mobile d’inventaire' })).toBeVisible();
   await expect(page.locator('.mobile-qr img')).toBeVisible();
   await expect(page.locator('.mobile-qr a')).toHaveAttribute('href', /:5175/);

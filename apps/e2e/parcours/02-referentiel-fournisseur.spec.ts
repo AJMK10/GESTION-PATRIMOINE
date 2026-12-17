@@ -24,7 +24,7 @@ test('Partie 2 — création d’un fournisseur', async ({ page }) => {
   await connexion(page, COMPTES.gestionnaire);
 
   await bandeau(page, 'Référentiel → Fournisseurs', 'Liste des fournisseurs du groupe');
-  await menu(page, 'Référentiel', 'Fournisseurs');
+  await menu(page, 'Plus de fonctions', 'Fournisseurs et marques');
   await pause(page);
 
   await bandeau(page, 'Nouveau fournisseur', 'Ouverture du formulaire de création');

@@ -16,6 +16,7 @@ import {
 } from './api.js';
 import { ChoixBien } from './choix-bien.js';
 import { AlerteFlash } from './flash.js';
+import { Picto } from './picto.js';
 import { structureRacine, SuccesMouvement } from './mouvement-simple.js';
 
 interface Proprietes {
@@ -31,10 +32,10 @@ const STATUTS = ['EN_SERVICE', 'EN_STOCK'] as const;
 
 type Cible = 'PERSONNE' | 'SERVICE' | 'LIEU';
 
-const CIBLES: { cible: Cible; titre: string; sous: string }[] = [
-  { cible: 'PERSONNE', titre: 'Une personne', sous: 'Elle en est responsable' },
-  { cible: 'SERVICE', titre: 'Un service', sous: 'Partagé par une équipe' },
-  { cible: 'LIEU', titre: 'Un lieu seulement', sous: 'Personne n’est désigné' },
+const CIBLES: { cible: Cible; titre: string; sous: string; picto: string }[] = [
+  { cible: 'PERSONNE', titre: 'Une personne', sous: 'Elle en est responsable', picto: 'personne' },
+  { cible: 'SERVICE', titre: 'Un service', sous: 'Partagé par une équipe', picto: 'organisation' },
+  { cible: 'LIEU', titre: 'Un lieu seulement', sous: 'Personne n’est désigné', picto: 'localisations' },
 ];
 
 /**
@@ -246,6 +247,7 @@ export function AffecterBien({
                 checked={cible === c.cible}
                 onChange={() => setCible(c.cible)}
               />
+              <Picto vue={c.picto} />
               <span>
                 <strong>{c.titre}</strong>
                 <small>{c.sous}</small>

@@ -15,6 +15,8 @@ export async function ciblerNotification(
   const type = n.objetType ?? '';
   const id = n.objetId ?? '';
 
+  if (type === 'signalement') return { vue: 'assistance' };
+
   if (type === 'piece_entree' && id) {
     return { vue: 'pieces-entree', filtres: { pieceId: id } };
   }

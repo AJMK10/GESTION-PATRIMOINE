@@ -6,10 +6,7 @@ test('client inscrit : connexion et isolation', async ({ page }) => {
   await page.fill('#username', process.env['SIGP_VERIF_EMAIL'] ?? 'essai.saas1@example.ci');
   await page.fill('#password', 'EssaiSaas2026x');
   await page.click('#kc-login');
-  await page
-    .getByRole('button', { name: 'Tableau de bord', exact: true })
-    .first()
-    .waitFor({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Accueil', exact: true }).first().waitFor({ timeout: 30_000 });
   const texte = await page.locator('body').innerText();
   // Seule l'entité du client est proposée dans le sélecteur d'entité.
   const entites = await page

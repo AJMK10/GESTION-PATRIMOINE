@@ -19,10 +19,7 @@ test('captures marque Burinfort SA', async ({ browser }) => {
   await page.fill('#username', process.env['SIGP_MARQUE_COMPTE'] ?? 'k.traore');
   await page.fill('#password', process.env['SIGP_MARQUE_MDP'] ?? 'Patrimoine-Dev-2026');
   await page.click('#kc-login');
-  await page
-    .getByRole('button', { name: 'Tableau de bord', exact: true })
-    .first()
-    .waitFor({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Accueil', exact: true }).first().waitFor({ timeout: 30_000 });
   await page.waitForTimeout(1500);
   await page.screenshot({ path: 'captures-site/marque-application.png' });
   await page.close();

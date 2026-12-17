@@ -35,10 +35,7 @@ async function connecter(browser: Browser, identifiant: string): Promise<Page> {
   await page.fill('#username', identifiant);
   await page.fill('#password', MOT_DE_PASSE_DEMO);
   await page.click('#kc-login');
-  await page
-    .getByRole('button', { name: 'Tableau de bord', exact: true })
-    .first()
-    .waitFor({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Accueil', exact: true }).first().waitFor({ timeout: 30_000 });
   return page;
 }
 

@@ -11,6 +11,7 @@ import { ErreurMetier } from '@sigp/shared-kernel';
 
 import { type ContexteTrace, JournalService } from '../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
+import { jour } from '../socle/jour.js';
 
 @Injectable()
 export class PlansMaintenanceService {
@@ -131,7 +132,7 @@ export class PlansMaintenanceService {
 
       const echeance =
         plan.prochaine_echeance != null
-          ? String(plan.prochaine_echeance).slice(0, 10)
+          ? jour(plan.prochaine_echeance)
           : new Date().toISOString().slice(0, 10);
 
       const ordres: OrdreTravail[] = [];
@@ -252,7 +253,7 @@ export class PlansMaintenanceService {
       checklist: Array.isArray(r.checklist) ? r.checklist : [],
       priorite: r.priorite as PlanMaintenance['priorite'],
       actif: Boolean(r.actif),
-      prochaineEcheance: r.prochaine_echeance == null ? null : String(r.prochaine_echeance).slice(0, 10),
+      prochaineEcheance: r.prochaine_echeance == null ? null : jour(r.prochaine_echeance),
       version: Number(r.version),
     };
   }

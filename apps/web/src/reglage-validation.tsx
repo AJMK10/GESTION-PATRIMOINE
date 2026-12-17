@@ -2,16 +2,19 @@ import { useEffect, useState } from 'react';
 
 import { appeler, ErreurApi, type EtatDemarrage } from './api.js';
 import { AlerteFlash } from './flash.js';
+import { Picto } from './picto.js';
 
 const CHOIX = [
   {
     simple: true,
     titre: 'Simple',
+    picto: 'rapide',
     sous: 'Affecter, déplacer ou reprendre un bien est enregistré tout de suite. Une seule personne suffit, aussi pour un inventaire.',
   },
   {
     simple: false,
     titre: 'Contrôlée',
+    picto: 'circuits',
     sous: 'Une personne prépare, une autre valide, et celui qui reçoit le bien signe.',
   },
 ] as const;
@@ -62,6 +65,7 @@ export function ReglageValidation({ entiteId }: { entiteId: string }) {
               checked={simple === c.simple}
               onChange={() => void choisir(c.simple)}
             />
+            <Picto vue={c.picto} />
             <span>
               <strong>{c.titre}</strong>
               <small>{c.sous}</small>

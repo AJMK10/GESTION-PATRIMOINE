@@ -1279,6 +1279,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/biens/carte": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lieux de l'organisation, leur position et leur nombre de biens
+         * @description Un bien est montre a la position de son lieu. Un lieu sans position reprend celle de son etage, de son batiment ou de son site. Permission : `bien:lire`.
+         */
+        get: operations["lireCarteBiens"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/biens/par-etiquette/{identifiantEtiquette}": {
         parameters: {
             query?: never;
@@ -8816,6 +8836,27 @@ export interface components {
             /** Format: date */
             date: string;
         };
+        LieuCarte: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            libelle: string;
+            /** @enum {string} */
+            niveau: "PAYS" | "REGION" | "VILLE" | "SITE" | "BATIMENT" | "ETAGE" | "LOCAL";
+            version: number;
+            /** @description Biens non sortis places directement dans ce lieu. */
+            nbBiens: number;
+            latitude?: number;
+            longitude?: number;
+            /** @description Libelle du lieu parent dont la position est reprise ; absent si elle est propre au lieu. */
+            positionDe?: string;
+        };
+        CarteBiens: {
+            lieux: components["schemas"]["LieuCarte"][];
+            biensSansLieu: number;
+            /** @description Code du pays servant a centrer une carte encore vide. */
+            pays?: string;
+        };
         BienAjoute: {
             /** Format: uuid */
             id: string;
@@ -9600,7 +9641,8 @@ export interface components {
             readonly modifiePar?: string;
         };
         CreationAgent: {
-            matricule: string;
+            /** @description Attribué par le système (M0001, M0002…) s'il est absent */
+            matricule?: string;
             nom: string;
             prenoms: string;
             /** Format: uuid */
@@ -11118,7 +11160,7 @@ export interface components {
              * @description Q-01 : PRIVE pour le pilote
              * @enum {string}
              */
-            typeOrganisation: "PRIVE" | "PUBLIC";
+            typeOrganisation: "PARTICULIER" | "PRIVE" | "PUBLIC";
             /** @description Devise de tenue */
             deviseTenue: components["schemas"]["CodeDevise"];
             statut?: components["schemas"]["StatutReferentiel"];
@@ -11128,6 +11170,11 @@ export interface components {
             id: string;
             code: string;
             raisonSociale: string;
+            /**
+             * @description PUBLIC = organisation (administration, association, ONG)
+             * @enum {string}
+             */
+            typeOrganisation?: "PARTICULIER" | "PRIVE" | "PUBLIC";
             parDefaut?: boolean;
         };
         /** @description Entrée de la piste d'audit chaînée (insertion seule, RG-DATA-01) */
@@ -13048,7 +13095,7 @@ export interface components {
             };
             comptabilite: {
                 /** @enum {string} */
-                typeOrganisation?: "PRIVE" | "PUBLIC";
+                typeOrganisation?: "PARTICULIER" | "PRIVE" | "PUBLIC";
                 /** @description Code ISO 4217 de la devise du montant */
                 deviseTenue?: components["schemas"]["CodeDevise"];
                 /** @enum {string} */
@@ -18779,6 +18826,34 @@ export interface operations {
             401: components["responses"]["NonAuthentifie"];
             403: components["responses"]["Interdit"];
             404: components["responses"]["Introuvable"];
+            429: components["responses"]["TropDeRequetes"];
+        };
+    };
+    lireCarteBiens: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entité de travail, transmise explicitement à chaque requête (US-007). Jamais déduite de la session ; hors périmètre → 403 ENTITE_DE_TRAVAIL_NON_AUTORISEE. */
+                "X-Entite-Id": components["parameters"]["XEntiteId"];
+                /** @description Identifiant de corrélation fourni par le client ; généré sinon et renvoyé */
+                "X-Correlation-Id"?: components["parameters"]["XCorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Carte des biens */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CarteBiens"];
+                };
+            };
+            401: components["responses"]["NonAuthentifie"];
+            403: components["responses"]["Interdit"];
             429: components["responses"]["TropDeRequetes"];
         };
     };

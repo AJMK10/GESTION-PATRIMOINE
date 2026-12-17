@@ -322,7 +322,7 @@ export function ZonesCampagne({ entiteId, campagne, peutCreer, onFermer, onChang
                   <td colSpan={5}>
                     <div className="empty-state" style={{ padding: '1rem 0' }}>
                       <strong>Aucune zone</strong>
-                      <span>Utilisez le découpage rapide (1 zone / local) pour la démo.</span>
+                      <span>Le découpage rapide crée une zone par bureau.</span>
                     </div>
                   </td>
                 </tr>

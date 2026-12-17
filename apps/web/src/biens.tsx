@@ -33,6 +33,7 @@ import { AlerteFlash } from './flash.js';
 import { Modal } from './modal.js';
 import { DetteLocativeBien } from './dette-locative-bien.js';
 import { PhotosBien } from './photos-bien.js';
+import { Picto } from './picto.js';
 import { SubventionsBien } from './subventions-bien.js';
 
 type BienFiche = Bien & {
@@ -62,8 +63,6 @@ interface Proprietes {
   peutSignaler?: boolean;
   peutSortir?: boolean;
   peutProduireEtats?: boolean;
-  /** Vrai s'il existe des opérations à proposer dans « Autres opérations ». */
-  autresOperations?: boolean;
   peutRattacher?: boolean;
   peutCreerDecomposition?: boolean;
   peutValiderDecomposition?: boolean;
@@ -143,7 +142,6 @@ export function Biens({
   peutSignaler = false,
   peutSortir = false,
   peutProduireEtats = false,
-  autresOperations = false,
   entiteId,
   peutLireSubventions = false,
   peutGererSubventions = false,
@@ -1113,9 +1111,10 @@ export function Biens({
           </p>
         </div>
         <div className="page-actions" style={{ marginBottom: 0 }}>
-          {!selection && autresOperations && (
-            <button type="button" className="lien" onClick={() => onNaviguer?.('mouvements')}>
-              Autres opérations
+          {!selection && onNaviguer && (
+            <button type="button" className="bouton bouton-secondaire" onClick={() => onNaviguer('carte')}>
+              <Picto vue="carte" />
+              Carte
             </button>
           )}
           {!selection && peutExporter && !peutProduireEtats && (
@@ -1125,12 +1124,23 @@ export function Biens({
           )}
           {!selection && peutProduireEtats && (
             <button type="button" className="bouton bouton-secondaire" onClick={() => setExportOuvert(true)}>
+              <Picto vue="rapports" />
               Imprimer / Exporter
             </button>
           )}
           {!selection && peutAjouter && (
             <button type="button" className="bouton" onClick={() => onNaviguer?.('ajouter-bien')}>
               Ajouter un bien
+            </button>
+          )}
+          {selection?.localisationId && selection.statut !== 'SORTI' && onNaviguer && (
+            <button
+              type="button"
+              className="bouton bouton-secondaire"
+              onClick={() => onNaviguer('carte', { bienId: selection.id })}
+            >
+              <Picto vue="carte" />
+              Voir sur la carte
             </button>
           )}
           {selection && (
@@ -1294,6 +1304,7 @@ export function Biens({
                     type="button"
                     onClick={() => onNaviguer?.(a.vue, { bienId: selection.id })}
                   >
+                    <Picto vue={a.vue} />
                     <strong>{a.titre}</strong>
                     <small>{a.sous}</small>
                   </button>
@@ -1306,6 +1317,7 @@ export function Biens({
                 className={onglet === 'identification' ? 'actif' : undefined}
                 onClick={() => setOnglet('identification')}
               >
+                <Picto vue="fiche" />
                 Identification
               </button>
               <button
@@ -1313,6 +1325,7 @@ export function Biens({
                 className={onglet === 'etiquetage' ? 'actif' : undefined}
                 onClick={() => setOnglet('etiquetage')}
               >
+                <Picto vue="etiquetage" />
                 Étiquette
               </button>
               <button
@@ -1320,6 +1333,7 @@ export function Biens({
                 className={onglet === 'localisation' ? 'actif' : undefined}
                 onClick={() => setOnglet('localisation')}
               >
+                <Picto vue="localisations" />
                 Localisation
               </button>
               {ongletVisible('composants') && (
@@ -1328,6 +1342,7 @@ export function Biens({
                   className={onglet === 'composants' ? 'actif' : undefined}
                   onClick={() => setOnglet('composants')}
                 >
+                  <Picto vue="mro" />
                   Composants
                 </button>
               )}
@@ -1337,6 +1352,7 @@ export function Biens({
                   className={onglet === 'decomposition' ? 'actif' : undefined}
                   onClick={() => setOnglet('decomposition')}
                 >
+                  <Picto vue="axes-analytiques" />
                   Décomposition
                 </button>
               )}
@@ -1346,6 +1362,7 @@ export function Biens({
                   className={onglet === 'eclatement' ? 'actif' : undefined}
                   onClick={() => setOnglet('eclatement')}
                 >
+                  <Picto vue="nomenclature" />
                   Éclatement
                 </button>
               )}
@@ -1354,6 +1371,7 @@ export function Biens({
                 className={onglet === 'documents' ? 'actif' : undefined}
                 onClick={() => setOnglet('documents')}
               >
+                <Picto vue="modeles-documents" />
                 Documents
               </button>
               <button
@@ -1361,6 +1379,7 @@ export function Biens({
                 className={onglet === 'photos' ? 'actif' : undefined}
                 onClick={() => setOnglet('photos')}
               >
+                <Picto vue="photos" />
                 Photos
               </button>
               <button
@@ -1371,6 +1390,7 @@ export function Biens({
                   if (selection) void chargerPlans(selection.id);
                 }}
               >
+                <Picto vue="dotations" />
                 Amortissement
               </button>
               <button
@@ -1378,6 +1398,7 @@ export function Biens({
                 className={onglet === 'historique' ? 'actif' : undefined}
                 onClick={() => setOnglet('historique')}
               >
+                <Picto vue="historique" />
                 Historique
               </button>
               <button
@@ -1396,6 +1417,7 @@ export function Biens({
                   }
                 }}
               >
+                <Picto vue="gmao" />
                 Maintenance
               </button>
             </div>

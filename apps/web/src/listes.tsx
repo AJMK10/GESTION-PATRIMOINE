@@ -146,8 +146,8 @@ export function Listes({ entiteId, peutGererListes, peutSaisirTaux, peutLireTaux
         <section className="ak-card">
           <div className="ak-card-header">
             <div>
-              <h1>Listes de valeurs</h1>
-              <p>Listes de valeurs et taux utilisés dans les formulaires.</p>
+              <h1>Listes de choix</h1>
+              <p>Les choix proposés dans les formulaires.</p>
             </div>
             {peutGererListes ? (
               <BoutonIcone

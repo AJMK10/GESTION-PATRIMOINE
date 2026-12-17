@@ -21,7 +21,6 @@ export function Agents({ entiteId, peutGerer }: Proprietes) {
   const [message, setMessage] = useState<string | null>(null);
   const [modal, setModal] = useState<ModalMode>(null);
   const [edition, setEdition] = useState<Agent | null>(null);
-  const [matricule, setMatricule] = useState('');
   const [nom, setNom] = useState('');
   const [prenoms, setPrenoms] = useState('');
   const [structureId, setStructureId] = useState('');
@@ -57,7 +56,6 @@ export function Agents({ entiteId, peutGerer }: Proprietes) {
 
   function ouvrirCreation() {
     setEdition(null);
-    setMatricule('');
     setNom('');
     setPrenoms('');
     setFonction('');
@@ -68,7 +66,6 @@ export function Agents({ entiteId, peutGerer }: Proprietes) {
 
   function ouvrirEdition(a: Agent) {
     setEdition(a);
-    setMatricule(a.matricule);
     setNom(a.nom);
     setPrenoms(a.prenoms);
     setStructureId(a.structureId ?? structureId);
@@ -113,8 +110,8 @@ export function Agents({ entiteId, peutGerer }: Proprietes) {
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Agents</h1>
-            <p>Agents du personnel et leur rattachement aux structures.</p>
+            <h1>Personnes</h1>
+            <p>Les personnes à qui vous remettez des biens, et leur service.</p>
           </div>
           {peutGerer && structureId && (
             <BoutonIcone action="ajouter" avecLibelle libelle="Ajouter" onClick={ouvrirCreation} />
@@ -140,8 +137,8 @@ export function Agents({ entiteId, peutGerer }: Proprietes) {
 
           {agents.length === 0 ? (
             <div className="empty-state">
-              <strong>Aucun agent</strong>
-              <span>Ajoutez un agent rattaché à une structure.</span>
+              <strong>Aucune personne</strong>
+              <span>Ajoutez une personne et son service.</span>
               {peutGerer && structureId && (
                 <BoutonIcone action="ajouter" avecLibelle libelle="Ajouter" onClick={ouvrirCreation} />
               )}
@@ -227,7 +224,9 @@ export function Agents({ entiteId, peutGerer }: Proprietes) {
         onFermer={() => setModal(null)}
         titre={modal === 'modifier' ? 'Modifier l’agent' : 'Nouvel agent'}
         sousTitre={
-          modal === 'modifier' ? `Matricule ${edition?.matricule ?? ''}` : 'Fiche agent du référentiel RH'
+          modal === 'modifier'
+            ? `Matricule ${edition?.matricule ?? ''}`
+            : 'Son matricule sera créé automatiquement.'
         }
       >
         <form
@@ -260,10 +259,9 @@ export function Agents({ entiteId, peutGerer }: Proprietes) {
             void appeler<Agent>('/api/v1/referentiels/agents', {
               entiteId,
               method: 'POST',
-              corps: { matricule, nom, prenoms, structureId, ...contact },
+              corps: { nom, prenoms, structureId, ...contact },
             })
               .then(() => {
-                setMatricule('');
                 setNom('');
                 setPrenoms('');
                 setFonction('');
@@ -277,17 +275,6 @@ export function Agents({ entiteId, peutGerer }: Proprietes) {
               });
           }}
         >
-          {modal === 'creer' && (
-            <label>
-              Matricule
-              <input
-                value={matricule}
-                onChange={(e) => setMatricule(e.target.value)}
-                maxLength={30}
-                required
-              />
-            </label>
-          )}
           <label>
             Nom
             <input value={nom} onChange={(e) => setNom(e.target.value)} maxLength={100} required />

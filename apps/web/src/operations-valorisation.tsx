@@ -33,7 +33,7 @@ export function OperationsValorisation({
   const [biens, setBiens] = useState<BienResume[]>([]);
   const [bienId, setBienId] = useState('');
   const [duree, setDuree] = useState('48');
-  const [justification, setJustification] = useState('Révision durée suite à usage intensif');
+  const [justification, setJustification] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [modalOuvert, setModalOuvert] = useState(false);
   const [operationCibleId, setOperationCibleId] = useState<string | null>(
@@ -140,8 +140,8 @@ export function OperationsValorisation({
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Valorisation</h1>
-            <p>Révisions de durée et réévaluations, répercutées sur le plan d’amortissement.</p>
+            <h1>Valeur des biens</h1>
+            <p>Changez la valeur ou la durée d’un bien ; son amortissement est recalculé.</p>
           </div>
           {peutCreer && (
             <BoutonIcone
@@ -248,7 +248,7 @@ export function OperationsValorisation({
                           {peutValider && o.statut === 'SOUMISE' && (
                             <BoutonIcone
                               action="valider"
-                              title="Valider (DAF)"
+                              title="Valider"
                               avecLibelle
                               libelle="Valider DAF"
                               onClick={() => void valider(o)}

@@ -113,10 +113,7 @@ export async function connexion(page: Page, compte: string): Promise<void> {
   await taper(page.locator('#username'), compte);
   await taper(page.locator('#password'), MOT_DE_PASSE_DEMO);
   await cliquer(page.locator('#kc-login'));
-  await page
-    .getByRole('button', { name: 'Tableau de bord', exact: true })
-    .first()
-    .waitFor({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Accueil', exact: true }).first().waitFor({ timeout: 30_000 });
   await bandeau(page, `Connecté : ${compte}`);
   await pause(page);
 }
@@ -163,7 +160,7 @@ export async function connexionClient(
   await taper(page.locator('#username'), email);
   await taper(page.locator('#password'), motDePasse);
   await cliquer(page.locator('#kc-login'));
-  const tableau = page.getByRole('button', { name: 'Tableau de bord', exact: true }).first();
+  const tableau = page.getByRole('button', { name: 'Accueil', exact: true }).first();
   const verification = page.getByText(/vérifi|verify/i).first();
   await Promise.race([tableau.waitFor({ timeout: 30_000 }), verification.waitFor({ timeout: 30_000 })]);
   if (!(await tableau.isVisible())) {
@@ -178,27 +175,37 @@ export async function connexionClient(
   }
 }
 
+/** Équipe Burinfort : ce compte n'a pas d'espace client, il arrive directement sur la console. */
+export async function connexionExploitation(page: Page): Promise<void> {
+  await page.context().clearCookies();
+  await page.goto('/');
+  await page.locator('#username').waitFor();
+  await taper(page.locator('#username'), 'equipe.burinfort');
+  await taper(page.locator('#password'), MOT_DE_PASSE_DEMO);
+  await cliquer(page.locator('#kc-login'));
+  await page.getByRole('heading', { name: 'Vue d’ensemble' }).waitFor({ timeout: 30_000 });
+}
+
 export async function deconnexion(page: Page): Promise<void> {
   await page.context().clearCookies();
 }
 
-/** Ouvre un écran par le menu latéral (déplie le groupe si besoin). */
-export async function menu(page: Page, groupe: string | null, lien: string): Promise<void> {
-  const bouton = page
-    .locator('nav button, aside button')
-    .filter({ visible: true })
-    .filter({ has: page.locator('.nav-label', { hasText: new RegExp(`^\\s*${lien}\\s*$`) }) })
-    .first();
-  if (groupe && !(await bouton.isVisible().catch(() => false))) {
-    await cliquer(
-      page
-        .locator('.nav-groupe-tete')
-        .filter({ visible: true })
-        .filter({ has: page.locator('.nav-label', { hasText: new RegExp(`^\\s*${groupe}\\s*$`) }) })
-        .first(),
-    );
+/** Ouvre un écran par le menu latéral, ou par une carte de l'entrée `rubrique`. */
+export async function menu(page: Page, rubrique: string | null, lien: string): Promise<void> {
+  const entree = (nom: string) => page.locator('.nav-simple').getByRole('button', { name: nom, exact: true });
+  if (rubrique) {
+    await cliquer(entree(rubrique));
+    const replie = page.locator('details.rubrique-groupe:not([open]) > summary');
+    const carte = page
+      .locator('.rubrique-cartes button')
+      .filter({ has: page.getByText(lien, { exact: true }) });
+    if (!(await carte.isVisible().catch(() => false)) && (await replie.count()) > 0) {
+      await cliquer(replie.first());
+    }
+    await cliquer(carte);
+  } else {
+    await cliquer(entree(lien));
   }
-  await cliquer(bouton);
   await page.waitForTimeout(800);
 }
 

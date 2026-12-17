@@ -4,6 +4,7 @@ export interface EntiteDeLActeur {
   id: string;
   code: string;
   raisonSociale: string;
+  typeOrganisation: 'PARTICULIER' | 'PRIVE' | 'PUBLIC';
 }
 
 export interface PermissionBrute {
@@ -15,6 +16,8 @@ export interface PermissionBrute {
 
 /** Utilisateur résolu pour la requête : identité, entités autorisées, droits par entité. */
 export interface Acteur {
+  /** Équipe d'exploitation de la plateforme : console seulement, aucun accès aux espaces clients. */
+  plateforme?: true;
   utilisateurId: string;
   agentId: string;
   identifiant: string;

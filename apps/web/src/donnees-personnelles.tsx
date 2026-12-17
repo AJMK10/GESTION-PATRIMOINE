@@ -107,9 +107,7 @@ export function DonneesPersonnelles({ entiteId }: { entiteId: string }) {
           <div>
             <h1>Données personnelles</h1>
             <p>
-              Demandes des personnes (accès, rectification, effacement, opposition, limitation), durée de
-              conservation et anonymisation des agents partis. Le journal d’audit et les documents signés
-              restent conservés au titre des obligations légales de traçabilité.
+              Répondez aux demandes des personnes sur leurs données, et effacez celles des anciens agents.
             </p>
           </div>
         </div>

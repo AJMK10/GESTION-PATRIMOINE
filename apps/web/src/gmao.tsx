@@ -12,7 +12,6 @@ interface Proprietes {
   peutGererPlans: boolean;
   onglet?: 'ot' | 'plans' | 'conformite';
   filtresInitiaux?: Record<string, string>;
-  onNaviguer?: (vue: string, filtres?: Record<string, string>) => void;
 }
 
 type OrdreTravail = {
@@ -84,14 +83,7 @@ function badgeOt(statut: string): string {
 }
 
 /** GMAO web : OT, plans préventifs, conformité CI — suite cycle de vie bien. */
-export function Gmao({
-  entiteId,
-  peutGererOt,
-  peutGererPlans,
-  onglet = 'ot',
-  filtresInitiaux,
-  onNaviguer,
-}: Proprietes) {
+export function Gmao({ entiteId, peutGererOt, peutGererPlans, onglet = 'ot', filtresInitiaux }: Proprietes) {
   const ongletInitial =
     filtresInitiaux?.onglet === 'plans' || filtresInitiaux?.onglet === 'conformite'
       ? filtresInitiaux.onglet
@@ -124,7 +116,7 @@ export function Gmao({
     if (vue === 'ot') {
       void appeler<{ donnees: OrdreTravail[] }>('/api/v1/ordres-travail?taille=100', { entiteId })
         .then((p) => setOts(p.donnees ?? []))
-        .catch((e: unknown) => setMessage(e instanceof ErreurApi ? e.message : 'Erreur OT.'));
+        .catch((e: unknown) => setMessage(e instanceof ErreurApi ? e.message : 'Chargement impossible.'));
     } else if (vue === 'plans') {
       void appeler<{ donnees: PlanMaintenance[] }>('/api/v1/plans-maintenance?taille=100', { entiteId })
         .then((p) => setPlans(p.donnees ?? []))
@@ -195,13 +187,13 @@ export function Gmao({
       setMessage(suite);
       charger();
     } catch (e: unknown) {
-      setMessage(e instanceof ErreurApi ? e.message : 'Action OT impossible.');
+      setMessage(e instanceof ErreurApi ? e.message : 'Action impossible.');
     }
   }
 
   function ouvrirModalOt() {
     setBienId(bienCible || biens[0]?.id || '');
-    setLibelle('Intervention corrective démo');
+    setLibelle('');
     setModalOt(true);
   }
 
@@ -226,39 +218,37 @@ export function Gmao({
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Maintenance / GMAO</h1>
-            <p>
-              Ordres de travail, plans de maintenance préventive et contrôles réglementaires de conformité.
-            </p>
+            <h1>Réparations et entretien</h1>
+            <p>Pannes à réparer, entretiens prévus et contrôles obligatoires.</p>
           </div>
-          <div className="ak-btn-group">
+          <div className="actions-groupe">
             <button
               type="button"
-              className={vue === 'ot' ? 'ak-btn primary' : 'ak-btn'}
+              className={vue === 'ot' ? 'bouton' : 'bouton bouton-secondaire'}
               onClick={() => setVue('ot')}
             >
-              Ordres de travail
+              Interventions
             </button>
             <button
               type="button"
-              className={vue === 'plans' ? 'ak-btn primary' : 'ak-btn'}
+              className={vue === 'plans' ? 'bouton' : 'bouton bouton-secondaire'}
               onClick={() => setVue('plans')}
             >
-              Plans
+              Entretiens prévus
             </button>
             <button
               type="button"
-              className={vue === 'conformite' ? 'ak-btn primary' : 'ak-btn'}
+              className={vue === 'conformite' ? 'bouton' : 'bouton bouton-secondaire'}
               onClick={() => setVue('conformite')}
             >
-              Conformité
+              Contrôles obligatoires
             </button>
             <button
               type="button"
-              className={vue === 'indicateurs' ? 'ak-btn primary' : 'ak-btn'}
+              className={vue === 'indicateurs' ? 'bouton' : 'bouton bouton-secondaire'}
               onClick={() => setVue('indicateurs')}
             >
-              MTBF / MTTR
+              Chiffres
             </button>
           </div>
         </div>
@@ -269,29 +259,29 @@ export function Gmao({
               <table className="tableau">
                 <tbody>
                   <tr>
-                    <th>OT ouverts</th>
+                    <th>Interventions en cours</th>
                     <td>{String(indicateurs.otOuverts ?? '—')}</td>
-                    <th>Retard SLA</th>
+                    <th>En retard</th>
                     <td>{String(indicateurs.otEnRetardSla ?? '—')}</td>
                   </tr>
                   <tr>
-                    <th>MTTR (h)</th>
+                    <th>Durée moyenne d’une réparation (heures)</th>
                     <td>{indicateurs.mttrHeures == null ? '—' : String(indicateurs.mttrHeures)}</td>
-                    <th>MTBF (j)</th>
+                    <th>Jours entre deux pannes</th>
                     <td>{indicateurs.mtbfJours == null ? '—' : String(indicateurs.mtbfJours)}</td>
                   </tr>
                   <tr>
-                    <th>% préventif</th>
+                    <th>Part d’entretien prévu</th>
                     <td>
                       {indicateurs.partPreventifPct == null
                         ? '—'
                         : `${String(indicateurs.partPreventifPct)} %`}
                     </td>
-                    <th>Coût cumulé</th>
+                    <th>Coût total</th>
                     <td>{String(indicateurs.coutMaintenanceCumule ?? '—')}</td>
                   </tr>
                   <tr>
-                    <th>Garanties J-90 / J-30 / J-7</th>
+                    <th>Garanties qui finissent dans 90 / 30 / 7 jours</th>
                     <td colSpan={3}>
                       {String(indicateurs.garantiesEcheanceJ90 ?? 0)} /{' '}
                       {String(indicateurs.garantiesEcheanceJ30 ?? 0)} /{' '}
@@ -302,55 +292,27 @@ export function Gmao({
               </table>
             </div>
           )}
-          {onNaviguer && (
-            <p className="etat" style={{ marginBottom: '1rem' }}>
-              Amont / aval :{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() =>
-                  onNaviguer('biens', bienCible ? { bienId: bienCible, onglet: 'maintenance' } : undefined)
-                }
-              >
-                Biens
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('campagnes')}
-              >
-                Inventaire
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('dossiers-sortie')}
-              >
-                Réforme
-              </button>{' '}
-              <button type="button" className="bouton bouton-secondaire" onClick={() => onNaviguer('mro')}>
-                Pièces MRO
-              </button>
-              {bienCible ? ' — OT ciblé sur le bien sélectionné.' : ''}
-            </p>
-          )}
-
           {vue === 'ot' && (
             <>
               {peutGererOt && (
                 <div className="org-actions" style={{ marginBottom: '0.75rem' }}>
-                  <BoutonIcone action="ajouter" avecLibelle libelle="Nouvel OT" onClick={ouvrirModalOt} />
+                  <BoutonIcone
+                    action="ajouter"
+                    avecLibelle
+                    libelle="Nouvelle intervention"
+                    onClick={ouvrirModalOt}
+                  />
                 </div>
               )}
               {ots.length === 0 ? (
                 <div className="empty-state">
-                  <strong>Aucun ordre de travail</strong>
-                  <span>Créez un OT correctif sur un bien EN_SERVICE pour démarrer la démo GMAO.</span>
+                  <strong>Aucune intervention</strong>
+                  <span>Un bien est en panne ? Créez une intervention pour suivre sa réparation.</span>
                   {peutGererOt && (
                     <BoutonIcone
                       action="ajouter"
                       avecLibelle
-                      libelle="Créer l’OT démo"
+                      libelle="Nouvelle intervention"
                       onClick={ouvrirModalOt}
                     />
                   )}
@@ -431,7 +393,7 @@ export function Gmao({
                                   avecLibelle
                                   libelle="Clôturer"
                                   onClick={() => {
-                                    setResumeCr('Intervention réalisée — démo terrain.');
+                                    setResumeCr('');
                                     setModalCr({ id: ot.id, version: ot.version });
                                   }}
                                 />
@@ -454,20 +416,20 @@ export function Gmao({
                   <BoutonIcone
                     action="ajouter"
                     avecLibelle
-                    libelle="Nouveau plan"
+                    libelle="Nouvel entretien"
                     onClick={ouvrirModalPlan}
                   />
                 </div>
               )}
               {plans.length === 0 ? (
                 <div className="empty-state">
-                  <strong>Aucun plan de maintenance</strong>
-                  <span>Créez un plan calendaire puis générez un OT préventif.</span>
+                  <strong>Aucun entretien prévu</strong>
+                  <span>Prévoyez un entretien régulier, par exemple une révision tous les 90 jours.</span>
                   {peutGererPlans && (
                     <BoutonIcone
                       action="ajouter"
                       avecLibelle
-                      libelle="Créer le plan démo"
+                      libelle="Nouvel entretien"
                       onClick={ouvrirModalPlan}
                     />
                   )}
@@ -541,13 +503,13 @@ export function Gmao({
               )}
               {exigences.length === 0 ? (
                 <div className="empty-state">
-                  <strong>Aucune exigence de conformité</strong>
-                  <span>Ajoutez une exigence CI (incendie, électrique…) avec échéance.</span>
+                  <strong>Aucun contrôle obligatoire</strong>
+                  <span>Ajoutez vos contrôles obligatoires : incendie, électricité…</span>
                   {peutGererPlans && (
                     <BoutonIcone
                       action="ajouter"
                       avecLibelle
-                      libelle="Créer l’exigence démo"
+                      libelle="Nouveau contrôle"
                       onClick={ouvrirModalEx}
                     />
                   )}
@@ -583,15 +545,10 @@ export function Gmao({
         </div>
       </div>
 
-      <Modal
-        ouvert={modalOt}
-        onFermer={() => setModalOt(false)}
-        titre="Nouvel ordre de travail"
-        sousTitre="Correctif — bien EN_SERVICE"
-      >
+      <Modal ouvert={modalOt} onFermer={() => setModalOt(false)} titre="Nouvelle intervention">
         <div className="formulaire">
           <label>
-            Bien EN_SERVICE
+            Quel bien ?
             <select value={bienId} onChange={(e) => setBienId(e.target.value)} required>
               {biens.length === 0 ? (
                 <option value="">Aucun bien</option>
@@ -605,7 +562,7 @@ export function Gmao({
             </select>
           </label>
           <label>
-            Libellé
+            De quoi s’agit-il ?
             <input value={libelle} onChange={(e) => setLibelle(e.target.value)} required />
           </label>
           <BoutonIcone
@@ -622,11 +579,11 @@ export function Gmao({
                 .then((ot) => {
                   setModalOt(false);
                   setOtCibleId(ot.id);
-                  setMessage(`OT créé (${ot.numero ?? 'brouillon'}). Étape suivante : Soumettre / Valider.`);
+                  setMessage(`Intervention ${ot.numero ?? ''} créée. Envoyez-la maintenant pour validation.`);
                   charger();
                 })
                 .catch((e: unknown) =>
-                  setMessage(e instanceof ErreurApi ? e.message : 'Création OT impossible.'),
+                  setMessage(e instanceof ErreurApi ? e.message : 'Création impossible.'),
                 );
             }}
           />
@@ -636,8 +593,8 @@ export function Gmao({
       <Modal
         ouvert={modalPlan}
         onFermer={() => setModalPlan(false)}
-        titre="Plan de maintenance"
-        sousTitre="Déclencheur calendaire — 90 jours"
+        titre="Nouvel entretien"
+        sousTitre="Il revient tous les 90 jours"
       >
         <div className="formulaire">
           <label>
@@ -645,11 +602,11 @@ export function Gmao({
             <input value={code} onChange={(e) => setCode(e.target.value)} required />
           </label>
           <label>
-            Libellé
+            De quoi s’agit-il ?
             <input value={libelle} onChange={(e) => setLibelle(e.target.value)} required />
           </label>
           <label>
-            Bien EN_SERVICE
+            Quel bien ?
             <select value={bienId} onChange={(e) => setBienId(e.target.value)} required>
               {biens.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -678,11 +635,11 @@ export function Gmao({
               })
                 .then(() => {
                   setModalPlan(false);
-                  setMessage('Plan créé. Étape suivante : Générer OT.');
+                  setMessage('Entretien prévu enregistré.');
                   charger();
                 })
                 .catch((e: unknown) =>
-                  setMessage(e instanceof ErreurApi ? e.message : 'Création plan impossible.'),
+                  setMessage(e instanceof ErreurApi ? e.message : 'Création impossible.'),
                 );
             }}
           />
@@ -692,8 +649,8 @@ export function Gmao({
       <Modal
         ouvert={modalEx}
         onFermer={() => setModalEx(false)}
-        titre="Exigence conformité CI"
-        sousTitre="Échéance à 1 an"
+        titre="Nouveau contrôle obligatoire"
+        sousTitre="À refaire dans un an"
       >
         <div className="formulaire">
           <label>
@@ -701,7 +658,7 @@ export function Gmao({
             <input value={code} onChange={(e) => setCode(e.target.value)} required />
           </label>
           <label>
-            Libellé
+            De quoi s’agit-il ?
             <input value={libelle} onChange={(e) => setLibelle(e.target.value)} required />
           </label>
           <label>
@@ -734,37 +691,32 @@ export function Gmao({
               })
                 .then(() => {
                   setModalEx(false);
-                  setMessage('Exigence de conformité créée.');
+                  setMessage('Contrôle enregistré.');
                   charger();
                 })
                 .catch((e: unknown) =>
-                  setMessage(e instanceof ErreurApi ? e.message : 'Création exigence impossible.'),
+                  setMessage(e instanceof ErreurApi ? e.message : 'Création impossible.'),
                 );
             }}
           />
         </div>
       </Modal>
 
-      <Modal
-        ouvert={modalCr != null}
-        onFermer={() => setModalCr(null)}
-        titre="Compte-rendu terrain"
-        sousTitre="Clôture de l’ordre de travail"
-      >
+      <Modal ouvert={modalCr != null} onFermer={() => setModalCr(null)} titre="Terminer l’intervention">
         {modalCr && (
           <div className="formulaire">
             <label>
-              Résumé
+              Qu’est-ce qui a été fait ?
               <textarea value={resumeCr} onChange={(e) => setResumeCr(e.target.value)} rows={3} />
             </label>
-            <p className="etat">Photos / signature optionnelles pour la démo.</p>
             <BoutonIcone
               action="valider"
               avecLibelle
-              libelle="Clôturer OT"
+              libelle="Terminer"
+              disabled={!resumeCr.trim()}
               onClick={() => {
                 void actionOt(modalCr.id, modalCr.version, 'cloture', {
-                  resume: resumeCr || 'Intervention réalisée — démo terrain.',
+                  resume: resumeCr.trim(),
                 }).then(() => setModalCr(null));
               }}
             />

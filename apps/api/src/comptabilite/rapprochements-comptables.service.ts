@@ -6,6 +6,7 @@ import { ErreurMetier } from '@sigp/shared-kernel';
 
 import { type ContexteTrace, JournalService } from '../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
+import { jour } from '../socle/jour.js';
 
 /** Rapprochement immobilisations / balance (US-059 T1). */
 @Injectable()
@@ -426,9 +427,7 @@ async function mapRapprochement(
     entiteId: String(r['entite_id']),
     exerciceId: String(r['exercice_id']),
     dateArrete:
-      r['date_arrete'] instanceof Date
-        ? r['date_arrete'].toISOString().slice(0, 10)
-        : String(r['date_arrete']).slice(0, 10),
+      r['date_arrete'] instanceof Date ? r['date_arrete'].toISOString().slice(0, 10) : jour(r['date_arrete']),
     statut: statutApi,
     version: Number(r['version'] ?? 0),
     ...(r['campagne_inventaire_id'] != null

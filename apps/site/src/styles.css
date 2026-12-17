@@ -540,6 +540,63 @@ a {
   border-radius: 999px;
 }
 
+.bascule-clientele {
+  display: flex;
+  flex-wrap: wrap;
+  width: fit-content;
+  margin: 0 auto 28px;
+}
+.grille-offres.grille-particulier {
+  grid-template-columns: minmax(0, 380px);
+  justify-content: center;
+}
+.choix-type {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+}
+.choix-type label {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  position: relative;
+  padding: 10px 12px;
+  border: 1px solid var(--bordure);
+  border-radius: var(--rayon);
+  background: #fff;
+  cursor: pointer;
+  transition:
+    border-color 0.2s,
+    transform 0.2s;
+}
+.choix-type label:hover {
+  transform: translateY(-2px);
+}
+.choix-type label:focus-within {
+  outline: 2px solid var(--bleu);
+  outline-offset: 2px;
+}
+.choix-type label.actif {
+  border-color: var(--bleu);
+  background: var(--bleu-pale);
+}
+/* Le cadre coloré montre le choix ; le bouton rond reste là pour le clavier et les lecteurs d'écran. */
+.choix-type input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.choix-type strong,
+.choix-type small {
+  display: block;
+}
+.choix-type small {
+  margin-top: 2px;
+  color: var(--gris);
+  line-height: 1.35;
+}
+
 .grille-offres {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -674,33 +731,185 @@ a {
 }
 
 /* ------------------------------------------------------------------ Formulaires */
-.grille-inscription {
-  display: grid;
-  grid-template-columns: 0.9fr 1.1fr;
-  gap: 56px;
-  align-items: start;
-}
-.colonne-argument {
-  position: sticky;
-  top: 100px;
-}
 .resume-offre {
-  margin-top: 24px;
-  padding: 22px;
+  padding: 12px 16px;
   border-radius: var(--rayon);
   background: var(--fond-clair);
   border: 1px solid var(--bordure);
 }
-.resume-entete {
+.resume-offre summary {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
-  margin-bottom: 14px;
+  gap: 4px 12px;
   font-weight: 600;
+  cursor: pointer;
 }
-.resume-entete strong {
+.resume-offre summary span::before {
+  content: '▸ ';
+}
+.resume-offre[open] summary span::before {
+  content: '▾ ';
+}
+.resume-offre strong {
   color: var(--bleu);
+}
+
+/* Page plein écran d'inscription et d'activation (décor : connexion.css). */
+.cadre-retour {
+  align-self: flex-start;
+  margin-bottom: 10px;
+  font-size: 0.88rem;
+  color: var(--encre-douce);
+  text-decoration: none;
+}
+.cadre-contenu {
+  flex: 1;
+  display: grid;
+  align-content: center;
+  width: 100%;
+  max-width: 480px;
+  margin: 12px auto;
+}
+.cadre-contenu .formulaire {
+  gap: 12px;
+}
+.cadre-contenu fieldset {
+  gap: 10px;
+}
+.cadre-contenu .champ {
+  gap: 4px;
+}
+.cadre-contenu .champ input,
+.cadre-contenu .champ select {
+  min-height: 44px;
+  padding-block: 8px;
+}
+.cadre-contenu .mention {
+  margin: 0;
+}
+.cadre-contenu h1 {
+  margin: 0;
+  font-size: 1.7rem;
+}
+.cadre-chapo {
+  margin: 2px 0 0;
+  color: var(--encre-douce);
+}
+.cadre-pied {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  font-size: 0.82rem;
+}
+.cadre-pied img {
+  height: auto;
+  margin-right: auto;
+}
+.cadre-pied a {
+  color: var(--encre-douce);
+}
+.cadre-message {
+  display: grid;
+  gap: 16px;
+  justify-items: center;
+  text-align: center;
+}
+.cadre-message p {
+  margin: 0;
+}
+.etapes-inscription {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--gris);
+}
+.etapes-inscription li {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 7px;
+  border-bottom: 3px solid var(--bordure);
+  transition: border-color 0.3s;
+}
+.etapes-inscription li.active {
+  color: var(--encre);
+  border-color: var(--bleu);
+}
+.etapes-inscription li.faite {
+  border-color: var(--vert);
+}
+.etapes-inscription span {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--bordure);
+  font-size: 0.8rem;
+}
+.etapes-inscription .active span {
+  background: var(--bleu);
+  color: #fff;
+}
+.etapes-inscription .faite span {
+  background: var(--vert);
+  color: #fff;
+}
+.etape-inscription {
+  animation: etape-entre 0.4s ease-out;
+}
+@keyframes etape-entre {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+.actions-inscription {
+  display: flex;
+  gap: 10px;
+}
+.actions-inscription .bouton-primaire {
+  flex: 1;
+}
+.mot-de-passe {
+  position: relative;
+}
+.mot-de-passe input {
+  padding-right: 84px;
+}
+.mot-de-passe .lien-bouton {
+  position: absolute;
+  top: 28px;
+  right: 6px;
+  padding: 8px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--bleu);
+  cursor: pointer;
+}
+.regles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.82rem;
+  color: var(--gris);
+}
+.regles .ok {
+  color: var(--vert);
+  font-weight: 600;
 }
 .carte-formulaire {
   background: #fff;
@@ -721,6 +930,7 @@ a {
   gap: 16px;
 }
 .formulaire legend {
+  padding: 0;
   font-weight: 700;
   margin-bottom: 4px;
 }
@@ -908,12 +1118,8 @@ a {
 }
 @media (max-width: 900px) {
   .hero-grille,
-  .grille-inscription,
   .grille-2 {
     grid-template-columns: 1fr;
-  }
-  .colonne-argument {
-    position: static;
   }
   .apercu-mobile {
     right: 8px;
@@ -1937,4 +2143,70 @@ a {
     opacity: 1;
     transform: none;
   }
+}
+
+/* Inscription par Google ou Microsoft */
+.fournisseurs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+.fournisseurs button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  border: 1px solid #94a3b8;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--encre);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    transform 0.15s,
+    box-shadow 0.15s;
+}
+.fournisseurs button:disabled {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  cursor: not-allowed;
+}
+.fournisseurs small {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 0.72rem;
+}
+.fournisseurs button:enabled:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--ombre);
+}
+.ou {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  color: var(--gris);
+}
+.ou::before,
+.ou::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--bordure);
+}
+.compte-prouve {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #ecfdf5;
+  color: #065f46;
+  overflow-wrap: anywhere;
 }

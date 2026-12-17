@@ -19,14 +19,24 @@ export const RECAP_PAR_PROFIL: Record<ProfilUi, readonly string[]> = {
   MAINTENANCE: ['NB_OT_OUVERTS', 'NB_OT_RETARD', 'NB_EN_MAINTENANCE', 'COUT_OT_PERIODE'],
 };
 
+/** Les chiffres d'un foyer : combien de biens, pour quelle valeur, et ce qui demande attention. */
+export const RECAP_PARTICULIER: readonly string[] = [
+  'NB_BIENS_ACTIFS',
+  'VALEUR_BRUTE',
+  'NB_EN_MAINTENANCE',
+  'NB_MANQUANTS',
+];
+
 const SECTIONS: readonly {
   titre: string;
+  picto: string;
   profil: ProfilUi;
   permission?: string;
   codes: readonly string[];
 }[] = [
   {
     titre: 'Les biens',
+    picto: 'biens',
     profil: 'DIRECTION',
     codes: [
       'NB_BIENS_ACTIFS',
@@ -41,6 +51,7 @@ const SECTIONS: readonly {
   },
   {
     titre: 'À contrôler',
+    picto: 'declarations-perte',
     profil: 'PATRIMOINE',
     codes: [
       'NB_SANS_DETENTEUR',
@@ -55,6 +66,7 @@ const SECTIONS: readonly {
   },
   {
     titre: 'Finances',
+    picto: 'valorisation',
     profil: 'FINANCES',
     permission: 'bien:lire-valorisation',
     codes: [
@@ -69,6 +81,7 @@ const SECTIONS: readonly {
   },
   {
     titre: 'Réparations et entretien',
+    picto: 'gmao',
     profil: 'MAINTENANCE',
     permission: 'ordre-travail:lire',
     codes: ['NB_OT_OUVERTS', 'NB_OT_RETARD', 'COUT_OT_PERIODE', 'PCT_PM_OK', 'NB_CONFORMITE_RETARD'],
@@ -106,6 +119,49 @@ const LIBELLES_SIMPLES: Record<string, string> = {
   NB_CONFORMITE_RETARD: 'Contrôles en retard',
 };
 
+const PICTOS: Record<string, string> = {
+  NB_BIENS_ACTIFS: 'biens',
+  VALEUR_BRUTE: 'valorisation',
+  VNC: 'loyers',
+  TAUX_VETUSTE: 'dotations',
+  NB_EN_SERVICE: 'service',
+  NB_EN_STOCK: 'nomenclature',
+  NB_EN_TRANSIT: 'deplacer-bien',
+  NB_EN_MAINTENANCE: 'gmao',
+  NB_SANS_DETENTEUR: 'personne',
+  NB_SANS_ETIQUETTE: 'etiquetage',
+  NB_MANQUANTS: 'declarations-perte',
+  NB_TRANSIT_RETARD: 'temps',
+  INV_AVANCEMENT: 'campagnes',
+  NB_ECARTS: 'declarer',
+  VALEUR_ECARTS: 'rapprochements',
+  NB_PIECES_ATTENTE: 'pieces-entree',
+  ACQUISITIONS_EXERCICE: 'commandes',
+  SORTIES_EXERCICE: 'sorties',
+  DOTATIONS_PERIODE: 'dotations',
+  NB_RENOUVELER: 'reprendre-bien',
+  VALEUR_RENOUVELER: 'loyers',
+  NB_IEC_OUVERTES: 'iec',
+  NB_LOTS_ECHEC: 'echec',
+  NB_OT_OUVERTS: 'gmao',
+  NB_OT_RETARD: 'temps',
+  COUT_OT_PERIODE: 'loyers',
+  PCT_PM_OK: 'circuits',
+  NB_CONFORMITE_RETARD: 'historique',
+};
+
+/** Icône d'un chiffre du tableau de bord (fichier de public/pictos). */
+export function pictoIndicateur(code: string): string {
+  return PICTOS[code] ?? 'rapports';
+}
+
+export const PICTOS_MOUVEMENT: Record<string, string> = {
+  PV_PRISE_EN_CHARGE: 'affecter-bien',
+  BORDEREAU_TRANSFERT: 'deplacer-bien',
+  PV_DECHARGE: 'reprendre-bien',
+  PIECE_ANNULATION: 'echec',
+};
+
 export const LIBELLES_MOUVEMENT: Record<string, string> = {
   PV_PRISE_EN_CHARGE: 'Affecté à',
   BORDEREAU_TRANSFERT: 'Déplacé vers',
@@ -137,13 +193,14 @@ export function sectionsPourProfil(
   indicateurs: Indicateur[],
   profil: ProfilUi,
   permissions: readonly string[],
-): { titre: string; indicateurs: Indicateur[] }[] {
+): { titre: string; picto: string; indicateurs: Indicateur[] }[] {
   const dejaVus = RECAP_PAR_PROFIL[profil];
   return [...SECTIONS]
     .sort((a, b) => Number(b.profil === profil) - Number(a.profil === profil))
     .filter((s) => !s.permission || permissions.includes(s.permission))
     .map((s) => ({
       titre: s.titre,
+      picto: s.picto,
       indicateurs: choisirIndicateurs(
         indicateurs,
         s.codes.filter((c) => !dejaVus.includes(c)),

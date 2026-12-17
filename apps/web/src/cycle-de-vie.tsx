@@ -107,10 +107,10 @@ export function CycleDeVie({ entiteId }: { entiteId: string }) {
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Cycle de vie du bien</h1>
+            <h1>Étapes de vie d’un bien</h1>
             <p>
-              Statuts et transitions autorisées, contrôlés par la base de données : toute autre transition est
-              refusée. Chaque statut a un libellé unique, utilisé sur tous les écrans et états.
+              Les étapes par lesquelles passe un bien, de l’achat à la sortie. Page à consulter, rien à
+              régler.
             </p>
           </div>
         </div>

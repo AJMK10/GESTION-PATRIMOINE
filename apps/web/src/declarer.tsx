@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { appeler, ErreurApi, type Bien, type BienResume } from './api.js';
 import { ChoixBien } from './choix-bien.js';
 import { AlerteFlash } from './flash.js';
+import { Picto } from './picto.js';
 
 type TypeDeclaration = 'PANNE' | 'PERTE' | 'VOL';
 
@@ -14,10 +15,10 @@ interface Proprietes {
   onAccueil: () => void;
 }
 
-const CHOIX: { type: TypeDeclaration; titre: string; sous: string }[] = [
-  { type: 'PANNE', titre: 'Une panne', sous: 'Le bien ne marche plus' },
-  { type: 'PERTE', titre: 'Une perte', sous: 'Le bien est introuvable' },
-  { type: 'VOL', titre: 'Un vol', sous: 'Le bien a été volé' },
+const CHOIX: { type: TypeDeclaration; titre: string; sous: string; picto: string }[] = [
+  { type: 'PANNE', titre: 'Une panne', sous: 'Le bien ne marche plus', picto: 'gmao' },
+  { type: 'PERTE', titre: 'Une perte', sous: 'Le bien est introuvable', picto: 'declarations-perte' },
+  { type: 'VOL', titre: 'Un vol', sous: 'Le bien a été volé', picto: 'infractions' },
 ];
 
 /** Déclarer une panne (demande d'intervention), une perte ou un vol. */
@@ -137,6 +138,7 @@ export function Declarer({ entiteId, bienIdInitial, peutPanne, peutPerte, onAccu
                   if (bien && !permis.includes(bien.statut)) setBien(null);
                 }}
               />
+              <Picto vue={c.picto} />
               <span>
                 <strong>{c.titre}</strong>
                 <small>{c.sous}</small>

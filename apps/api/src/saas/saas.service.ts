@@ -7,19 +7,33 @@ import { KeycloakAdminService } from '../socle/authentification/keycloak-admin.s
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { CourrielService } from '../socle/courriel.service.js';
 import { courrielAccuseDemo, courrielBienvenue, courrielDemoInterne } from './courriels.js';
-import { type DonneesDemandeDemo, type DonneesInscription, genererCodeClient, PAYS } from './inscription.js';
+import {
+  type DonneesDemandeDemo,
+  type DonneesInscription,
+  genererCodeClient,
+  PAYS,
+  type TypeOrganisation,
+} from './inscription.js';
 
 /** Acteurs techniques de l'amorçage (même convention que l'amorçage de développement). */
 const ACTEUR_PLATEFORME = '00000000-0000-0000-0000-000000000000';
 const APPROBATEUR_PLATEFORME = '00000000-0000-0000-0000-000000000001';
 
-/** Profils du premier utilisateur d'un client : il administre et utilise son espace. */
+/**
+ * Profils du premier utilisateur d'un client : ensemble, ils ouvrent toutes les fonctions.
+ * Les opérations à deux personnes restent contrôlées action par action.
+ */
 const PROFILS_PROPRIETAIRE = [
   'ADMIN_SYSTEME',
   'ADMIN_FONCTIONNEL',
   'DIRECTEUR_PATRIMOINE',
   'GESTIONNAIRE_PATRIMOINE',
   'DETENTEUR',
+  'COMPTABLE',
+  'DIRECTEUR_FINANCIER',
+  'RESPONSABLE_MAINTENANCE',
+  'GESTIONNAIRE_PARC_AUTO',
+  'MEMBRE_COMMISSION',
 ] as const;
 
 export const DUREE_ESSAI_JOURS = 14;
@@ -51,6 +65,7 @@ export interface OffrePublique {
   avantages: string[];
   surDevis: boolean;
   miseEnAvant: boolean;
+  clientele: TypeOrganisation[];
 }
 
 export interface ResultatInscription {
@@ -86,9 +101,10 @@ export class SaasService {
         avantages: string[];
         sur_devis: boolean;
         mise_en_avant: boolean;
+        clientele: TypeOrganisation[];
       }>(
         `SELECT code, libelle, accroche, prix_mensuel_xof::text, prix_annuel_xof::text, plafond_biens,
-                plafond_utilisateurs, plafond_entites, modules, avantages, sur_devis, mise_en_avant
+                plafond_utilisateurs, plafond_entites, modules, avantages, sur_devis, mise_en_avant, clientele
          FROM saas.offre WHERE publique ORDER BY ordre`,
       );
       return r.rows.map((o) => ({
@@ -104,6 +120,7 @@ export class SaasService {
         avantages: o.avantages,
         surDevis: o.sur_devis,
         miseEnAvant: o.mise_en_avant,
+        clientele: o.clientele,
       }));
     });
   }
@@ -130,8 +147,8 @@ export class SaasService {
       const code = genererCodeClient(d.organisation);
       try {
         await this.base.avecEntites([entiteId], async (client) => {
-          const offre = await client.query<{ sur_devis: boolean; libelle: string }>(
-            `SELECT sur_devis, libelle FROM saas.offre WHERE code = $1 AND publique`,
+          const offre = await client.query<{ sur_devis: boolean; libelle: string; clientele: string[] }>(
+            `SELECT sur_devis, libelle, clientele FROM saas.offre WHERE code = $1 AND publique`,
             [d.offre],
           );
           if (!offre.rows[0]) throw new ErreurMetier('REQUETE_INVALIDE', 'Offre inconnue.');
@@ -140,6 +157,14 @@ export class SaasService {
             throw new ErreurMetier(
               'REQUETE_INVALIDE',
               'Cette offre est sur devis : demandez une démonstration.',
+            );
+          }
+          if (!offre.rows[0].clientele.includes(d.typeOrganisation)) {
+            throw new ErreurMetier(
+              'REQUETE_INVALIDE',
+              d.typeOrganisation === 'PARTICULIER'
+                ? 'Cette offre est réservée aux entreprises et aux organisations.'
+                : 'Cette offre est réservée aux particuliers.',
             );
           }
           const existe = await client.query(`SELECT 1 FROM identite.utilisateur WHERE lower(email) = $1`, [
@@ -180,7 +205,10 @@ export class SaasService {
             [utilisateurId, ACTEUR_PLATEFORME, APPROBATEUR_PLATEFORME, PROFILS_PROPRIETAIRE],
           );
           if (attributions.rowCount !== PROFILS_PROPRIETAIRE.length) {
-            throw new ErreurMetier('ERREUR_INTERNE', 'Profils de référence manquants (migration V015).');
+            throw new ErreurMetier(
+              'ERREUR_INTERNE',
+              'Profils de référence manquants (migrations V015 et V068).',
+            );
           }
           await client.query(
             `INSERT INTO identite.perimetre_attribution (attribution_id, type_element, element_id, entite_id, cree_par)
@@ -200,13 +228,16 @@ export class SaasService {
           );
 
           // Dernière étape, toujours dans la transaction : un échec IdP annule l'espace.
-          await this.keycloak.creerCompteAvecMotDePasse({
-            identifiant: d.email,
-            email: d.email,
-            prenom: d.prenom,
-            nom: d.nom,
-            motDePasse: d.motDePasse,
-          });
+          // Compte Google ou Microsoft : il existe déjà et son adresse est prouvée.
+          if (d.motDePasse !== null) {
+            await this.keycloak.creerCompteAvecMotDePasse({
+              identifiant: d.email,
+              email: d.email,
+              prenom: d.prenom,
+              nom: d.nom,
+              motDePasse: d.motDePasse,
+            });
+          }
         });
         this.journal.log(
           `Nouvel espace client ${code} (offre ${d.offre}, essai jusqu’au ${finEssai.toISOString()})`,

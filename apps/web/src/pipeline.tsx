@@ -1226,8 +1226,8 @@ export function PipelineParcours({ entiteId, filtresInitiaux, onNaviguer }: Prop
     <div className="contenu cp">
       <header className="cp-entete">
         <div>
-          <h1>Cockpit opérations</h1>
-          <p>Suivez chaque opération du cycle patrimonial, de l’inventaire jusqu’à l’export comptable.</p>
+          <h1>Suivi des opérations</h1>
+          <p>Où en est chaque opération, de l’inventaire à la comptabilité.</p>
         </div>
         <div className="cp-entete-actions">
           {majLe && <span className="cp-maj">Mis à jour à {majLe}</span>}

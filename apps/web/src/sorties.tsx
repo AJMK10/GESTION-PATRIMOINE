@@ -121,8 +121,8 @@ export function Sorties({ entiteId, onNaviguer }: Proprietes) {
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Sorties</h1>
-            <p>Registre des biens sortis du patrimoine après réforme, cession, perte ou vol.</p>
+            <h1>Biens sortis</h1>
+            <p>Les biens vendus, jetés, perdus ou volés.</p>
           </div>
           <label className="filtre-inline">
             Statut
@@ -137,35 +137,6 @@ export function Sorties({ entiteId, onNaviguer }: Proprietes) {
 
         <div className="ak-card-body">
           <AlerteFlash message={message} />
-          {onNaviguer && (
-            <p className="etat" style={{ marginBottom: '1rem' }}>
-              Amont / aval :{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('dossiers-sortie')}
-              >
-                Réforme
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('declarations-perte')}
-              >
-                Perte / vol
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('rapports', { code: 'E06' })}
-              >
-                État E06 sorties
-              </button>{' '}
-              <button type="button" className="bouton bouton-secondaire" onClick={() => onNaviguer('gmao')}>
-                GMAO
-              </button>
-            </p>
-          )}
           <p className="etat muted">
             {total} exécution{total > 1 ? 's' : ''}.
           </p>
@@ -173,15 +144,12 @@ export function Sorties({ entiteId, onNaviguer }: Proprietes) {
           {sorties.length === 0 ? (
             <div className="empty-state">
               <strong>Aucune sortie enregistrée</strong>
-              <span>
-                Créez un dossier de réforme, exécutez-le puis validez-le (DAF) — les sorties validées
-                apparaissent ici.
-              </span>
+              <span>Les biens vendus, jetés ou perdus apparaîtront ici.</span>
               {onNaviguer && (
                 <BoutonIcone
                   action="ouvrir"
                   avecLibelle
-                  libelle="Aller à Réforme"
+                  libelle="Proposer une sortie"
                   onClick={() => onNaviguer('dossiers-sortie')}
                 />
               )}

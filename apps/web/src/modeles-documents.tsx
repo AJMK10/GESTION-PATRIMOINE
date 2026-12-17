@@ -222,9 +222,7 @@ export function ModelesDocuments({ entiteId, peutGerer, peutValider }: Propriete
           <div>
             <h1>Modèles de documents</h1>
             <p>
-              Gabarits des procès-verbaux et bordereaux produits par SIGP. Une nouvelle version est préparée
-              en brouillon puis validée par un autre responsable ; tant qu’aucune version n’est validée, le
-              modèle standard s’applique.
+              L’aspect des documents imprimés. Sans changement de votre part, le modèle standard s’applique.
             </p>
           </div>
         </div>

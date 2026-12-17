@@ -238,10 +238,10 @@ export function SchemaComptable({ entiteId, peutModifier, peutValider }: Proprie
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Schéma comptable</h1>
+            <h1>Comptes utilisés</h1>
             <p>
-              Comptes mouvementés par chaque événement patrimonial (SYSCOHADA révisé). Le comptable prépare
-              une version, le directeur financier la valide ; elle s’applique à partir de sa date d’effet.
+              Les numéros de compte SYSCOHADA de chaque opération. Ils sont déjà remplis : modifiez-les avec
+              votre comptable.
             </p>
           </div>
           {peutModifier && detail && detail.statut === 'VALIDE' && (
@@ -332,7 +332,7 @@ export function SchemaComptable({ entiteId, peutModifier, peutValider }: Proprie
                         )
                       }
                     >
-                      Valider (DAF)
+                      Valider
                     </button>
                     <button
                       type="button"

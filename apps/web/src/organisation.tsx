@@ -145,8 +145,8 @@ export function Organisation({ entiteId, peutGerer }: Proprietes) {
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Organisation</h1>
-            <p>Directions, services et sous-services de l’entité.</p>
+            <h1>Services</h1>
+            <p>Les directions et services de votre organisation.</p>
           </div>
           {peutGerer && (
             <BoutonIcone action="ajouter" avecLibelle libelle="Ajouter" onClick={() => ouvrirCreation()} />
@@ -158,8 +158,8 @@ export function Organisation({ entiteId, peutGerer }: Proprietes) {
 
           {lignes.length === 0 ? (
             <div className="empty-state">
-              <strong>Aucune structure</strong>
-              <span>Ajoutez une direction ou un service pour démarrer l’organigramme.</span>
+              <strong>Aucun service</strong>
+              <span>Ajoutez votre première direction ou votre premier service.</span>
               {peutGerer && (
                 <BoutonIcone
                   action="ajouter"

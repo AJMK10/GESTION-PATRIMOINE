@@ -17,6 +17,7 @@ import type { PoolClient } from 'pg';
 import { type ContexteTrace, JournalService } from '../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
+import { jour } from '../socle/jour.js';
 
 /** Exercices et périodes (US-050 / US-058). */
 @Injectable()
@@ -876,8 +877,8 @@ function mapExercice(r: Record<string, unknown>): Exercice {
     id: String(r['id']),
     entiteId: String(r['entite_id']),
     code: String(r['annee']),
-    dateDebut: String(r['date_debut']).slice(0, 10),
-    dateFin: String(r['date_fin']).slice(0, 10),
+    dateDebut: jour(r['date_debut']),
+    dateFin: jour(r['date_fin']),
     statut: (statutDb === 'CLOTURE'
       ? 'CLOTURE'
       : statutDb === 'EN_CLOTURE'
@@ -897,8 +898,8 @@ function mapPeriode(r: Record<string, unknown>): Periode {
     exerciceId: String(r['exercice_id']),
     numero,
     libelle: `P${String(numero).padStart(2, '0')}`,
-    dateDebut: String(r['date_debut']).slice(0, 10),
-    dateFin: String(r['date_fin']).slice(0, 10),
+    dateDebut: jour(r['date_debut']),
+    dateFin: jour(r['date_fin']),
     statut: (statutDb === 'CLOTUREE'
       ? 'CLOTUREE'
       : statutDb === 'EN_CLOTURE'

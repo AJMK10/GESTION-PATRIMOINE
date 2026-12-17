@@ -58,7 +58,7 @@ const MOTS_CLES: Record<string, string> = {
   nomenclature: 'categorie famille',
   fournisseurs: 'fournisseur tiers',
   profil: 'mon compte mot de passe photo',
-  plateforme: 'console clients saas burinfort',
+  assistance: 'problème support contact bug question burinfort',
 };
 
 const LIBELLES_STATUT: Record<string, string> = {

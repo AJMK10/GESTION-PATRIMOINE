@@ -6,7 +6,7 @@ import { attendreCourriel } from './outils.js';
 
 /**
  * Parcours simplifié d'un nouveau client : menu simple, guide de démarrage, ajout d'un bien en une
- * page, affectation, rôles simples, mode avancé.
+ * page, affectation, rôles simples.
  *
  * Un espace récent montre aussi le guide de démarrage. Compte : SIGP_SIMPLE_COMPTE / SIGP_SIMPLE_MDP.
  */
@@ -49,7 +49,14 @@ test('nouveau client : du menu simple au premier bien', async ({ page }) => {
 
   await connecter(page);
   const menu = page.locator('.nav-simple button');
-  await expect(menu).toHaveText(['Accueil', 'Biens', 'Inventaire', 'Réglages']);
+  await expect(menu).toHaveText([
+    'Accueil',
+    'Biens',
+    'Inventaire',
+    'Comptabilité',
+    'Plus de fonctions',
+    'Réglages',
+  ]);
   await expect(page.locator('.accueil-actions button')).toHaveText([
     'Ajouter un bien',
     'Affecter un bien',
@@ -172,7 +179,7 @@ test('nouveau client : du menu simple au premier bien', async ({ page }) => {
   await page.getByRole('button', { name: 'Envoyer la déclaration' }).click();
   await expect(page.getByRole('heading', { name: 'Déclaration envoyée' })).toBeVisible();
 
-  // Trois rôles à la création d'un utilisateur.
+  // Quatre rôles à la création d'un utilisateur.
   await page.locator('.nav-simple').getByRole('button', { name: 'Réglages' }).click();
   await capture(page, '07-parametres');
   await page.getByRole('button', { name: /Comptes et accès/ }).click();
@@ -183,19 +190,14 @@ test('nouveau client : du menu simple au premier bien', async ({ page }) => {
   await expect(page.locator('.simple-choix strong')).toHaveText([
     'Administrateur',
     'Gestionnaire',
+    'Comptable',
     'Simple utilisateur',
   ]);
   await capture(page, '08-roles');
   await page.keyboard.press('Escape');
 
-  // Mode avancé : tout le menu revient, avec les mots simples.
   await page.goto('/#tableau');
   await page.reload();
-  await page.getByRole('button', { name: 'Mode avancé' }).click();
-  await expect(page.locator('.sidebar-section').first()).toHaveText('Principal');
-  await capture(page, '09-avance');
-  await page.getByRole('button', { name: 'Revenir au menu simple' }).click();
-  await expect(menu).toHaveCount(4);
 
   // L'accueil montre tout : récapitulatif, thèmes, derniers mouvements.
   await expect(page.getByRole('heading', { name: 'Récapitulatif général' })).toBeVisible();
@@ -318,6 +320,8 @@ test('à trois : l’un prépare, l’administrateur valide, le détenteur signe
   await expect(simple.getByRole('button', { name: 'Remises à signer 1' })).toBeVisible();
   await simple.locator('.nav-simple').getByRole('button', { name: 'Mes biens' }).click();
   await simple.getByRole('button', { name: 'Signer / refuser' }).first().click();
+  // Le document s'affiche d'abord : il décale la case à cocher.
+  await expect(simple.getByRole('dialog').locator('iframe')).toBeVisible();
   await simple.getByLabel(/J’ai lu le document/).check();
   await capture(simple, '15-signer');
   await simple.getByRole('button', { name: 'Signer', exact: true }).click();

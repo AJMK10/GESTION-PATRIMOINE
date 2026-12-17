@@ -13,6 +13,7 @@ import type { PoolClient } from 'pg';
 
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { cumulAvantReprise } from './cumul-reprise.js';
+import { jour } from '../socle/jour.js';
 
 const PLAN_SIMULE = '00000000-0000-0000-0000-000000000099';
 
@@ -392,7 +393,7 @@ function mapPlan(r: Record<string, unknown>): PlanAmortissement {
     versionPlan: Number(r['numero_version']),
     methode: r['methode'] as PlanAmortissement['methode'],
     dureeMois: Number(r['duree_mois'] ?? 0),
-    dateDebut: String(r['date_debut']).slice(0, 10),
+    dateDebut: jour(r['date_debut']),
     baseAmortissable: base,
     valeurResiduelle: residuelle,
     cumulAmortissements: cumul,

@@ -8,6 +8,7 @@ import { BaseDeDonnees } from './base-de-donnees.service.js';
 import { AuthController, SanteController } from './authentification/auth.controller.js';
 import { GardeAuthentification } from './authentification/garde-authentification.js';
 import { JetonService } from './authentification/jeton.service.js';
+import { FournisseursConnexionService } from './authentification/fournisseurs-connexion.service.js';
 import { KeycloakAdminService } from './authentification/keycloak-admin.service.js';
 import { OidcService } from './authentification/oidc.service.js';
 import { PremiereConnexionController } from './authentification/premiere-connexion.controller.js';
@@ -81,6 +82,7 @@ import { WorkflowService } from './workflow/workflow.service.js';
     OidcService,
     JetonService,
     KeycloakAdminService,
+    FournisseursConnexionService,
     IdentiteService,
     UtilisateursService,
     DocumentsService,
@@ -111,6 +113,7 @@ import { WorkflowService } from './workflow/workflow.service.js';
     DocumentsService,
     NotificationsService,
     KeycloakAdminService,
+    FournisseursConnexionService,
     AbonnementGardeService,
     CourrielService,
   ],

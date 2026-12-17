@@ -58,7 +58,7 @@ test('un compte sans espace est guidé puis obtient son espace', async ({ page, 
   await page.screenshot({ path: 'test-results/sans-espace.png' });
   await expect(page.getByRole('link', { name: 'Créer mon espace' })).toHaveAttribute(
     'href',
-    /#\/inscription$/,
+    /#\/inscription\?jeton=[0-9a-f-]{36}$/,
   );
   // La page rechargée n'est plus une demande valable : message clair, pas du JSON.
   await page.reload();

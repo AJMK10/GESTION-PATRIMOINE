@@ -15,6 +15,8 @@ export interface Courriel {
   sujet: string;
   html: string;
   texte: string;
+  /** Adresse qui reçoit les réponses (sinon : celle de l'expéditeur technique). */
+  repondreA?: string;
   /** Pièces jointes intégrées (ex. logo référencé par cid:). */
   piecesJointes?: { nom: string; contenu: Buffer; cid?: string; type?: string }[];
 }
@@ -66,6 +68,7 @@ export class CourrielService {
     await this.transporteur().sendMail({
       from: this.configuration.expediteur,
       to: c.a,
+      ...(c.repondreA ? { replyTo: c.repondreA } : {}),
       subject: c.sujet,
       html: c.html,
       text: c.texte,
@@ -103,6 +106,7 @@ export class CourrielService {
       body: JSON.stringify({
         sender: expediteur,
         to: [{ email: c.a }],
+        ...(c.repondreA ? { replyTo: { email: c.repondreA } } : {}),
         subject: c.sujet,
         htmlContent: html,
         textContent: c.texte,

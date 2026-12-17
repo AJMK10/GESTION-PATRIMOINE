@@ -28,6 +28,7 @@ import { type ContexteTrace, JournalService } from '../socle/audit/journal.servi
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
 import { estEnValidationSimple } from '../socle/validation-simple.js';
+import { jour } from '../socle/jour.js';
 
 /** Campagnes d'inventaire (US-070 T1). */
 @Injectable()
@@ -1807,8 +1808,8 @@ export class CampagnesService {
       perimetre,
       modeComptage: r['mode_comptage'] as 'SIMPLE' | 'DOUBLE',
       politiqueMouvements: String(r['mode_mouvements']) === 'SIGNALER' ? 'AVERTIR' : 'BLOQUER',
-      dateDebutPrevue: String(r['date_debut']).slice(0, 10),
-      dateFinPrevue: String(r['date_fin']).slice(0, 10),
+      dateDebutPrevue: jour(r['date_debut']),
+      dateFinPrevue: jour(r['date_fin']),
       statut: statutApi,
       nombreBiensAttendus: r['nb_biens_theoriques'] != null ? Number(r['nb_biens_theoriques']) : 0,
       nombreZones: Number(zones.rows[0]?.n ?? 0),

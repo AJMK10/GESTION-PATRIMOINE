@@ -3,6 +3,7 @@ import type { BienPortail, PageBienPortail, PieceASigner } from '@sigp/contracts
 import { ErreurMetier } from '@sigp/shared-kernel';
 
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
+import { jour } from '../socle/jour.js';
 
 /** Portail détenteur (US-047 T1). */
 @Injectable()
@@ -103,10 +104,7 @@ export class PortailService {
         pieceId: r.id,
         typePiece: r.type_piece,
         numero: r.numero,
-        date:
-          r.date_effet instanceof Date
-            ? r.date_effet.toISOString().slice(0, 10)
-            : String(r.date_effet).slice(0, 10),
+        date: r.date_effet instanceof Date ? r.date_effet.toISOString().slice(0, 10) : jour(r.date_effet),
         nombreBiens: Number(r.nb),
         documentId: r.document_id ?? r.id,
         empreinteDocument: r.empreinte ?? '0'.repeat(64),
@@ -137,7 +135,7 @@ function mapBien(r: Record<string, unknown>): BienPortail {
     ...(r['date_debut'] instanceof Date
       ? { dateAffectation: r['date_debut'].toISOString().slice(0, 10) }
       : r['date_debut'] != null
-        ? { dateAffectation: String(r['date_debut']).slice(0, 10) }
+        ? { dateAffectation: jour(r['date_debut']) }
         : {}),
     ...(r['etat_physique'] != null ? { etatPhysique: String(r['etat_physique']) } : {}),
     photoDocumentId: null,

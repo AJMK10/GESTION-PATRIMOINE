@@ -219,7 +219,7 @@ export class KeycloakAdminService {
     return liste.find((u) => u[champ]?.toLowerCase() === valeur.toLowerCase()) ?? null;
   }
 
-  private async obtenirJeton(): Promise<string> {
+  async obtenirJeton(): Promise<string> {
     const maintenant = Date.now();
     if (this.jeton && this.jeton.expires_at > maintenant + 15_000) {
       return this.jeton.access_token;

@@ -8,20 +8,21 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-import { NAV_GROUPES_PAR_VUE, NAV_SECTIONS_EXCLUSIVES, groupePourVue } from '../src/nav-sidebar.js';
+import { RUBRIQUES } from '../src/rubriques.js';
 
 const racine = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 describe('parcours démo SIGP (checklist automatisée)', () => {
-  it('expose Assurances hors Immobilier / Flotte', () => {
-    expect(NAV_SECTIONS_EXCLUSIVES.operations).toContain('assurances');
-    expect([...NAV_GROUPES_PAR_VUE.assurances]).toEqual(['assurances', 'sinistres']);
-    expect(groupePourVue('sinistres')).toBe('assurances');
-    expect([...NAV_GROUPES_PAR_VUE.flotte]).not.toContain('sinistres');
+  const pages = (titre: string) =>
+    RUBRIQUES.mouvements.find((g) => g.titre === titre)?.pages.map(([vue]) => vue);
+
+  it('expose Assurances hors Immobilier / Véhicules', () => {
+    expect(pages('Entretenir et assurer')).toEqual(expect.arrayContaining(['assurances', 'sinistres']));
+    expect(pages('Véhicules')).not.toContain('sinistres');
   });
 
-  it('conserve Missions dans la flotte', () => {
-    expect([...NAV_GROUPES_PAR_VUE.flotte]).toContain('reservations');
+  it('conserve Missions dans les véhicules', () => {
+    expect(pages('Véhicules')).toContain('reservations');
   });
 
   it('documente le parcours DEMO.md', () => {

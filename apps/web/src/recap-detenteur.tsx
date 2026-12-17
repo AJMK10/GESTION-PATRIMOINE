@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 import { appeler, ErreurApi, type BienPortail, type PageBienPortail, type PieceASigner } from './api.js';
 import { AlerteFlash } from './flash.js';
+import { Picto } from './picto.js';
 
 /** Accueil d'un simple utilisateur : ses biens et ce qu'il doit signer. */
 export function RecapDetenteur({
@@ -41,7 +42,12 @@ export function RecapDetenteur({
       <ul className="dash2-kpis">
         <li>
           <button type="button" className="dash2-kpi ton-bleu grand" onClick={() => onNaviguer('portail')}>
-            <span className="dash2-kpi-libelle">Biens à mon nom</span>
+            <span className="dash2-kpi-tete">
+              <span className="dash2-kpi-picto">
+                <Picto vue="portail" />
+              </span>
+              <span className="dash2-kpi-libelle">Biens à mon nom</span>
+            </span>
             <span className="dash2-kpi-valeur">{total}</span>
           </button>
         </li>
@@ -51,14 +57,22 @@ export function RecapDetenteur({
             className={`dash2-kpi grand ton-${aSigner.length > 0 ? 'rouge' : 'gris'}`}
             onClick={() => onNaviguer('portail')}
           >
-            <span className="dash2-kpi-libelle">Remises à signer</span>
+            <span className="dash2-kpi-tete">
+              <span className="dash2-kpi-picto">
+                <Picto vue="fiche" />
+              </span>
+              <span className="dash2-kpi-libelle">Remises à signer</span>
+            </span>
             <span className="dash2-kpi-valeur">{aSigner.length}</span>
           </button>
         </li>
       </ul>
       <article className="dash2-carte">
         <header>
-          <h2>Mes biens</h2>
+          <h2>
+            <Picto vue="portail" />
+            Mes biens
+          </h2>
         </header>
         {biens.length === 0 ? (
           <p className="dash2-muet">Aucun bien ne vous a encore été confié.</p>
@@ -67,6 +81,7 @@ export function RecapDetenteur({
             {biens.map((b) => (
               <li key={b.id}>
                 <button type="button" onClick={() => onNaviguer('portail')}>
+                  <Picto vue="biens" />
                   <span>
                     <strong>{b.libelle}</strong>
                     <small>{b.codeBien}</small>

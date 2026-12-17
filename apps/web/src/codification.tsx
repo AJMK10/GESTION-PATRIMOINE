@@ -88,8 +88,8 @@ export function Codification({ entiteId, peutModifier, peutValider, peutGererEti
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Codification</h1>
-            <p>Masque de code des biens et modèles d’étiquettes.</p>
+            <h1>Codes et étiquettes</h1>
+            <p>Le format du code de vos biens et l’aspect des étiquettes.</p>
           </div>
           <div className="actions-groupe">
             {peutModifier && masque && (

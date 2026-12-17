@@ -6,6 +6,7 @@ import type { PoolClient } from 'pg';
 import { type ContexteTrace, JournalService } from '../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { regleEquilibree, type SourceMontant } from '../socle/comptabilite/moteur-ecritures.service.js';
+import { jour } from '../socle/jour.js';
 
 /** Événements à couvrir par toute version de schéma (règle ou déclaration « sans écriture »). */
 export const EVENEMENTS_COMPTABLES = [
@@ -635,7 +636,7 @@ export class SchemasComptablesService {
             dateEffet:
               row['date_effet'] instanceof Date
                 ? row['date_effet'].toISOString().slice(0, 10)
-                : String(row['date_effet']).slice(0, 10),
+                : jour(row['date_effet']),
             statut: statutMap[String(row['statut'])] ?? 'BROUILLON',
             version: Number(row['version'] ?? 1),
             auteurId: String(row['initie_par']),

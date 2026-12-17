@@ -57,7 +57,7 @@ test('Partie 4 — essai expiré, paiement Wave et facture', async ({ page }) =>
   await pause(page);
 
   await bandeau(page, 'Tentative de saisie', 'Création d’un fournisseur alors que l’essai est expiré');
-  await menu(page, 'Référentiel', 'Fournisseurs');
+  await menu(page, 'Plus de fonctions', 'Fournisseurs et marques');
   await cliquer(page.locator('.contenu').getByRole('button', { name: 'Ajouter' }).first());
   const formulaire = page.locator('form.formulaire').first();
   await taper(formulaire.getByLabel('Code', { exact: true }), `F${s}`);
@@ -73,7 +73,7 @@ test('Partie 4 — essai expiré, paiement Wave et facture', async ({ page }) =>
   await cliquer(page.getByRole('button', { name: 'Fermer' }).first());
 
   await bandeau(page, 'Menu Compte → Abonnement', 'État, consommation, paiement et factures');
-  await menu(page, null, 'Abonnement');
+  await menu(page, 'Réglages', 'Abonnement');
   await expect(page.locator('.abonnement h1', { hasText: 'Mon abonnement' })).toBeVisible();
   await expect(page.getByText('Essai terminé').first()).toBeVisible();
   await pause(page, 2500);
@@ -109,7 +109,7 @@ test('Partie 4 — essai expiré, paiement Wave et facture', async ({ page }) =>
   await onglet.close();
 
   await bandeau(page, 'Saisie à nouveau possible', 'L’abonnement est actif : le fournisseur peut être créé');
-  await menu(page, 'Référentiel', 'Fournisseurs');
+  await menu(page, 'Plus de fonctions', 'Fournisseurs et marques');
   await cliquer(page.locator('.contenu').getByRole('button', { name: 'Ajouter' }).first());
   const nouveau = page.locator('form.formulaire').first();
   await taper(nouveau.getByLabel('Code', { exact: true }), `F${s}`);

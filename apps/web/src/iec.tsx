@@ -70,9 +70,9 @@ export function ImmobilisationsEnCours({
   const [categorieId, setCategorieId] = useState('');
   const [localisationId, setLocalisationId] = useState('');
   const [fournisseurId, setFournisseurId] = useState('');
-  const [montantDecompte, setMontantDecompte] = useState('650000');
+  const [montantDecompte, setMontantDecompte] = useState('');
   const [facture, setFacture] = useState('');
-  const [montantMes, setMontantMes] = useState('650000');
+  const [montantMes, setMontantMes] = useState('');
   const [libelleBien, setLibelleBien] = useState('');
   const [pmsEnCours, setPmsEnCours] = useState<PieceEntree | null>(null);
 
@@ -110,11 +110,9 @@ export function ImmobilisationsEnCours({
     setLocalisationId((prev) => prev || locauxListe[0]?.id || '');
     setFournisseurId((prev) => prev || fourListe[0]?.id || '');
     setLibelle(
-      (prev) => prev || (feuilles[0] ? `Travaux / aménagement — ${feuilles[0].libelle}` : 'Travaux IEC'),
+      (prev) => prev || (feuilles[0] ? `Travaux / aménagement — ${feuilles[0].libelle}` : 'Travaux'),
     );
-    setLibelleBien(
-      (prev) => prev || (feuilles[0] ? `${feuilles[0].libelle} mis en service` : 'Bien issu IEC'),
-    );
+    setLibelleBien((prev) => prev || (feuilles[0] ? `${feuilles[0].libelle} mis en service` : 'Bien'));
   }, [entiteId]);
 
   const charger = useCallback(
@@ -179,7 +177,7 @@ export function ImmobilisationsEnCours({
   async function ouvrir() {
     setMessage(null);
     if (!categorieId) {
-      setMessage('Aucune catégorie disponible. Créez une catégorie feuille dans Nomenclature.');
+      setMessage('Créez d’abord une catégorie de biens dans Réglages.');
       return;
     }
     try {
@@ -187,17 +185,16 @@ export function ImmobilisationsEnCours({
         entiteId,
         method: 'POST',
         corps: {
-          libelle: libelle.trim() || 'Dossier IEC',
+          libelle: libelle.trim() || 'Travaux',
           categoriePrevueId: categorieId,
           dateOuverture: aujourdhui(),
           nature: 'TRAVAUX',
           modeEntreeFiches: 'PRODUCTION_IMMOBILISEE',
-          budgetPrevisionnel: '2000000',
         },
       });
       setSelection(iec);
       setModalOuvrir(false);
-      setMessage(`Dossier ${iec.numero ?? iec.id.slice(0, 8)} ouvert sur la catégorie existante.`);
+      setMessage(`Dossier ${iec.numero ?? iec.id.slice(0, 8)} ouvert.`);
       await charger(iec.id);
     } catch (erreur: unknown) {
       setMessage(erreur instanceof ErreurApi ? erreur.message : 'Création refusée.');
@@ -208,7 +205,7 @@ export function ImmobilisationsEnCours({
     if (!selection) return;
     setMessage(null);
     if (!fournisseurId) {
-      setMessage('Aucun fournisseur disponible (ex. AITEK).');
+      setMessage('Ajoutez d’abord un fournisseur.');
       return;
     }
     try {
@@ -225,7 +222,7 @@ export function ImmobilisationsEnCours({
       });
       setFacture('');
       setModalDecompte(false);
-      setMessage('Décompte soumis — à valider par la DAF (m.ouedraogo), séparément de l’initiateur.');
+      setMessage('Facture enregistrée. Une autre personne doit maintenant la valider.');
       await charger(selection.id);
     } catch (erreur: unknown) {
       setMessage(erreur instanceof ErreurApi ? erreur.message : 'Décompte refusé.');
@@ -252,7 +249,7 @@ export function ImmobilisationsEnCours({
     setMessage(null);
     const cat = selection.categoriePrevueId || categorieId;
     if (!cat || !localisationId) {
-      setMessage('Catégorie ou localisation manquante dans les données existantes.');
+      setMessage('Choisissez une catégorie et un lieu.');
       return;
     }
     try {
@@ -265,7 +262,7 @@ export function ImmobilisationsEnCours({
             dateMiseEnService: aujourdhui(),
             biens: [
               {
-                libelle: libelleBien.trim() || 'Bien issu IEC',
+                libelle: libelleBien.trim() || 'Bien',
                 categorieId: cat,
                 valeurOrigine: montantMes,
                 localisationId,
@@ -277,7 +274,7 @@ export function ImmobilisationsEnCours({
       );
       setPmsEnCours(piece);
       setModalMes(false);
-      setMessage('PV de mise en service créé — valider (DPAT k.traore) puis valeur (DAF m.ouedraogo).');
+      setMessage('Mise en service enregistrée. Une autre personne doit maintenant la valider.');
       await charger(selection.id);
     } catch (erreur: unknown) {
       setMessage(erreur instanceof ErreurApi ? erreur.message : 'Mise en service refusée.');
@@ -295,8 +292,8 @@ export function ImmobilisationsEnCours({
       setPmsEnCours(piece.statut === 'VALIDEE' ? null : piece);
       setMessage(
         piece.statut === 'VALIDEE'
-          ? 'Mise en service validée — biens créés (RECEPTIONNE) et écritures générées.'
-          : `PV passé en ${piece.statut} — validation valeur DAF requise.`,
+          ? 'Mise en service validée : le bien est créé.'
+          : 'Il reste à faire valider le montant par le responsable financier.',
       );
       await charger(selection.id);
     } catch (erreur: unknown) {
@@ -346,17 +343,18 @@ export function ImmobilisationsEnCours({
 
   const etapeGuide = (() => {
     if (!selection) {
-      if (categoriesFeuille.length === 0) return 'Aucune catégorie feuille — créez-en une dans Nomenclature.';
-      return `Ouvrez un dossier IEC (catégorie existante : ${categoriesFeuille[0]?.code ?? '—'}).`;
+      if (categoriesFeuille.length === 0) return 'Créez d’abord une catégorie de biens dans Réglages.';
+      return '';
     }
     if (selection.statut === 'CLOTUREE') return 'Dossier clôturé.';
-    if (selection.statut === 'MISE_EN_SERVICE') return 'Dossier soldé — biens nés de l’IEC.';
-    if (pmsEnCours?.statut === 'SOUMISE') return 'PV soumis → validation DPAT (k.traore).';
-    if (pmsEnCours?.statut === 'EN_VALIDATION') return 'PV en validation valeur → DAF (m.ouedraogo).';
+    if (selection.statut === 'MISE_EN_SERVICE') return 'Dossier terminé : le bien est créé.';
+    if (pmsEnCours?.statut === 'SOUMISE') return 'En attente de la validation du responsable du patrimoine.';
+    if (pmsEnCours?.statut === 'EN_VALIDATION')
+      return 'En attente de la validation du montant par le responsable financier.';
     const enAttente = (selection.decomptes ?? []).some((d) => d.statut === 'SOUMISE');
-    if (enAttente) return 'Décompte soumis → validation DAF (m.ouedraogo).';
-    if (solde > 0) return 'Solde disponible → créer une mise en service.';
-    return 'Ajoutez un décompte avec le fournisseur existant, puis validez-le.';
+    if (enAttente) return 'Facture en attente de la validation du responsable financier.';
+    if (solde > 0) return 'Factures validées : vous pouvez mettre le bien en service.';
+    return 'Ajoutez une première facture.';
   })();
 
   function libelleCategorie(id?: string | null): string {
@@ -372,10 +370,7 @@ export function ImmobilisationsEnCours({
         <div className="ak-card-header">
           <div>
             <h1>Achats en cours</h1>
-            <p>
-              Utilise les données existantes : catégories ({categoriesFeuille.length}), locaux (
-              {locaux.length}), fournisseurs ({fournisseurs.length}).
-            </p>
+            <p>Achats payés en plusieurs fois, avant la mise en service du bien.</p>
           </div>
           {peutGerer && (
             <BoutonIcone
@@ -390,13 +385,16 @@ export function ImmobilisationsEnCours({
         <div className="ak-card-body">
           <AlerteFlash message={message} />
           <p className="etat" style={{ marginBottom: '1rem' }}>
-            Parcours : {etapeGuide}
+            {etapeGuide}
           </p>
 
           {dossiers.length === 0 ? (
             <div className="empty-state">
               <strong>Aucun dossier</strong>
-              <span>Ouvrez un dossier IEC à partir d’une catégorie déjà saisie (ex. LAPTOP).</span>
+              <span>
+                Pour un chantier ou un achat payé en plusieurs fois : ouvrez un dossier, puis ajoutez ses
+                factures.
+              </span>
               {peutGerer && (
                 <BoutonIcone
                   action="ajouter"
@@ -549,7 +547,7 @@ export function ImmobilisationsEnCours({
                               {d.statut === 'SOUMISE' && peutValiderValeur ? (
                                 <BoutonIcone
                                   action="valider"
-                                  title="Valider (DAF)"
+                                  title="Valider"
                                   avecLibelle
                                   libelle="Valider DAF"
                                   onClick={() => void validerDecompte(d)}
@@ -574,15 +572,13 @@ export function ImmobilisationsEnCours({
                         <BoutonIcone
                           action="valider"
                           avecLibelle
-                          libelle={
-                            pmsEnCours.statut === 'SOUMISE' ? 'Valider (DPAT)' : 'Valider valeur (DAF)'
-                          }
+                          libelle={pmsEnCours.statut === 'SOUMISE' ? 'Valider' : 'Valider le montant'}
                           onClick={() => void validerPms()}
                         />
                       </p>
                     )}
                     {pmsEnCours.statut === 'SOUMISE' && !peutValider && (
-                      <p className="etat">En attente de validation DPAT (k.traore).</p>
+                      <p className="etat">En attente de la validation d’une autre personne.</p>
                     )}
                     {pmsEnCours.statut === 'EN_VALIDATION' && !peutValiderValeur && (
                       <p className="etat">En attente de validation valeur DAF (m.ouedraogo).</p>

@@ -10,6 +10,7 @@ import type {
 import { ErreurMetier } from '@sigp/shared-kernel';
 
 import { BaseDeDonnees } from '../base-de-donnees.service.js';
+import { jour } from '../jour.js';
 
 const STATUT_API: Record<string, StatutDefinitionCircuit> = {
   BROUILLON: 'BROUILLON',
@@ -433,7 +434,7 @@ export class CircuitsService {
       r['date_effet'] instanceof Date
         ? r['date_effet'].toISOString().slice(0, 10)
         : r['date_effet'] != null
-          ? String(r['date_effet']).slice(0, 10)
+          ? jour(r['date_effet'])
           : null;
     return {
       id: String(r['id']),

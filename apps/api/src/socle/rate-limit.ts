@@ -23,10 +23,14 @@ const PREFIXE_AUTH_MOBILE = '/api/v1/auth-mobile/';
 /** Webhooks des prestataires (une seule IP émettrice) : hors du compteur strict des formulaires. */
 const PREFIXE_WEBHOOKS = '/api/v1/public/webhooks/';
 
+/** Simple relecture d'un compte déjà prouvé (POST pour garder le jeton hors des journaux). */
+const ROUTE_COMPTE_PROUVE = '/api/v1/public/inscriptions/compte';
+
 function estEcriturePublique(chemin: string, methode: string): boolean {
   return (
     chemin.startsWith(PREFIXE_PUBLIC) &&
     !chemin.startsWith(PREFIXE_WEBHOOKS) &&
+    chemin !== ROUTE_COMPTE_PROUVE &&
     methode !== 'GET' &&
     methode !== 'HEAD'
   );

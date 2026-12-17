@@ -24,11 +24,14 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: adresseWeb,
-    // Les parcours visitent toutes les fonctions : menu complet. Le menu simple a son propre parcours (10).
+    // Les parcours visitent toutes les fonctions : affichage détaillé. L’affichage simple a son parcours (10).
     storageState: {
       cookies: [],
       origins: [
-        { origin: new URL(adresseWeb).origin, localStorage: [{ name: 'sigp.mode.avance', value: '1' }] },
+        {
+          origin: new URL(adresseWeb).origin,
+          localStorage: [{ name: 'sigp.affichage.detaille', value: '1' }],
+        },
       ],
     },
     headless: sansFenetre,

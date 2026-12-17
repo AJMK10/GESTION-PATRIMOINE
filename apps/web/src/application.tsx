@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
   appeler,
@@ -8,11 +8,12 @@ import {
   type PageNotification,
   type PageTache,
 } from './api.js';
-import { actionsAccueil, PageRubrique, type CarteRubrique } from './accueil-simple.js';
+import { actionsAccueil, PageRubrique } from './accueil-simple.js';
 import { AffecterBien } from './affecter-bien.js';
 import { Agents } from './agents.js';
 import { AjouterBien } from './ajouter-bien.js';
 import { Avatar } from './avatar.js';
+import { Picto } from './picto.js';
 import { libelleProfilCourt } from './profil-badges.js';
 import { Biens } from './biens.js';
 import { Campagnes } from './campagnes.js';
@@ -23,13 +24,15 @@ import { DeclarationsPerte } from './declarations-perte.js';
 import { Declarer } from './declarer.js';
 import { DeplacerBien } from './deplacer-bien.js';
 import { ReglageValidation } from './reglage-validation.js';
+import { ecrireAffichageDetaille, estSimpleUtilisateur, lireAffichageDetaille } from './mode-affichage.js';
 import {
-  ecrireModeAvance,
-  entreeSimplePourVue,
-  estSimpleUtilisateur,
-  lireModeAvance,
-  type EntreeSimple,
-} from './mode-affichage.js';
+  entreePourVue,
+  pageDuParticulier,
+  rubriqueVisible,
+  RUBRIQUES,
+  RUBRIQUES_PARTICULIER,
+  type Entree,
+} from './rubriques.js';
 import { DossiersSortie } from './dossiers-sortie.js';
 import { Sorties } from './sorties.js';
 import { Circuits } from './circuits.js';
@@ -66,29 +69,16 @@ import { TraitementsDotation } from './traitements-dotation.js';
 import { PiecesEntree } from './pieces-entree.js';
 import { Abonnement, type PaiementTermine } from './abonnement.js';
 import { CadenasPaiement, type IssuePaiement } from './offre.js';
-import { ConsolePlateforme } from './console-plateforme.js';
+import { Assistance } from './assistance.js';
+import { EspaceExploitation } from './espace-exploitation.js';
 import { ApplicationMobile } from './application-mobile.js';
 import { BandeauAbonnement } from './bandeau-abonnement.js';
+import { type GroupeAcces } from './mes-acces.js';
 import { Profil } from './profil.js';
 import { RechercheGlobale, type PageRecherche } from './recherche-globale.js';
 import { TableauDeBordPage, type NavigationDashboard } from './tableau-de-bord.js';
 import { Taches } from './taches.js';
 import { Utilisateurs } from './utilisateurs.js';
-import {
-  NAV_GROUPES_DEFAUT,
-  NAV_GROUPES_PAR_VUE,
-  NAV_SCROLL_KEY,
-  aDuContenuVisible,
-  attributTitleNav,
-  basculerGroupeExclusif,
-  cheminActifGroupe,
-  choisirFlyout,
-  clampScroll,
-  doitAfficherFlyout,
-  formaterBadgeCompteur,
-  groupePourVue,
-  sectionPourGroupe,
-} from './nav-sidebar.js';
 
 type Vue =
   | 'tableau'
@@ -106,6 +96,7 @@ type Vue =
   | 'commandes'
   | 'pieces-entree'
   | 'biens'
+  | 'carte'
   | 'etiquetage'
   | 'panier'
   | 'portail'
@@ -147,7 +138,7 @@ type Vue =
   | 'utilisateurs'
   | 'taches'
   | 'abonnement'
-  | 'plateforme'
+  | 'assistance'
   | 'mobile'
   | 'ajouter-bien'
   | 'affecter-bien'
@@ -155,148 +146,88 @@ type Vue =
   | 'reprendre-bien'
   | 'declarer'
   | 'mouvements'
+  | 'comptabilite'
   | 'parametres';
 
 type Etat =
   | { statut: 'chargement' }
   | { statut: 'non-connecte' }
   | { statut: 'erreur'; message: string; correlationId?: string; code?: string }
+  /** Équipe Burinfort : console de la plateforme, sans espace client. */
+  | { statut: 'exploitation'; identifiant: string }
   | { statut: 'pret'; moi: Moi; entiteId: string; permissions: string[] };
 
+// La carte embarque sa propre bibliothèque : elle n'est téléchargée qu'à son ouverture.
+const Carte = lazy(() => import('./carte.js').then((m) => ({ default: m.Carte })));
+
 const TITRES: Record<Vue, string> = {
-  tableau: 'Tableau de bord',
-  organisation: 'Organisation',
+  tableau: 'Accueil',
+  organisation: 'Services',
   'axes-analytiques': 'Centres de coût et projets',
-  localisations: 'Localisations',
-  nomenclature: 'Nomenclature',
-  fournisseurs: 'Fournisseurs',
+  localisations: 'Lieux',
+  nomenclature: 'Catégories de biens',
+  fournisseurs: 'Fournisseurs et marques',
   contrats: 'Contrats',
-  listes: 'Listes & taux',
-  agents: 'Agents',
-  codification: 'Codification',
-  'cycle-de-vie': 'Cycle de vie du bien',
-  imports: 'Imports',
+  listes: 'Listes et taux de change',
+  agents: 'Personnes',
+  codification: 'Codes et étiquettes',
+  'cycle-de-vie': 'Étapes de vie d’un bien',
+  imports: 'Importer des listes',
   commandes: 'Commandes',
-  'pieces-entree': 'Réceptions / entrées',
+  'pieces-entree': 'Réceptions',
   biens: 'Biens',
-  etiquetage: 'Étiquetage',
-  panier: 'Panier mouvements',
-  portail: 'Mon portail',
-  circuits: 'Validations',
-  pipeline: 'Cockpit opérations',
-  reprises: 'Reprise',
-  exercices: 'Exercices',
-  'schema-comptable': 'Schéma comptable',
+  carte: 'Carte des biens',
+  etiquetage: 'Étiquettes',
+  panier: 'Plusieurs biens à la fois',
+  portail: 'Mes biens',
+  circuits: 'Circuits de validation',
+  pipeline: 'Suivi des opérations',
+  reprises: 'Importer mes biens',
+  exercices: 'Années comptables',
+  'schema-comptable': 'Comptes utilisés',
   'modeles-documents': 'Modèles de documents',
   'donnees-personnelles': 'Données personnelles',
-  ecritures: 'Écritures',
-  valorisation: 'Valorisation',
-  rapports: 'États',
-  rapprochements: 'Rapprochement',
+  ecritures: 'Écritures comptables',
+  valorisation: 'Valeur des biens',
+  rapports: 'Rapports',
+  rapprochements: 'Contrôle avec la comptabilité',
   dotations: 'Amortissements',
-  campagnes: 'Campagnes inventaire',
-  'dossiers-sortie': 'Dossiers de sortie',
-  sorties: 'Sorties',
-  'declarations-perte': 'Perte / vol',
+  campagnes: 'Inventaire',
+  'dossiers-sortie': 'Ventes et mises au rebut',
+  sorties: 'Biens sortis',
+  'declarations-perte': 'Pertes et vols',
   iec: 'Achats en cours',
-  gmao: 'Maintenance',
+  gmao: 'Réparations et entretien',
   assurances: 'Assurances',
-  flotte: 'Parc auto',
+  flotte: 'Véhicules',
   sinistres: 'Sinistres',
-  reservations: 'Réservations / missions',
-  infractions: 'Infractions',
+  reservations: 'Missions',
+  infractions: 'Amendes',
   immeubles: 'Immeubles',
-  occupations: 'Occupations',
-  loyers: 'Appels de loyer',
-  contentieux: 'Contentieux',
-  baux: 'Baux',
-  mro: 'Pièces MRO',
-  'demandes-equipement': 'Demandes équipement',
+  occupations: 'Occupants',
+  loyers: 'Loyers',
+  contentieux: 'Litiges',
+  baux: 'Contrats de location',
+  mro: 'Pièces de rechange',
+  'demandes-equipement': 'Demandes de matériel',
   prets: 'Prêts',
-  consolidation: 'Consolidation de groupe',
-  'connecteurs-bi': 'Connecteurs Metabase',
+  consolidation: 'Vue du groupe',
+  'connecteurs-bi': 'Connexion à Metabase',
   profil: 'Mon profil',
   notifications: 'Notifications',
-  utilisateurs: 'Gestion des utilisateurs',
+  utilisateurs: 'Comptes et accès',
   taches: 'Mes tâches',
   abonnement: 'Abonnement',
-  plateforme: 'Console Burinfort',
+  assistance: 'Aide et problèmes',
   mobile: 'Application mobile',
   'ajouter-bien': 'Ajouter un bien',
   'affecter-bien': 'Affecter un bien',
   'deplacer-bien': 'Déplacer un bien',
   'reprendre-bien': 'Reprendre un bien',
   declarer: 'Signaler une panne ou une perte',
-  mouvements: 'Autres opérations',
+  mouvements: 'Plus de fonctions',
+  comptabilite: 'Comptabilité',
   parametres: 'Réglages',
-};
-
-const SECTION_PAR_VUE: Record<Vue, string> = {
-  tableau: 'Accueil',
-  taches: 'Accueil',
-  notifications: 'Accueil',
-  profil: 'Accueil',
-  abonnement: 'Compte',
-  plateforme: 'Compte',
-  mobile: 'Accueil',
-  'ajouter-bien': 'Patrimoine',
-  'affecter-bien': 'Patrimoine',
-  'deplacer-bien': 'Patrimoine',
-  'reprendre-bien': 'Patrimoine',
-  declarer: 'Patrimoine',
-  mouvements: 'Accueil',
-  parametres: 'Accueil',
-  commandes: 'Patrimoine',
-  'pieces-entree': 'Patrimoine',
-  biens: 'Patrimoine',
-  etiquetage: 'Patrimoine',
-  panier: 'Patrimoine',
-  portail: 'Patrimoine',
-  iec: 'Patrimoine',
-  campagnes: 'Patrimoine',
-  'dossiers-sortie': 'Patrimoine',
-  sorties: 'Patrimoine',
-  'declarations-perte': 'Patrimoine',
-  exercices: 'Finances',
-  'schema-comptable': 'Finances',
-  ecritures: 'Finances',
-  valorisation: 'Finances',
-  rapports: 'Accueil',
-  rapprochements: 'Finances',
-  dotations: 'Finances',
-  gmao: 'Opérations',
-  mro: 'Opérations',
-  assurances: 'Opérations',
-  flotte: 'Opérations',
-  sinistres: 'Opérations',
-  reservations: 'Opérations',
-  infractions: 'Opérations',
-  immeubles: 'Opérations',
-  occupations: 'Opérations',
-  loyers: 'Opérations',
-  contentieux: 'Opérations',
-  baux: 'Opérations',
-  'demandes-equipement': 'Opérations',
-  prets: 'Opérations',
-  consolidation: 'Opérations',
-  organisation: 'Paramétrage',
-  'axes-analytiques': 'Paramétrage',
-  'modeles-documents': 'Administration',
-  'donnees-personnelles': 'Administration',
-  localisations: 'Paramétrage',
-  nomenclature: 'Paramétrage',
-  fournisseurs: 'Paramétrage',
-  contrats: 'Paramétrage',
-  listes: 'Paramétrage',
-  agents: 'Paramétrage',
-  codification: 'Paramétrage',
-  'cycle-de-vie': 'Paramétrage',
-  imports: 'Administration',
-  utilisateurs: 'Administration',
-  circuits: 'Administration',
-  pipeline: 'Administration',
-  reprises: 'Administration',
-  'connecteurs-bi': 'Administration',
 };
 
 const VUES_CONNUES = new Set<string>(Object.keys(TITRES));
@@ -354,83 +285,16 @@ export function Application() {
   const [clocheOuverte, setClocheOuverte] = useState(false);
   const [apercuNotifs, setApercuNotifs] = useState<Notification[]>([]);
   const [sidebarReduite, setSidebarReduite] = useState(false);
-  const [modeAvance, setModeAvance] = useState(lireModeAvance);
-  const [groupesOuverts, setGroupesOuverts] = useState<Record<string, boolean>>(() => {
-    try {
-      const brut = sessionStorage.getItem('sigp.nav.groupes.v2');
-      if (brut) return { ...NAV_GROUPES_DEFAUT, ...(JSON.parse(brut) as Record<string, boolean>) };
-    } catch {
-      /* ignore */
-    }
-    return { ...NAV_GROUPES_DEFAUT };
-  });
-
-  function persisterGroupes(suivant: Record<string, boolean>) {
-    try {
-      sessionStorage.setItem('sigp.nav.groupes.v2', JSON.stringify(suivant));
-    } catch {
-      /* ignore */
-    }
-  }
-
-  function basculerGroupe(id: string) {
-    setGroupesOuverts((prev) => {
-      const freres = sectionPourGroupe(id) ?? [id];
-      const suivant = basculerGroupeExclusif(prev, id, freres);
-      persisterGroupes(suivant);
-      return suivant;
-    });
-  }
-
-  useEffect(() => {
-    const id = groupePourVue(vue);
-    if (!id) return;
-    setGroupesOuverts((prev) => {
-      if (prev[id]) return prev;
-      const freres = sectionPourGroupe(id) ?? [id];
-      const suivant: Record<string, boolean> = { ...prev };
-      for (const g of freres) suivant[g] = false;
-      suivant[id] = true;
-      persisterGroupes(suivant);
-      return suivant;
-    });
-  }, [vue]);
-
-  useEffect(() => {
-    const el = sidebarScrollRef.current;
-    if (!el || scrollRestoreDone.current) return;
-    scrollRestoreDone.current = true;
-    try {
-      const brut = sessionStorage.getItem(NAV_SCROLL_KEY);
-      if (brut) el.scrollTop = clampScroll(Number(brut));
-    } catch {
-      /* ignore */
-    }
-  }, []);
-
-  function onSidebarScroll() {
-    const el = sidebarScrollRef.current;
-    if (!el) return;
-    try {
-      sessionStorage.setItem(NAV_SCROLL_KEY, String(clampScroll(el.scrollTop)));
-    } catch {
-      /* ignore */
-    }
-  }
-
+  const [affichageDetaille, setAffichageDetaille] = useState(lireAffichageDetaille);
   const [nonLues, setNonLues] = useState(0);
   const [nbTaches, setNbTaches] = useState(0);
   const notifsVuesRef = useRef<Set<string>>(new Set());
   const notifsInitialiseesRef = useRef(false);
-  const sidebarScrollRef = useRef<HTMLDivElement | null>(null);
-  const scrollRestoreDone = useRef(false);
-  const [flyoutGroupe, setFlyoutGroupe] = useState<string | null>(null);
 
   function allerA(cible: Vue, filtres?: Record<string, string>) {
     setFiltresVue(filtres);
     setVue(cible);
     setMenuOuvert(false);
-    setFlyoutGroupe(null);
     ecrireHashNavigation(cible, filtres);
   }
 
@@ -484,6 +348,10 @@ export function Application() {
     setEtat({ statut: 'chargement' });
     appeler<Moi>('/api/v1/moi')
       .then(async (moi) => {
+        if (moi.adminPlateforme) {
+          setEtat({ statut: 'exploitation', identifiant: moi.identifiant });
+          return;
+        }
         const retenue = entiteId ?? moi.derniereEntiteId ?? moi.entites[0]?.id;
         if (!retenue)
           throw new ErreurApi(
@@ -710,7 +578,16 @@ export function Application() {
     );
   }
 
+  if (etat.statut === 'exploitation') return <EspaceExploitation identifiant={etat.identifiant} />;
+
   const { moi, entiteId, permissions } = etat;
+  // Un particulier a son propre menu, sans comptabilité ni réglages d'entreprise.
+  const typeClient = moi.entites.find((e) => e.id === entiteId)?.typeOrganisation;
+  const particulier = typeClient === 'PARTICULIER';
+  const titreGroupe = (titre: string) =>
+    typeClient === 'PUBLIC' && titre === 'Mon entreprise' ? 'Mon organisation' : titre;
+  const modeAvance = affichageDetaille && !particulier;
+  const rubriques = particulier ? RUBRIQUES_PARTICULIER : RUBRIQUES;
   // Offre SaaS : modules inclus pour l'entité de travail (absent / null = aucune restriction).
   const modulesEntite = moi.modulesParEntite?.[entiteId];
   const moduleInclus = (module: string) => !modulesEntite || modulesEntite.includes(module);
@@ -829,405 +706,150 @@ export function Application() {
   const peutLireUtilisateurs = permissions.includes('utilisateur:lire');
   const peutCreerUtilisateurs = permissions.includes('utilisateur:creer');
 
-  const sectionCourante = SECTION_PAR_VUE[vue] ?? 'SIGP';
-
-  // Pages réellement présentes dans le menu (droits et offre déjà appliqués) : la recherche
-  // globale ne propose que celles-ci.
-  const pagesMenu: PageRecherche[] = [];
-
-  function lien(cible: Vue, libelle: string, imbriquee = false, badge?: string | null) {
-    pagesMenu.push({ vue: cible, titre: libelle, section: SECTION_PAR_VUE[cible] });
-    return (
-      <button
-        type="button"
-        className={
-          `${vue === cible ? 'actif' : ''}${imbriquee ? ' nav-lien-enfant' : ''}`.trim() || undefined
-        }
-        onClick={() => allerA(cible)}
-        title={attributTitleNav(libelle, sidebarReduite)}
-      >
-        <IconNav cible={cible} />
-        <span className="nav-label">{libelle}</span>
-        {badge ? <span className="nav-badge">{badge}</span> : null}
-      </button>
-    );
-  }
-
-  function basculerMode() {
-    ecrireModeAvance(!modeAvance);
-    setModeAvance(!modeAvance);
-    setFlyoutGroupe(null);
-  }
-
-  /** Entrée du menu simple ; elle reste allumée sur ses sous-pages. */
-  function lienSimple(cible: EntreeSimple, libelle: string) {
-    return (
-      <button
-        type="button"
-        className={entreeSimplePourVue(vue) === cible ? 'actif' : undefined}
-        onClick={() => allerA(cible)}
-        title={attributTitleNav(libelle, sidebarReduite)}
-      >
-        <IconNav cible={cible} />
-        <span className="nav-label">{libelle}</span>
-      </button>
-    );
-  }
-
-  function groupe(
-    id: string,
-    libelle: string,
-    icone: ReactNode,
-    vuesEnfants: readonly string[],
-    enfants: Array<ReactNode | false | null | undefined>,
-  ) {
-    const visibles = enfants.filter(Boolean);
-    if (visibles.length === 0) return null;
-    const enfantActif = cheminActifGroupe(vue, id) || vuesEnfants.includes(vue);
-
-    if (sidebarReduite) {
-      const flyoutOuvert = doitAfficherFlyout(true, flyoutGroupe, id);
-      return (
-        <div
-          className={`nav-groupe nav-flyout-host${enfantActif ? ' a-actif' : ''}${flyoutOuvert ? ' flyout-ouvert' : ''}`}
-          onMouseEnter={() => setFlyoutGroupe(id)}
-          onMouseLeave={() => setFlyoutGroupe((cur) => (cur === id ? null : cur))}
-        >
-          <button
-            type="button"
-            className={`nav-groupe-tete${enfantActif ? ' a-actif' : ''}`}
-            onClick={() => setFlyoutGroupe((cur) => choisirFlyout(cur, id))}
-            title={attributTitleNav(libelle, true)}
-            aria-expanded={flyoutOuvert}
-            aria-haspopup="menu"
-          >
-            {icone}
-            <span className="nav-label">{libelle}</span>
-          </button>
-          {flyoutOuvert && (
-            <div className="nav-flyout" role="menu" aria-label={libelle}>
-              <div className="nav-flyout-titre">{libelle}</div>
-              <div className="nav-flyout-liens">{visibles}</div>
-            </div>
-          )}
-        </div>
-      );
-    }
-
-    const ouvert = Boolean(groupesOuverts[id]);
-    return (
-      <div className={`nav-groupe${ouvert ? ' ouvert' : ''}${enfantActif ? ' a-actif' : ''}`}>
-        <button
-          type="button"
-          className={`nav-groupe-tete${enfantActif ? ' a-actif' : ''}`}
-          onClick={() => basculerGroupe(id)}
-          title={attributTitleNav(libelle, false)}
-          aria-expanded={ouvert}
-        >
-          {icone}
-          <span className="nav-label">{libelle}</span>
-          <span className={`nav-groupe-chevron${ouvert ? ' ouvert' : ''}`} aria-hidden>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
-          </span>
-        </button>
-        {ouvert && <div className="nav-groupe-enfants">{visibles}</div>}
-      </div>
-    );
-  }
-
-  function sectionNav(
-    titre: string,
-    items: Array<ReactNode | false | null | undefined>,
-    opts?: { separateur?: boolean },
-  ) {
-    if (!aDuContenuVisible(items)) return null;
-    return (
-      <>
-        <div className={`sidebar-section${opts?.separateur ? ' sidebar-section-sep' : ''}`}>{titre}</div>
-        <nav>{items}</nav>
-      </>
-    );
-  }
-
-  const ig = {
-    inbox: (
-      <svg {...feather}>
-        <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
-        <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
-      </svg>
-    ),
-    box: (
-      <svg {...feather}>
-        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-      </svg>
-    ),
-    access: (
-      <svg {...feather}>
-        <rect x="3" y="3" width="18" height="18" rx="2" />
-        <line x1="3" y1="9" x2="21" y2="9" />
-        <line x1="9" y1="21" x2="9" y2="9" />
-      </svg>
-    ),
-    inventaire: (
-      <svg {...feather}>
-        <circle cx="12" cy="12" r="10" />
-        <circle cx="12" cy="12" r="6" />
-        <circle cx="12" cy="12" r="2" />
-      </svg>
-    ),
-    finances: (
-      <svg {...feather}>
-        <line x1="12" y1="1" x2="12" y2="23" />
-        <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-      </svg>
-    ),
-    maint: (
-      <svg {...feather}>
-        <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-      </svg>
-    ),
-    flotte: (
-      <svg {...feather}>
-        <path d="M5 17h14v-5H5z" />
-        <path d="M5 12 7 7h10l2 5" />
-        <circle cx="7.5" cy="17" r="1.5" />
-        <circle cx="16.5" cy="17" r="1.5" />
-      </svg>
-    ),
-    assurances: (
-      <svg {...feather}>
-        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-      </svg>
-    ),
-    immo: (
-      <svg {...feather}>
-        <path d="M3 21h18" />
-        <path d="M5 21V8l7-5 7 5v13" />
-        <path d="M9 21v-6h6v6" />
-      </svg>
-    ),
-    services: (
-      <svg {...feather}>
-        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-      </svg>
-    ),
-    referentiel: (
-      <svg {...feather}>
-        <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-        <polyline points="9 22 9 12 15 12 15 22" />
-      </svg>
-    ),
-    admin: (
-      <svg {...feather}>
-        <circle cx="12" cy="12" r="3" />
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-      </svg>
-    ),
+  const actions = new Set(actionsAccueil(permissions).map((a) => a.vue));
+  // Pages que les droits et l'offre ouvrent à cette personne.
+  const acces: Partial<Record<Vue, boolean>> = {
+    tableau: true,
+    taches: true,
+    notifications: true,
+    profil: true,
+    mobile: true,
+    pipeline: true,
+    biens: peutLireBiens,
+    carte: peutLireBiens,
+    rapports: peutProduireEtats,
+    commandes: peutLireCommandes,
+    'pieces-entree': peutLirePieces,
+    etiquetage: peutLireBiens && (peutImprimerEtiquettes || peutConfirmerEtiquettes),
+    iec: peutLireBiens,
+    panier: peutCreerMouvement,
+    portail: peutPortail,
+    campagnes: peutLireCampagnes,
+    'dossiers-sortie': peutLireDossiersSortie,
+    'declarations-perte': peutDeclarerPerte || peutLireDossiersSortie,
+    sorties: peutLireDossiersSortie,
+    exercices: peutLireExercices,
+    ecritures: peutLireEcritures,
+    valorisation: peutLireValorisation || peutCreerValorisation,
+    dotations: peutLireDotations || peutCreerDotations,
+    rapprochements: peutRapprochement,
+    'schema-comptable': peutLireSchema,
+    gmao: peutLireOt || peutGererPlans,
+    mro: peutLireOt,
+    assurances: peutLireAssurance,
+    sinistres: peutLireAssurance,
+    flotte: peutLireFlotte,
+    reservations: peutLireFlotte,
+    infractions: peutLireFlotte,
+    immeubles: peutLireImmobilier,
+    occupations: peutLireImmobilier,
+    baux: peutLireImmobilier,
+    loyers: peutLireImmobilier,
+    contentieux: peutLireImmobilier,
+    'demandes-equipement': peutLireDemandesEq,
+    prets: peutLireBiens,
+    consolidation: peutLireConsolidation,
+    organisation: peutLireOrganisation,
+    'axes-analytiques': peutLireOrganisation,
+    localisations: peutLireLocalisations,
+    nomenclature: peutLireNomenclature,
+    listes: peutLireListes || peutLireTaux,
+    codification: peutLireMasque,
+    'cycle-de-vie': peutLireBiens,
+    fournisseurs: peutLireFournisseurs,
+    contrats: peutLireContrats,
+    agents: peutLireAgents,
+    imports: peutLireImports,
+    utilisateurs: peutLireUtilisateurs,
+    circuits: peutLireCircuits,
+    'modeles-documents': peutLireModeles,
+    'donnees-personnelles': peutGererDonneesPerso,
+    reprises: peutLireReprises,
+    'connecteurs-bi': peutLireUtilisateurs && moduleInclus('API_BI'),
+    abonnement: peutVoirAbonnement,
+    assistance: true,
+    'ajouter-bien': actions.has('ajouter-bien'),
+    'affecter-bien': actions.has('affecter-bien'),
+    'deplacer-bien': actions.has('affecter-bien'),
+    'reprendre-bien': actions.has('affecter-bien'),
+    declarer: actions.has('declarer'),
   };
+  const peutOuvrir = (cible: string) =>
+    acces[cible as Vue] === true && (!particulier || pageDuParticulier(cible));
+  const simpleUtilisateur = estSimpleUtilisateur(permissions);
+  const entree = entreePourVue(vue);
+  const pagesRecherche: PageRecherche[] = (Object.keys(acces) as Vue[])
+    .filter(peutOuvrir)
+    .map((v) => ({ vue: v, titre: TITRES[v], section: TITRES[entreePourVue(v)] }));
 
-  // Toujours évalué : il recense les pages accessibles, que la recherche propose aussi en mode simple.
-  const menuAvance = (
-    <>
-      {sectionNav('Principal', [
-        lien('tableau', 'Tableau de bord'),
-        lien('taches', 'Mes tâches', false, formaterBadgeCompteur(nbTaches)),
-        peutLireBiens && lien('biens', 'Biens'),
-        peutProduireEtats && lien('rapports', 'États'),
-        lien('mobile', 'Application mobile'),
-      ])}
-
-      {sectionNav('Patrimoine', [
-        groupe('acquisition', 'Acquisition', ig.inbox, NAV_GROUPES_PAR_VUE.acquisition, [
-          peutLireCommandes && lien('commandes', 'Commandes', true),
-          peutLirePieces && lien('pieces-entree', 'Réceptions', true),
-        ]),
-        groupe('actifs', 'Actifs', ig.box, NAV_GROUPES_PAR_VUE.actifs, [
-          peutLireBiens &&
-            (peutImprimerEtiquettes || peutConfirmerEtiquettes) &&
-            lien('etiquetage', 'Étiquetage', true),
-          peutLireBiens && lien('iec', 'Achats en cours', true),
-        ]),
-        groupe('selfservice', 'Self-service', ig.access, NAV_GROUPES_PAR_VUE.selfservice, [
-          peutCreerMouvement && lien('panier', 'Panier mouvements', true),
-          peutPortail && lien('portail', 'Mon portail', true),
-        ]),
-        groupe('inventaire', 'Inventaire & sorties', ig.inventaire, NAV_GROUPES_PAR_VUE.inventaire, [
-          peutLireCampagnes && lien('campagnes', 'Campagnes d’inventaire', true),
-          peutLireDossiersSortie && lien('dossiers-sortie', 'Réforme', true),
-          (peutDeclarerPerte || peutLireDossiersSortie) && lien('declarations-perte', 'Perte / vol', true),
-          peutLireDossiersSortie && lien('sorties', 'Sorties', true),
-        ]),
-      ])}
-
-      {sectionNav('Finances', [
-        groupe('finances', 'Comptabilité', ig.finances, NAV_GROUPES_PAR_VUE.finances, [
-          peutLireExercices && lien('exercices', 'Exercices', true),
-          peutLireEcritures && lien('ecritures', 'Écritures', true),
-          (peutLireValorisation || peutCreerValorisation) && lien('valorisation', 'Valorisation', true),
-          (peutLireDotations || peutCreerDotations) && lien('dotations', 'Amortissements', true),
-          peutRapprochement && lien('rapprochements', 'Rapprochement', true),
-          peutLireSchema && lien('schema-comptable', 'Schéma comptable', true),
-        ]),
-      ])}
-
-      {sectionNav('Opérations', [
-        groupe('maintenance', 'Maintenance', ig.maint, NAV_GROUPES_PAR_VUE.maintenance, [
-          (peutLireOt || peutGererPlans) && lien('gmao', 'GMAO / conformité', true),
-          peutLireOt && lien('mro', 'Pièces MRO', true),
-        ]),
-        groupe('assurances', 'Assurances', ig.assurances, NAV_GROUPES_PAR_VUE.assurances, [
-          peutLireAssurance && lien('assurances', 'Polices', true),
-          peutLireAssurance && lien('sinistres', 'Sinistres', true),
-        ]),
-        groupe('flotte', 'Flotte automobile', ig.flotte, NAV_GROUPES_PAR_VUE.flotte, [
-          peutLireFlotte && lien('flotte', 'Parc auto', true),
-          peutLireFlotte && lien('reservations', 'Missions', true),
-          peutLireFlotte && lien('infractions', 'Infractions', true),
-        ]),
-        groupe('immobilier', 'Immobilier', ig.immo, NAV_GROUPES_PAR_VUE.immobilier, [
-          peutLireImmobilier && lien('immeubles', 'Immeubles', true),
-          peutLireImmobilier && lien('occupations', 'Occupations', true),
-          peutLireImmobilier && lien('baux', 'Baux', true),
-          peutLireImmobilier && lien('loyers', 'Appels de loyers', true),
-          peutLireImmobilier && lien('contentieux', 'Contentieux', true),
-        ]),
-        groupe('services', 'Services transverses', ig.services, NAV_GROUPES_PAR_VUE.services, [
-          peutLireDemandesEq && lien('demandes-equipement', 'Demandes équipement', true),
-          peutLireBiens && lien('prets', 'Prêts', true),
-          peutLireConsolidation && lien('consolidation', 'Consolidation', true),
-        ]),
-      ])}
-
-      {sectionNav(
-        'Paramétrage',
-        [
-          groupe('referentiel', 'Référentiel', ig.referentiel, NAV_GROUPES_PAR_VUE.referentiel, [
-            peutLireOrganisation && lien('organisation', 'Organisation', true),
-            peutLireOrganisation && lien('axes-analytiques', 'Centres de coût et projets', true),
-            peutLireLocalisations && lien('localisations', 'Localisations', true),
-            peutLireNomenclature && lien('nomenclature', 'Nomenclature', true),
-            (peutLireListes || peutLireTaux) && lien('listes', 'Listes & taux', true),
-            peutLireMasque && lien('codification', 'Codification', true),
-            peutLireBiens && lien('cycle-de-vie', 'Cycle de vie', true),
-            peutLireFournisseurs && lien('fournisseurs', 'Fournisseurs', true),
-            peutLireContrats && lien('contrats', 'Contrats', true),
-            peutLireAgents && lien('agents', 'Agents', true),
-          ]),
-          groupe('administration', 'Administration', ig.admin, NAV_GROUPES_PAR_VUE.administration, [
-            peutLireImports && lien('imports', 'Imports', true),
-            peutLireUtilisateurs && lien('utilisateurs', 'Utilisateurs', true),
-            peutLireCircuits && lien('circuits', 'Validations', true),
-            peutLireModeles && lien('modeles-documents', 'Modèles de documents', true),
-            peutGererDonneesPerso && lien('donnees-personnelles', 'Données personnelles', true),
-            lien('pipeline', 'Cockpit opérations', true),
-            peutLireReprises && lien('reprises', 'Reprise de données', true),
-            peutLireUtilisateurs &&
-              moduleInclus('API_BI') &&
-              lien('connecteurs-bi', 'Connecteurs Metabase', true),
-          ]),
-        ],
-        { separateur: true },
-      )}
-
-      {sectionNav(
-        'Compte',
-        [
-          lien('notifications', 'Notifications', false, formaterBadgeCompteur(nonLues)),
-          lien('profil', 'Mon profil'),
-          peutVoirAbonnement && lien('abonnement', 'Abonnement'),
-          moi.adminPlateforme && lien('plateforme', 'Console Burinfort'),
-        ],
-        { separateur: true },
-      )}
-    </>
+  const pageRubrique = (rubrique: keyof typeof RUBRIQUES, pied?: ReactNode) => (
+    <PageRubrique
+      titre={TITRES[rubrique]}
+      groupes={rubriques[rubrique].map((g) => ({
+        titre: titreGroupe(g.titre),
+        replie: g.replie,
+        cartes: g.pages.map(([cible, sous]) => ({
+          vue: cible,
+          titre: TITRES[cible as Vue],
+          sous,
+          visible: peutOuvrir(cible),
+        })),
+      }))}
+      onNaviguer={(cible) => allerA(cible as Vue)}
+      pied={pied}
+    />
   );
 
-  const accessibles = new Set(pagesMenu.map((p) => p.vue));
-  const actions = new Set(actionsAccueil(permissions).map((a) => a.vue));
-  const peutOuvrir = (cible: Vue) => accessibles.has(cible) || actions.has(cible);
-  const rubrique = (vueCible: Vue, titre: string, sous: string): CarteRubrique => ({
-    vue: vueCible,
-    titre,
-    sous,
-    visible: peutOuvrir(vueCible),
-  });
-  const simpleUtilisateur = estSimpleUtilisateur(permissions);
-  // Ce qui ne se fait pas depuis la fiche d'un bien ; accessible depuis la page Biens.
-  const autresOperations = [
-    rubrique('pieces-entree', 'Réceptions', 'Enregistrer un achat et sa facture'),
-    rubrique('panier', 'Plusieurs biens à la fois', 'Affecter ou déplacer un groupe de biens'),
-    rubrique('etiquetage', 'Étiquettes', 'Imprimer et confirmer les étiquettes'),
-    rubrique('prets', 'Prêts', 'Prêter un bien et suivre son retour'),
-    rubrique('demandes-equipement', 'Demandes d’équipement', 'Demander un nouveau matériel'),
-    rubrique('declarations-perte', 'Pertes et vols', 'Suivre les déclarations'),
-    rubrique('dossiers-sortie', 'Ventes et mises au rebut', 'Suivre les sorties en cours'),
-    rubrique('gmao', 'Réparations et entretien', 'Suivre les interventions'),
-    rubrique('portail', 'Mes biens et signatures', 'Les biens à mon nom, les remises à signer'),
-  ];
-  const groupesReglages = [
-    {
-      titre: 'Mon entreprise',
-      cartes: [
-        rubrique('localisations', 'Lieux', 'Bureaux, magasins, agences'),
-        rubrique('organisation', 'Services', 'Directions et services de votre organisation'),
-        rubrique('reprises', 'Importer depuis Excel', 'Charger vos biens depuis un fichier CSV'),
-        rubrique('mobile', 'Application mobile', 'Faire l’inventaire avec un téléphone'),
-      ],
-    },
-    {
-      titre: 'Mon équipe',
-      cartes: [
-        rubrique('agents', 'Personnes', 'Celles à qui vous remettez des biens'),
-        rubrique('utilisateurs', 'Comptes et accès', 'Inviter un collègue, lui donner un rôle'),
-      ],
-    },
-    {
-      titre: 'Mes catégories',
-      cartes: [rubrique('nomenclature', 'Catégories de biens', 'Types de biens et durées d’amortissement')],
-    },
-    {
-      titre: 'Mon compte',
-      cartes: [
-        rubrique('profil', 'Mon profil', 'Photo et mot de passe'),
-        rubrique('abonnement', 'Abonnement', 'Offre, paiements et factures'),
-        rubrique('plateforme', 'Console Burinfort', 'Suivi des clients'),
-      ],
-    },
-  ];
+  const groupesAcces: GroupeAcces[] = [
+    { titre: 'Mes biens', pages: ['biens', 'ajouter-bien', 'affecter-bien', 'carte', 'campagnes'] },
+    ...[
+      { titre: 'Comptabilité', pages: rubriques.comptabilite.flatMap((g) => g.pages) },
+      ...rubriques.mouvements,
+      ...rubriques.parametres,
+    ].map((g) => ({
+      titre: titreGroupe(g.titre),
+      pages: g.pages.map(([cible]) => cible).filter((cible) => cible !== 'assistance' && cible !== 'profil'),
+    })),
+  ].map((g) => ({
+    titre: g.titre,
+    pages: g.pages.map((cible) => ({
+      vue: cible,
+      titre: TITRES[cible as Vue],
+      ouverte: peutOuvrir(cible),
+    })),
+  }));
 
-  // Quatre entrées au plus ; deux pour un simple utilisateur.
-  const menuSimple = (
-    <nav className="nav-simple">
-      {lienSimple('tableau', 'Accueil')}
+  /** Entrée du menu ; elle reste allumée sur les pages qu'elle range. */
+  function lien(cible: Entree) {
+    const actif = simpleUtilisateur && cible === 'portail' ? vue === 'portail' : entree === cible;
+    return (
+      <button
+        type="button"
+        className={actif ? 'actif' : undefined}
+        aria-current={actif ? 'page' : undefined}
+        onClick={() => allerA(cible)}
+        title={TITRES[cible]}
+      >
+        <Picto vue={cible} />
+        <span className="nav-label">{TITRES[cible]}</span>
+      </button>
+    );
+  }
+
+  const menu = (
+    <nav className="nav-simple" aria-label="Menu principal">
+      {lien('tableau')}
       {simpleUtilisateur ? (
-        lienSimple('portail', 'Mes biens')
+        lien('portail')
       ) : (
         <>
-          {peutLireBiens && lienSimple('biens', 'Biens')}
-          {peutLireCampagnes && lienSimple('campagnes', 'Inventaire')}
-          {lienSimple('parametres', 'Réglages')}
+          {peutLireBiens && lien('biens')}
+          {peutLireCampagnes && lien('campagnes')}
+          {rubriqueVisible(rubriques.comptabilite, peutOuvrir) && lien('comptabilite')}
+          {rubriqueVisible(rubriques.mouvements, peutOuvrir) && lien('mouvements')}
+          {lien('parametres')}
         </>
       )}
-    </nav>
-  );
-
-  const boutonMode = (
-    <nav className="nav-mode">
-      <button
-        type="button"
-        onClick={basculerMode}
-        title={modeAvance ? 'Revenir au menu simple' : 'Afficher toutes les fonctions'}
-      >
-        <svg {...feather}>
-          <path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h10M18 18h2" />
-          <circle cx="16" cy="6" r="2" />
-          <circle cx="8" cy="12" r="2" />
-          <circle cx="16" cy="18" r="2" />
-        </svg>
-        <span className="nav-label">{modeAvance ? 'Revenir au menu simple' : 'Mode avancé'}</span>
-      </button>
     </nav>
   );
 
@@ -1258,24 +880,7 @@ export function Application() {
             </span>
           )}
         </div>
-        <button
-          type="button"
-          className="sidebar-user"
-          onClick={() => allerA('profil')}
-          title={moi.nomComplet ?? moi.email ?? 'Profil'}
-        >
-          <Avatar url={moi.photoProfilUrl} nom={moi.nomComplet ?? moi.email ?? '?'} taille={40} />
-          {!sidebarReduite && (
-            <span className="sidebar-user-meta">
-              <strong>{moi.nomComplet ?? moi.email}</strong>
-              <span>{libelleProfilCourt(moi.profils)}</span>
-            </span>
-          )}
-        </button>
-        <div className="sidebar-scroll" ref={sidebarScrollRef} onScroll={onSidebarScroll}>
-          {modeAvance ? menuAvance : menuSimple}
-          {boutonMode}
-        </div>
+        <div className="sidebar-scroll">{menu}</div>
         <div className="sidebar-editeur" title="SIGP — une solution Burinfort SA">
           <span>Édité par</span>
           <img src="/burinfort-sa.png" alt="Burinfort SA" width={120} height={32} />
@@ -1289,10 +894,7 @@ export function Application() {
             className="topbar-icon"
             title="Menu"
             aria-label="Réduire le menu"
-            onClick={() => {
-              setFlyoutGroupe(null);
-              setSidebarReduite((v) => !v);
-            }}
+            onClick={() => setSidebarReduite((v) => !v)}
           >
             <IconHamburger />
           </button>
@@ -1301,10 +903,12 @@ export function Application() {
               <button type="button" onClick={() => allerA('tableau')}>
                 Accueil
               </button>
-              {sectionCourante !== 'Accueil' && (
+              {entree !== 'tableau' && entree !== vue && (
                 <>
                   <span>/</span>
-                  <span>{sectionCourante}</span>
+                  <button type="button" onClick={() => allerA(entree)}>
+                    {TITRES[entree]}
+                  </button>
                 </>
               )}
               {vue !== 'tableau' && (
@@ -1314,21 +918,14 @@ export function Application() {
                 </>
               )}
             </div>
-            <div className="topbar-title">{vue === 'tableau' && !modeAvance ? 'Accueil' : TITRES[vue]}</div>
+            <div className="topbar-title">
+              <Picto vue={vue} />
+              {TITRES[vue]}
+            </div>
           </div>
           <RechercheGlobale
             entiteId={entiteId}
-            pages={[
-              ...pagesMenu,
-              ...(['ajouter-bien', 'affecter-bien', 'deplacer-bien', 'reprendre-bien', 'declarer'] as const)
-                .filter((v) =>
-                  actions.has(v === 'deplacer-bien' || v === 'reprendre-bien' ? 'affecter-bien' : v),
-                )
-                .map((v) => ({ vue: v, titre: TITRES[v], section: SECTION_PAR_VUE[v] })),
-              { vue: 'profil', titre: TITRES.profil, section: SECTION_PAR_VUE.profil },
-              { vue: 'notifications', titre: TITRES.notifications, section: SECTION_PAR_VUE.notifications },
-              { vue: 'taches', titre: TITRES.taches, section: SECTION_PAR_VUE.taches },
-            ]}
+            pages={pagesRecherche}
             peutChercherBiens={permissions.includes('bien:lire')}
             onPage={(v) => allerA(v as Vue)}
             onBien={(bienId) => allerA('biens', { bienId })}
@@ -1460,12 +1057,20 @@ export function Application() {
               <div className="topbar-dropdown">
                 <div className="dropdown-header">Compte</div>
                 <button type="button" className="dropdown-item" onClick={() => allerA('profil')}>
-                  Mon profil
+                  <span>
+                    <Picto vue="profil" /> Mon profil
+                  </span>
+                </button>
+                <button type="button" className="dropdown-item" onClick={() => allerA('assistance')}>
+                  <span>
+                    <Picto vue="assistance" /> Aide et problèmes
+                  </span>
                 </button>
                 {peutLireUtilisateurs && (
                   <button type="button" className="dropdown-item" onClick={() => allerA('utilisateurs')}>
-                    Gestion utilisateurs
-                    <small>Créer et administrer les comptes</small>
+                    <span>
+                      <Picto vue="utilisateurs" /> Comptes et accès
+                    </span>
                   </button>
                 )}
                 <button
@@ -1478,7 +1083,7 @@ export function Application() {
                     });
                   }}
                 >
-                  Déconnexion
+                  <Picto vue="deconnexion" /> Déconnexion
                 </button>
               </div>
             )}
@@ -1525,31 +1130,33 @@ export function Application() {
               peutPerte={peutDeclarerPerte}
               onAccueil={() => allerA('tableau')}
             />
-          ) : vue === 'mouvements' ? (
-            <PageRubrique
-              titre="Autres opérations"
-              groupes={[{ cartes: autresOperations }]}
-              onNaviguer={(cible) => allerA(cible as Vue)}
-            />
+          ) : vue === 'mouvements' || vue === 'comptabilite' ? (
+            pageRubrique(vue)
           ) : vue === 'parametres' ? (
-            <PageRubrique
-              titre="Réglages"
-              groupes={groupesReglages}
-              onNaviguer={(cible) => allerA(cible as Vue)}
-              pied={
-                <>
-                  {peutReglerValidation && <ReglageValidation key={entiteId} entiteId={entiteId} />}
-                  {!modeAvance && (
-                    <p className="simple-note">
-                      Vous cherchez une autre fonction ?{' '}
-                      <button type="button" className="lien" onClick={basculerMode}>
-                        Passez en mode avancé
-                      </button>
-                    </p>
-                  )}
-                </>
-              }
-            />
+            pageRubrique(
+              'parametres',
+              <>
+                {peutReglerValidation && !particulier && (
+                  <ReglageValidation key={entiteId} entiteId={entiteId} />
+                )}
+                {!particulier && (
+                  <label className="simple-case">
+                    <input
+                      type="checkbox"
+                      checked={modeAvance}
+                      onChange={(e) => {
+                        ecrireAffichageDetaille(e.target.checked);
+                        setAffichageDetaille(e.target.checked);
+                      }}
+                    />
+                    <span>
+                      Afficher tous les détails techniques sur les fiches, les comptes et l’accueil, sur cet
+                      appareil
+                    </span>
+                  </label>
+                )}
+              </>,
+            )
           ) : vue === 'axes-analytiques' ? (
             <AxesAnalytiques entiteId={entiteId} peutGerer={peutGererOrganisation} />
           ) : vue === 'organisation' ? (
@@ -1559,6 +1166,7 @@ export function Application() {
               entiteId={entiteId}
               peutGerer={peutGererLocalisations}
               peutImprimer={peutImprimerLocalisations}
+              {...(peutLireBiens ? { onCarte: () => allerA('carte') } : {})}
             />
           ) : vue === 'nomenclature' ? (
             <Nomenclature
@@ -1586,15 +1194,25 @@ export function Application() {
                   : 'ot'
               }
               filtresInitiaux={filtresVue}
-              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
             />
           ) : vue === 'assurances' ? (
-            <Exploitation entiteId={entiteId} section="assurances" peutGererAssurance={peutGererAssurance} />
+            <Exploitation
+              entiteId={entiteId}
+              key="assurances"
+              section="assurances"
+              peutGererAssurance={peutGererAssurance}
+            />
           ) : vue === 'flotte' ? (
-            <Exploitation entiteId={entiteId} section="flotte" peutCreerFlotte={peutCreerFlotte} />
+            <Exploitation
+              entiteId={entiteId}
+              key="flotte"
+              section="flotte"
+              peutCreerFlotte={peutCreerFlotte}
+            />
           ) : vue === 'sinistres' ? (
             <Exploitation
               entiteId={entiteId}
+              key="sinistres"
               section="sinistres"
               peutGererAssurance={peutGererAssurance}
               peutValiderAssurance={permissions.includes('assurance:valider')}
@@ -1602,46 +1220,71 @@ export function Application() {
           ) : vue === 'reservations' ? (
             <Exploitation
               entiteId={entiteId}
+              key="reservations"
               section="reservations"
               peutCreerFlotte={peutCreerFlotte}
               peutValiderFlotte={peutValiderFlotte}
             />
           ) : vue === 'infractions' ? (
-            <Exploitation entiteId={entiteId} section="infractions" peutCreerFlotte={peutCreerFlotte} />
+            <Exploitation
+              entiteId={entiteId}
+              key="infractions"
+              section="infractions"
+              peutCreerFlotte={peutCreerFlotte}
+            />
           ) : vue === 'immeubles' ? (
-            <Exploitation entiteId={entiteId} section="immeubles" peutGererImmobilier={peutGererImmobilier} />
+            <Exploitation
+              entiteId={entiteId}
+              key="immeubles"
+              section="immeubles"
+              peutGererImmobilier={peutGererImmobilier}
+            />
           ) : vue === 'occupations' ? (
             <Exploitation
               entiteId={entiteId}
+              key="occupations"
               section="occupations"
               peutGererImmobilier={peutGererImmobilier}
             />
           ) : vue === 'loyers' ? (
-            <Exploitation entiteId={entiteId} section="loyers" peutGererImmobilier={peutGererImmobilier} />
+            <Exploitation
+              entiteId={entiteId}
+              key="loyers"
+              section="loyers"
+              peutGererImmobilier={peutGererImmobilier}
+            />
           ) : vue === 'contentieux' ? (
             <Exploitation
               entiteId={entiteId}
+              key="contentieux"
               section="contentieux"
               peutGererImmobilier={peutGererImmobilier}
             />
           ) : vue === 'baux' ? (
-            <Exploitation entiteId={entiteId} section="baux" peutGererImmobilier={peutGererImmobilier} />
+            <Exploitation
+              entiteId={entiteId}
+              key="baux"
+              section="baux"
+              peutGererImmobilier={peutGererImmobilier}
+            />
           ) : vue === 'mro' ? (
-            <Exploitation entiteId={entiteId} section="mro" peutCreerMro={peutCreerOt} />
+            <Exploitation entiteId={entiteId} key="mro" section="mro" peutCreerMro={peutCreerOt} />
           ) : vue === 'demandes-equipement' ? (
             <Exploitation
               entiteId={entiteId}
+              key="demandes"
               section="demandes"
               peutCreerDemande={peutCreerDemandeEq}
               peutValiderDemande={peutValiderDemandeEq}
             />
           ) : vue === 'prets' ? (
-            <Exploitation entiteId={entiteId} section="prets" peutGererPret={peutGererPret} />
+            <Exploitation entiteId={entiteId} key="prets" section="prets" peutGererPret={peutGererPret} />
           ) : vue === 'consolidation' ? (
             <ConsolidationGroupe entiteId={entiteId} />
           ) : vue === 'connecteurs-bi' ? (
             <Exploitation
               entiteId={entiteId}
+              key="connecteurs"
               section="connecteurs"
               peutCreerCompteBi={peutCreerCompteBi}
               peutApprouverCompteBi={peutApprouverCompteBi}
@@ -1684,7 +1327,6 @@ export function Application() {
               peutSignaler={actions.has('declarer')}
               peutSortir={peutCreerDossiersSortie && peutOuvrir('dossiers-sortie')}
               peutProduireEtats={peutProduireEtats && peutExporterBiens}
-              autresOperations={autresOperations.some((c) => c.visible)}
               peutLireSubventions={permissions.includes('subvention:lire')}
               peutGererSubventions={permissions.includes('subvention:gerer')}
               peutLireDetteLocative={permissions.includes('dette-locative:lire')}
@@ -1708,6 +1350,16 @@ export function Application() {
               peutImprimerEtiquette={peutImprimerEtiquettes}
               peutConfirmerEtiquette={peutConfirmerEtiquettes}
             />
+          ) : vue === 'carte' && peutLireBiens ? (
+            <Suspense fallback={<p className="etat">Chargement…</p>}>
+              <Carte
+                key={entiteId}
+                entiteId={entiteId}
+                bienIdInitial={filtresVue?.bienId}
+                peutPlacer={peutGererLocalisations}
+                onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
+              />
+            </Suspense>
           ) : vue === 'etiquetage' ? (
             <Etiquetage
               entiteId={entiteId}
@@ -1761,7 +1413,6 @@ export function Application() {
               peutDemanderReouverture={peutDemanderReouverture}
               peutDemanderClotureExercice={peutDemanderClotureExercice}
               filtresInitiaux={filtresVue}
-              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
             />
           ) : vue === 'ecritures' ? (
             <Ecritures
@@ -1780,17 +1431,12 @@ export function Application() {
               onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
             />
           ) : vue === 'rapports' ? (
-            <Rapports
-              entiteId={entiteId}
-              filtresInitiaux={filtresVue}
-              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
-            />
+            <Rapports entiteId={entiteId} filtresInitiaux={filtresVue} />
           ) : vue === 'rapprochements' ? (
             <Rapprochements
               entiteId={entiteId}
               peutExecuter={peutRapprochement}
               filtresInitiaux={filtresVue}
-              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
             />
           ) : vue === 'dotations' ? (
             <TraitementsDotation
@@ -1822,7 +1468,6 @@ export function Application() {
               peutExecuter={peutExecuterSortie}
               peutValiderExecution={peutValiderSortie}
               filtresInitiaux={filtresVue}
-              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
             />
           ) : vue === 'declarations-perte' ? (
             <DeclarationsPerte
@@ -1848,10 +1493,11 @@ export function Application() {
               identifiant={moi.identifiant}
               lectureSeule={Boolean(moi.abonnement?.lectureSeule)}
             />
-          ) : vue === 'plateforme' ? (
-            <ConsolePlateforme />
+          ) : vue === 'assistance' ? (
+            <Assistance entiteId={entiteId} />
           ) : vue === 'abonnement' ? (
             <Abonnement
+              particulier={particulier}
               entiteId={entiteId}
               peutPayer={peutPayerAbonnement}
               filtresInitiaux={filtresVue}
@@ -1861,6 +1507,9 @@ export function Application() {
             <Profil
               entiteId={entiteId}
               moi={moi}
+              particulier={particulier}
+              acces={groupesAcces}
+              onNaviguer={(cible) => allerA(cible as Vue)}
               onPhotoChange={(photoProfilUrl) => {
                 setEtat((actuel) =>
                   actuel.statut === 'pret' ? { ...actuel, moi: { ...actuel.moi, photoProfilUrl } } : actuel,
@@ -1876,6 +1525,7 @@ export function Application() {
           ) : vue === 'utilisateurs' ? (
             <Utilisateurs
               entiteId={entiteId}
+              particulier={particulier}
               modeAvance={modeAvance}
               peutCreer={peutCreerUtilisateurs}
               peutGererAgents={peutGererAgents}
@@ -1892,6 +1542,7 @@ export function Application() {
               permissions={permissions}
               modeAvance={modeAvance}
               simpleUtilisateur={simpleUtilisateur}
+              particulier={particulier}
               onNaviguer={naviguerDepuisDashboard}
               onVoirAbonnement={peutVoirAbonnement ? () => allerA('abonnement') : undefined}
             />
@@ -1949,401 +1600,4 @@ function IconCheck() {
       <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
     </svg>
   );
-}
-
-/** Icônes type Feather / AdminKit — une par entrée de menu. */
-function IconNav({ cible }: { cible: Vue }) {
-  switch (cible) {
-    case 'mouvements':
-    case 'affecter-bien':
-      return (
-        <svg {...feather}>
-          <path d="M17 3l4 4-4 4M3 7h18M7 21l-4-4 4-4M21 17H3" />
-        </svg>
-      );
-    case 'parametres':
-      return (
-        <svg {...feather}>
-          <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />
-        </svg>
-      );
-    case 'tableau':
-      return (
-        <svg {...feather}>
-          <rect x="3" y="3" width="7" height="9" rx="1" />
-          <rect x="14" y="3" width="7" height="5" rx="1" />
-          <rect x="14" y="12" width="7" height="9" rx="1" />
-          <rect x="3" y="16" width="7" height="5" rx="1" />
-        </svg>
-      );
-    case 'imports':
-      return (
-        <svg {...feather}>
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-          <polyline points="7 10 12 15 17 10" />
-          <line x1="12" y1="15" x2="12" y2="3" />
-        </svg>
-      );
-    case 'utilisateurs':
-      return (
-        <svg {...feather}>
-          <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-          <circle cx="9" cy="7" r="4" />
-          <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-        </svg>
-      );
-    case 'circuits':
-      return (
-        <svg {...feather}>
-          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-        </svg>
-      );
-    case 'pipeline':
-      return (
-        <svg {...feather}>
-          <circle cx="5" cy="12" r="2" />
-          <circle cx="12" cy="12" r="2" />
-          <circle cx="19" cy="12" r="2" />
-          <line x1="7" y1="12" x2="10" y2="12" />
-          <line x1="14" y1="12" x2="17" y2="12" />
-        </svg>
-      );
-    case 'reprises':
-      return (
-        <svg {...feather}>
-          <polyline points="1 4 1 10 7 10" />
-          <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
-        </svg>
-      );
-    case 'organisation':
-      return (
-        <svg {...feather}>
-          <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-          <polyline points="9 22 9 12 15 12 15 22" />
-        </svg>
-      );
-    case 'localisations':
-      return (
-        <svg {...feather}>
-          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-          <circle cx="12" cy="10" r="3" />
-        </svg>
-      );
-    case 'nomenclature':
-      return (
-        <svg {...feather}>
-          <line x1="8" y1="6" x2="21" y2="6" />
-          <line x1="8" y1="12" x2="21" y2="12" />
-          <line x1="8" y1="18" x2="21" y2="18" />
-          <line x1="3" y1="6" x2="3.01" y2="6" />
-          <line x1="3" y1="12" x2="3.01" y2="12" />
-          <line x1="3" y1="18" x2="3.01" y2="18" />
-        </svg>
-      );
-    case 'fournisseurs':
-      return (
-        <svg {...feather}>
-          <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
-          <line x1="3" y1="6" x2="21" y2="6" />
-          <path d="M16 10a4 4 0 0 1-8 0" />
-        </svg>
-      );
-    case 'contrats':
-      return (
-        <svg {...feather}>
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <polyline points="14 2 14 8 20 8" />
-          <line x1="16" y1="13" x2="8" y2="13" />
-          <line x1="16" y1="17" x2="8" y2="17" />
-          <polyline points="10 9 9 9 8 9" />
-        </svg>
-      );
-    case 'gmao':
-    case 'mro':
-      return (
-        <svg {...feather}>
-          <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-        </svg>
-      );
-    case 'assurances':
-      return (
-        <svg {...feather}>
-          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-        </svg>
-      );
-    case 'flotte':
-      return (
-        <svg {...feather}>
-          <path d="M5 17h14v-5H5z" />
-          <path d="M5 12 7 7h10l2 5" />
-          <circle cx="7.5" cy="17" r="1.5" />
-          <circle cx="16.5" cy="17" r="1.5" />
-        </svg>
-      );
-    case 'reservations':
-      return (
-        <svg {...feather}>
-          <rect x="3" y="4" width="18" height="18" rx="2" />
-          <line x1="16" y1="2" x2="16" y2="6" />
-          <line x1="8" y1="2" x2="8" y2="6" />
-          <line x1="3" y1="10" x2="21" y2="10" />
-          <path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01" />
-        </svg>
-      );
-    case 'sinistres':
-      return (
-        <svg {...feather}>
-          <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-          <line x1="12" y1="9" x2="12" y2="13" />
-          <line x1="12" y1="17" x2="12.01" y2="17" />
-        </svg>
-      );
-    case 'infractions':
-      return (
-        <svg {...feather}>
-          <circle cx="12" cy="12" r="10" />
-          <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
-        </svg>
-      );
-    case 'immeubles':
-      return (
-        <svg {...feather}>
-          <path d="M3 21h18" />
-          <path d="M5 21V8l7-5 7 5v13" />
-          <path d="M9 21v-6h6v6" />
-        </svg>
-      );
-    case 'occupations':
-      return (
-        <svg {...feather}>
-          <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-          <circle cx="9" cy="7" r="4" />
-          <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-        </svg>
-      );
-    case 'baux':
-      return (
-        <svg {...feather}>
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <polyline points="14 2 14 8 20 8" />
-          <line x1="16" y1="13" x2="8" y2="13" />
-          <line x1="16" y1="17" x2="8" y2="17" />
-        </svg>
-      );
-    case 'loyers':
-      return (
-        <svg {...feather}>
-          <line x1="12" y1="1" x2="12" y2="23" />
-          <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-        </svg>
-      );
-    case 'contentieux':
-      return (
-        <svg {...feather}>
-          <path d="M12 3 4 7v5c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V7l-8-4z" />
-          <line x1="12" y1="8" x2="12" y2="12" />
-          <line x1="12" y1="16" x2="12.01" y2="16" />
-        </svg>
-      );
-    case 'demandes-equipement':
-      return (
-        <svg {...feather}>
-          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-        </svg>
-      );
-    case 'prets':
-      return (
-        <svg {...feather}>
-          <polyline points="17 1 21 5 17 9" />
-          <path d="M3 11V9a4 4 0 0 1 4-4h14" />
-          <polyline points="7 23 3 19 7 15" />
-          <path d="M21 13v2a4 4 0 0 1-4 4H3" />
-        </svg>
-      );
-    case 'consolidation':
-      return (
-        <svg {...feather}>
-          <line x1="18" y1="20" x2="18" y2="10" />
-          <line x1="12" y1="20" x2="12" y2="4" />
-          <line x1="6" y1="20" x2="6" y2="14" />
-        </svg>
-      );
-    case 'connecteurs-bi':
-      return (
-        <svg {...feather}>
-          <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z" />
-        </svg>
-      );
-    case 'listes':
-      return (
-        <svg {...feather}>
-          <line x1="12" y1="1" x2="12" y2="23" />
-          <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-        </svg>
-      );
-    case 'agents':
-      return (
-        <svg {...feather}>
-          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-          <circle cx="12" cy="7" r="4" />
-        </svg>
-      );
-    case 'codification':
-      return (
-        <svg {...feather}>
-          <polyline points="16 18 22 12 16 6" />
-          <polyline points="8 6 2 12 8 18" />
-        </svg>
-      );
-    case 'commandes':
-      return (
-        <svg {...feather}>
-          <circle cx="9" cy="21" r="1" />
-          <circle cx="20" cy="21" r="1" />
-          <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
-        </svg>
-      );
-    case 'pieces-entree':
-      return (
-        <svg {...feather}>
-          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-          <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-          <line x1="12" y1="22.08" x2="12" y2="12" />
-        </svg>
-      );
-    case 'biens':
-      return (
-        <svg {...feather}>
-          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-        </svg>
-      );
-    case 'etiquetage':
-      return (
-        <svg {...feather}>
-          <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
-          <line x1="7" y1="7" x2="7.01" y2="7" />
-        </svg>
-      );
-    case 'panier':
-      return (
-        <svg {...feather}>
-          <circle cx="9" cy="21" r="1" />
-          <circle cx="20" cy="21" r="1" />
-          <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
-        </svg>
-      );
-    case 'portail':
-      return (
-        <svg {...feather}>
-          <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-          <line x1="3" y1="9" x2="21" y2="9" />
-          <line x1="9" y1="21" x2="9" y2="9" />
-        </svg>
-      );
-    case 'iec':
-      return (
-        <svg {...feather}>
-          <rect x="2" y="7" width="20" height="14" rx="2" ry="2" />
-          <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" />
-        </svg>
-      );
-    case 'exercices':
-      return (
-        <svg {...feather}>
-          <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-          <line x1="16" y1="2" x2="16" y2="6" />
-          <line x1="8" y1="2" x2="8" y2="6" />
-          <line x1="3" y1="10" x2="21" y2="10" />
-        </svg>
-      );
-    case 'ecritures':
-      return (
-        <svg {...feather}>
-          <path d="M12 20h9" />
-          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-        </svg>
-      );
-    case 'valorisation':
-      return (
-        <svg {...feather}>
-          <line x1="12" y1="20" x2="12" y2="10" />
-          <line x1="18" y1="20" x2="18" y2="4" />
-          <line x1="6" y1="20" x2="6" y2="16" />
-        </svg>
-      );
-    case 'rapports':
-      return (
-        <svg {...feather}>
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <polyline points="14 2 14 8 20 8" />
-          <line x1="16" y1="13" x2="8" y2="13" />
-          <line x1="16" y1="17" x2="8" y2="17" />
-        </svg>
-      );
-    case 'rapprochements':
-      return (
-        <svg {...feather}>
-          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-        </svg>
-      );
-    case 'dotations':
-      return (
-        <svg {...feather}>
-          <line x1="12" y1="1" x2="12" y2="23" />
-          <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-        </svg>
-      );
-    case 'campagnes':
-      return (
-        <svg {...feather}>
-          <circle cx="12" cy="12" r="10" />
-          <circle cx="12" cy="12" r="6" />
-          <circle cx="12" cy="12" r="2" />
-        </svg>
-      );
-    case 'dossiers-sortie':
-      return (
-        <svg {...feather}>
-          <polyline points="3 6 5 6 21 6" />
-          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-        </svg>
-      );
-    case 'declarations-perte':
-      return (
-        <svg {...feather}>
-          <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-          <line x1="12" y1="9" x2="12" y2="13" />
-          <line x1="12" y1="17" x2="12.01" y2="17" />
-        </svg>
-      );
-    case 'taches':
-      return <IconCheck />;
-    case 'sorties':
-      return (
-        <svg {...feather}>
-          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-          <polyline points="16 17 21 12 16 7" />
-          <line x1="21" y1="12" x2="9" y2="12" />
-        </svg>
-      );
-    case 'notifications':
-      return <IconBell />;
-    case 'profil':
-      return (
-        <svg {...feather}>
-          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-          <circle cx="12" cy="7" r="4" />
-        </svg>
-      );
-    default:
-      return (
-        <svg {...feather}>
-          <circle cx="12" cy="12" r="1" />
-          <circle cx="19" cy="12" r="1" />
-          <circle cx="5" cy="12" r="1" />
-        </svg>
-      );
-  }
 }

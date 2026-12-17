@@ -1,3 +1,4 @@
+import { economieAnnuelle } from './exploitation-offres-donnees.js';
 import { useCallback, useEffect, useState } from 'react';
 
 import { appeler, ErreurApi } from './api.js';
@@ -26,7 +27,7 @@ interface EtatAbonnement {
   /** Date d'effet d'une résiliation demandée (YYYY-MM-DD), NULL si aucune en cours. */
   finPrevue: string | null;
   resiliationDemandeeLe: string | null;
-  offre: { code: string; libelle: string; plafondBiens: number | null; plafondUtilisateurs: number | null };
+  offre: Offre & { plafondUtilisateurs: number | null };
   periodicite: 'MENSUELLE' | 'ANNUELLE';
   finEssai: string | null;
   prochaineEcheance: string | null;
@@ -37,6 +38,7 @@ interface EtatAbonnement {
 }
 
 interface Offre {
+  clientele?: string[];
   code: string;
   libelle: string;
   prixMensuel: number | null;
@@ -110,6 +112,8 @@ const terminer = (p: Paiement): PaiementTermine => ({
 });
 
 interface Proprietes {
+  /** Un particulier ne voit que les offres pour particuliers, et inversement. */
+  particulier: boolean;
   entiteId: string;
   peutPayer: boolean;
   filtresInitiaux?: Record<string, string> | undefined;
@@ -118,7 +122,13 @@ interface Proprietes {
 }
 
 /** Abonnement SaaS : état, consommation, paiement en ligne et factures. */
-export function Abonnement({ entiteId, peutPayer, filtresInitiaux, onIssuePaiement }: Proprietes) {
+export function Abonnement({
+  entiteId,
+  particulier,
+  peutPayer,
+  filtresInitiaux,
+  onIssuePaiement,
+}: Proprietes) {
   const [etat, setEtat] = useState<EtatAbonnement | null>(null);
   const [offres, setOffres] = useState<Offre[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -159,9 +169,13 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux, onIssuePaieme
     void charger();
     void fetch('/api/v1/public/offres')
       .then((r) => r.json() as Promise<Offre[]>)
-      .then((liste) => setOffres(liste.filter((o) => !o.surDevis)))
+      .then((liste) =>
+        setOffres(
+          liste.filter((o) => !o.surDevis && (o.clientele?.includes('PARTICULIER') ?? false) === particulier),
+        ),
+      )
       .catch(() => undefined);
-  }, [charger]);
+  }, [charger, particulier]);
 
   // Retour depuis la page de paiement : on suit le paiement jusqu'à son issue.
   const paiementRetour = filtresInitiaux?.['paiement'];
@@ -311,7 +325,11 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux, onIssuePaieme
   }
   if (!etat) return <div className="contenu">Chargement de l’abonnement…</div>;
 
-  const offreChoisie = offres.find((o) => o.code === offre);
+  // L'offre en cours reste payable même si elle n'est plus proposée aux nouveaux clients.
+  const offresPayables =
+    etat.offre.surDevis || offres.some((o) => o.code === etat.offre.code) ? offres : [etat.offre, ...offres];
+  const offreChoisie = offresPayables.find((o) => o.code === offre);
+  const cadeau = offreChoisie ? economieAnnuelle(offreChoisie.prixMensuel, offreChoisie.prixAnnuel) : null;
   const prixHt = offreChoisie
     ? periodicite === 'ANNUELLE'
       ? offreChoisie.prixAnnuel
@@ -475,7 +493,7 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux, onIssuePaieme
                   <label>
                     Offre
                     <select name="offre" value={offre} onChange={(e) => setOffre(e.target.value)}>
-                      {offres.map((o) => (
+                      {offresPayables.map((o) => (
                         <option key={o.code} value={o.code}>
                           {o.libelle}
                           {o.plafondBiens
@@ -493,7 +511,7 @@ export function Abonnement({ entiteId, peutPayer, filtresInitiaux, onIssuePaieme
                       onChange={(e) => setPeriodicite(e.target.value as 'MENSUELLE' | 'ANNUELLE')}
                     >
                       <option value="MENSUELLE">Mensuelle</option>
-                      <option value="ANNUELLE">Annuelle (2 mois offerts)</option>
+                      <option value="ANNUELLE">Annuelle{cadeau && ` (${cadeau})`}</option>
                     </select>
                   </label>
                 </div>

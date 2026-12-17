@@ -151,11 +151,8 @@ export function ConsolidationGroupe({ entiteId }: { entiteId: string }) {
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Consolidation de groupe</h1>
-            <p>
-              Immobilisations des entités du groupe à la date d’arrêté, converties dans la devise de
-              consolidation au cours de clôture, après élimination des opérations intra-groupe.
-            </p>
+            <h1>Vue du groupe</h1>
+            <p>La valeur des biens de toutes vos sociétés, réunie à une même date.</p>
           </div>
           {resultat && (
             <button

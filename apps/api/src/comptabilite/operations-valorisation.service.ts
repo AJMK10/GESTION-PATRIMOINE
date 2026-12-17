@@ -14,6 +14,7 @@ import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { MoteurEcritures } from '../socle/comptabilite/moteur-ecritures.service.js';
 import { NotificationsService } from '../socle/notifications/notifications.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
+import { jour } from '../socle/jour.js';
 
 /** UUID déterministe pour l’idempotence des notifications. */
 function uuidEvenement(cle: string): string {
@@ -512,7 +513,7 @@ function mapOperation(r: Record<string, unknown>): OperationValorisation {
     entiteId: String(r['entite_id']),
     bienId: String(r['bien_id']),
     type: r['type_operation'] as OperationValorisation['type'],
-    dateEffet: String(r['date_effet']).slice(0, 10),
+    dateEffet: jour(r['date_effet']),
     statut: String(r['statut']) as OperationValorisation['statut'],
     devise: String(r['devise_tenue'] ?? 'XOF') as OperationValorisation['devise'],
     version: Number(r['version'] ?? 1),

@@ -162,8 +162,8 @@ export function DeclarationsPerte({
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Perte / vol</h1>
-            <p>Déclarez une perte ou un vol, qualifiez-la, puis ouvrez le dossier de sortie.</p>
+            <h1>Pertes et vols</h1>
+            <p>Déclarez un bien perdu ou volé, puis suivez sa sortie.</p>
           </div>
           {peutDeclarer && (
             <BoutonIcone action="ajouter" avecLibelle libelle="Nouvelle déclaration" onClick={ouvrirModal} />
@@ -172,37 +172,10 @@ export function DeclarationsPerte({
 
         <div className="ak-card-body">
           <AlerteFlash message={message} />
-          {onNaviguer && (
-            <p className="etat" style={{ marginBottom: '1rem' }}>
-              Amont / aval :{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('campagnes')}
-              >
-                Campagnes inventaire
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('dossiers-sortie')}
-              >
-                Réforme / sortie
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('sorties')}
-              >
-                Sorties exécutées
-              </button>
-            </p>
-          )}
-
           {declarations.length === 0 ? (
             <div className="empty-state">
               <strong>Aucune déclaration</strong>
-              <span>Déclarez une perte ou un vol pour un bien EN_SERVICE (suite inventaire manquant).</span>
+              <span>Un bien a disparu ? Déclarez-le ici.</span>
               {peutDeclarer && (
                 <BoutonIcone
                   action="ajouter"

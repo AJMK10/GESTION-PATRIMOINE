@@ -29,5 +29,10 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // Scripts exécutés tels quels par le navigateur.
+    files: ['apps/site/src/*.js', 'infra/keycloak/themes/**/*.js'],
+    languageOptions: { globals: globals.browser },
+  },
   prettier,
 );
