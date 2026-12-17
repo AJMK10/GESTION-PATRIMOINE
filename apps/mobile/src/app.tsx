@@ -17,6 +17,7 @@ import {
   type PaquetLocal,
 } from './offline.js';
 import { estModeStandalone, obtenirInviteInstallation, surInstallationDisponible } from './pwa.js';
+import { ErreurConnexion, fetchApi, jetonCourant, oublierJetons, ouvrirSession } from './session.js';
 
 type Vue = 'accueil' | 'scan' | 'file' | 'ots' | 'compte';
 type ModeScan = 'camera' | 'douchette' | 'saisie';
@@ -36,7 +37,6 @@ const TERMINAL_ID = (() => {
   return id;
 })();
 
-const CLE_JETON = 'sigp-mobile-jeton';
 const CLE_IDENTIFIANT = 'sigp-mobile-identifiant';
 const CLE_ENTITE = 'sigp-entite';
 const CLE_AGENT = 'sigp-agent';
@@ -115,17 +115,12 @@ function cameraDisponible(): boolean {
 }
 
 function entetesApi(entiteId: string, extras: Record<string, string> = {}): HeadersInit {
-  const jeton = localStorage.getItem(CLE_JETON);
+  const jeton = jetonCourant();
   return {
     ...(entiteId ? { 'x-entite-id': entiteId } : {}),
     ...(jeton ? { authorization: `Bearer ${jeton}` } : {}),
     ...extras,
   };
-}
-
-/** Appels API authentifiés : pas de cookie BFF web (évite 403 sur localhost). */
-function fetchApi(url: string, init: RequestInit = {}): Promise<Response> {
-  return fetch(url, { ...init, credentials: 'omit' });
 }
 
 async function messageErreurHttp(reponse: Response, fallback: string): Promise<string> {
@@ -198,7 +193,9 @@ function EtatVide({
 }
 
 function messageEstErreur(texte: string): boolean {
-  return /refus|échec|impossible|introuvable|erreur|non authentifié|caméra|permission/i.test(texte);
+  return /finaliser|incorrect|expirée|réessayez|refus|échec|impossible|introuvable|erreur|non authentifié|caméra|permission/i.test(
+    texte,
+  );
 }
 
 export function App() {
@@ -214,7 +211,7 @@ export function App() {
   const [scan, setScan] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [enLigne, setEnLigne] = useState(navigator.onLine);
-  const [connecte, setConnecte] = useState(() => Boolean(localStorage.getItem(CLE_JETON)));
+  const [connecte, setConnecte] = useState(() => Boolean(jetonCourant()));
   const [moi, setMoi] = useState<ProfilMoi | null>(null);
   const [identifiant, setIdentifiant] = useState(() => localStorage.getItem(CLE_IDENTIFIANT) ?? '');
   const [motDePasse, setMotDePasse] = useState('');
@@ -224,6 +221,8 @@ export function App() {
     'identifiant',
   );
   const [nomPremiereConnexion, setNomPremiereConnexion] = useState<string | null>(null);
+  const [codeConnexion, setCodeConnexion] = useState('');
+  const [codeDemande, setCodeDemande] = useState(false);
   const [chargement, setChargement] = useState(false);
   const [modeScan, setModeScan] = useState<ModeScan>(() => (cameraDisponible() ? 'camera' : 'saisie'));
   const [peutInstaller, setPeutInstaller] = useState(() => obtenirInviteInstallation().disponible);
@@ -330,16 +329,14 @@ export function App() {
       const reponse = await fetchApi(`/api/v1/campagnes-inventaire?${qs}`, {
         headers: entetesApi(entiteCourante),
       });
-      if (reponse.status === 401 || reponse.status === 403) {
-        localStorage.removeItem(CLE_JETON);
+      if (reponse.status === 401) {
+        oublierJetons();
         setConnecte(false);
+        throw new Error('Session expirée. Reconnectez-vous.');
+      }
+      if (reponse.status === 403) {
         throw new Error(
-          await messageErreurHttp(
-            reponse,
-            reponse.status === 401
-              ? 'Session expirée. Reconnectez-vous'
-              : 'Accès refusé aux campagnes. Reconnectez-vous',
-          ),
+          'Votre compte n’a pas accès aux inventaires : demandez le rôle à votre administrateur. Accès refusé.',
         );
       }
       if (!reponse.ok) {
@@ -407,14 +404,17 @@ export function App() {
     }
   }
 
-  async function chargerProfil() {
+  /** Faux si l'API refuse ce compte : l'application revient à la connexion en disant pourquoi. */
+  async function chargerProfil(): Promise<boolean> {
     try {
       const reponse = await fetchApi('/api/v1/moi', { headers: entetesApi(entiteCourante) });
       if (reponse.status === 401 || reponse.status === 403) {
+        const raison = await messageErreurHttp(reponse, 'Accès refusé');
         deconnexion(true);
-        return;
+        setMessage(raison);
+        return false;
       }
-      if (!reponse.ok) return;
+      if (!reponse.ok) return true;
       const data = (await reponse.json()) as ProfilMoi;
       retenirProfil(data);
       setMoi(data);
@@ -422,10 +422,11 @@ export function App() {
     } catch {
       /* hors ligne : on garde le jeton local */
     }
+    return true;
   }
 
   function deconnexion(silencieux = false) {
-    localStorage.removeItem(CLE_JETON);
+    oublierJetons();
     oublierProfil();
     setConnecte(false);
     setMoi(null);
@@ -539,20 +540,8 @@ export function App() {
     if (!opts?.silencieux) setMessage(null);
     setChargement(true);
     try {
-      const corps = new URLSearchParams({
-        grant_type: 'password',
-        client_id: 'sigp-test',
-        username: user,
-        password: pass,
-      });
-      const reponse = await fetch('/realms/sigp/protocol/openid-connect/token', {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: corps,
-      });
-      if (!reponse.ok) throw new Error('Identifiant ou mot de passe incorrect.');
-      const data = (await reponse.json()) as { access_token: string };
-      localStorage.setItem(CLE_JETON, data.access_token);
+      await ouvrirSession(user, pass, codeConnexion.trim());
+      if (!(await chargerProfil())) return;
       localStorage.setItem(CLE_IDENTIFIANT, user);
 
       setIdentifiant(user);
@@ -560,11 +549,12 @@ export function App() {
       setConfirmationMdp('');
       setEtapeConnexion('identifiant');
       setNomPremiereConnexion(null);
+      setCodeConnexion('');
+      setCodeDemande(false);
       setConnecte(true);
       if (!opts?.silencieux) setMessage(`Connecté : ${user}`);
-      await chargerProfil();
-      await chargerCampagnes({ silencieux: opts?.silencieux });
     } catch (e: unknown) {
+      if (e instanceof ErreurConnexion && e.codePossible) setCodeDemande(true);
       setConnecte(false);
       setMoi(null);
       setMessage(e instanceof Error ? e.message : 'Connexion impossible.');
@@ -588,7 +578,7 @@ export function App() {
     localStorage.setItem('sigp-campagne', campagneId);
     localStorage.setItem('sigp-zone', zoneId);
     try {
-      if (!connecte || !localStorage.getItem(CLE_JETON)) {
+      if (!connecte || !jetonCourant()) {
         setMessage('Connectez-vous pour charger la zone.');
         return;
       }
@@ -596,7 +586,7 @@ export function App() {
         headers: entetesApi(entiteCourante),
       });
       if (reponse.status === 401) {
-        localStorage.removeItem(CLE_JETON);
+        oublierJetons();
         setConnecte(false);
         throw new Error('Session expirée. Reconnectez-vous.');
       }
@@ -1066,6 +1056,21 @@ export function App() {
                   disabled={chargement}
                   autoFocus
                 />
+                {codeDemande && (
+                  <>
+                    <label htmlFor="code-connexion">Code à 6 chiffres (si votre compte en utilise un)</label>
+                    <input
+                      id="code-connexion"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={codeConnexion}
+                      onChange={(e) => setCodeConnexion(e.target.value)}
+                      autoComplete="one-time-code"
+                      placeholder="Application d’authentification"
+                      disabled={chargement}
+                    />
+                  </>
+                )}
                 <button type="submit" className="plein" disabled={!enLigne || chargement || !motDePasse}>
                   {chargement ? 'Connexion…' : 'Se connecter'}
                 </button>

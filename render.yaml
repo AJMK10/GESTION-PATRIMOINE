@@ -71,6 +71,9 @@ services:
         value: https://sigp-keycloak.onrender.com/realms/sigp
       - key: OIDC_CLIENT_ID
         value: sigp-web
+      # Client de l'application mobile d'inventaire, dont l'API accepte les jetons.
+      - key: OIDC_MOBILE_CLIENT_ID
+        value: sigp-test
       - key: OIDC_CLIENT_SECRET
         sync: false
       - key: OIDC_URI_RAPPEL

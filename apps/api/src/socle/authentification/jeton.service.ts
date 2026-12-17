@@ -25,6 +25,7 @@ export class JetonService {
   private readonly emetteur: string;
   private readonly audience: string;
   private readonly clientId: string;
+  private readonly clientMobile: string;
 
   constructor(@Inject(JETON_CONFIGURATION) configuration: Configuration) {
     this.emetteur = configuration.oidc.emetteur;
@@ -32,6 +33,8 @@ export class JetonService {
     const aud = process.env['OIDC_AUDIENCE'];
     this.audience = aud === undefined ? 'account' : aud.trim();
     this.clientId = configuration.oidc.clientId;
+    // Client utilisé par l'application mobile ; sans lui, elle serait refusée juste après la connexion.
+    this.clientMobile = (process.env['OIDC_MOBILE_CLIENT_ID'] ?? 'sigp-test').trim();
     this.cles = createRemoteJWKSet(new URL(`${this.emetteur}/protocol/openid-connect/certs`));
   }
 
@@ -44,9 +47,7 @@ export class JetonService {
       if (typeof payload['preferred_username'] !== 'string') return null;
       // Rejeter les jetons émis pour un autre client du même realm (azp / client_id).
       const azp = typeof payload['azp'] === 'string' ? payload['azp'] : null;
-      const clientsAutorises = new Set(
-        [this.clientId, process.env['OIDC_MOBILE_CLIENT_ID']?.trim()].filter(Boolean) as string[],
-      );
+      const clientsAutorises = new Set([this.clientId, this.clientMobile].filter(Boolean) as string[]);
       if (azp && clientsAutorises.size > 0 && !clientsAutorises.has(azp)) {
         return null;
       }

@@ -54,7 +54,10 @@ export class FiltreProbleme implements ExceptionFilter {
       };
     }
 
-    const statut = exception instanceof HttpException ? exception.getStatus() : 500;
+    // La limitation de débit lève un objet simple, pas une exception Nest.
+    const limite = exception as { statusCode?: number; message?: string } | null;
+    const tropDeDemandes = limite?.statusCode === 429;
+    const statut = exception instanceof HttpException ? exception.getStatus() : tropDeDemandes ? 429 : 500;
     if (statut >= 500) {
       this.journal.error(
         `${correlationId} ${url} ${exception instanceof Error ? (exception.stack ?? exception.message) : inspect(exception, { depth: 5 })}`,
@@ -67,8 +70,8 @@ export class FiltreProbleme implements ExceptionFilter {
       detail:
         statut >= 500
           ? `Erreur interne. Communiquez l'identifiant ${correlationId} au support.`
-          : exception instanceof Error
-            ? exception.message
+          : exception instanceof Error || tropDeDemandes
+            ? (limite?.message ?? 'Requête refusée.')
             : 'Requête refusée.',
       instance: url,
       code: 'REQUETE_INVALIDE',

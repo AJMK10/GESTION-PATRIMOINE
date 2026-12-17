@@ -39,7 +39,7 @@ describe('rate-limit', () => {
     for (const url of ['/api/v1/auth-mobile/definir-mot-de-passe', '/auth/connexion?retour=/']) {
       const a = cleDebit({ url, ip, cookies: { [NOM_COOKIE]: 'aleatoire-1' } });
       const b = cleDebit({ url, ip, cookies: { [NOM_COOKIE]: 'aleatoire-2' } });
-      expect(a).toBe(`ip:${ip}`);
+      expect(a).toBe(url.includes('/auth-mobile/') ? `ip-auth-mobile:${ip}` : `ip:${ip}`);
       expect(b).toBe(a);
     }
   });

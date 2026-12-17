@@ -18,6 +18,7 @@ export const LIMITES_DEBIT = {
 } as const;
 
 const PREFIXE_PUBLIC = '/api/v1/public/';
+const PREFIXE_AUTH_MOBILE = '/api/v1/auth-mobile/';
 
 /** Webhooks des prestataires (une seule IP émettrice) : hors du compteur strict des formulaires. */
 const PREFIXE_WEBHOOKS = '/api/v1/public/webhooks/';
@@ -41,7 +42,7 @@ export function rateLimitDesactive(): boolean {
 
 export function maxPourRequete(requete: Pick<FastifyRequest, 'url' | 'method' | 'query'>): number {
   const chemin = requete.url.split('?')[0] ?? '';
-  if (chemin.startsWith('/api/v1/auth-mobile/')) {
+  if (chemin.startsWith(PREFIXE_AUTH_MOBILE)) {
     return LIMITES_DEBIT.authMobileParMinute;
   }
   if (chemin.startsWith(PREFIXE_WEBHOOKS)) return LIMITES_DEBIT.apiGeneraleParMinute;
@@ -61,7 +62,7 @@ export function maxPourRequete(requete: Pick<FastifyRequest, 'url' | 'method' | 
 }
 
 /** Routes appelées sans session : le cookie n'y est pas vérifié, il ne peut donc pas servir de clé. */
-const PREFIXES_NON_AUTHENTIFIES = ['/auth/', '/api/v1/auth-mobile/', PREFIXE_PUBLIC] as const;
+const PREFIXES_NON_AUTHENTIFIES = ['/auth/', PREFIXE_PUBLIC] as const;
 
 /**
  * Clé du compteur. Sur les routes non authentifiées, toujours l'IP : sinon un attaquant
@@ -77,6 +78,11 @@ export function cleDebit(
   const chemin = requete.url.split('?')[0] ?? '';
   if (estEcriturePublique(chemin, requete.method ?? 'GET')) {
     return `ip-public-ecriture:${requete.ip}`;
+  }
+  // Compteur à part : l'application mobile présente un jeton, pas de cookie, donc ses appels courants
+  // comptent par IP. Dans le même compteur, ils épuiseraient la limite stricte de la connexion.
+  if (chemin.startsWith(PREFIXE_AUTH_MOBILE)) {
+    return `ip-auth-mobile:${requete.ip}`;
   }
   if (PREFIXES_NON_AUTHENTIFIES.some((prefixe) => chemin.startsWith(prefixe))) {
     return `ip:${requete.ip}`;
@@ -142,7 +148,7 @@ export async function enregistrerRateLimit(
     errorResponseBuilder: (_requete, contexte) => ({
       statusCode: 429,
       error: 'Too Many Requests',
-      message: `Limitation de débit : réessayez dans ${Math.ceil(contexte.ttl / 1000)} s.`,
+      message: `Trop de demandes à la suite : réessayez dans ${Math.ceil(contexte.ttl / 1000)} s.`,
     }),
   });
 
