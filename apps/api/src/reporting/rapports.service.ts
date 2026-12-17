@@ -265,11 +265,11 @@ export class RapportsService {
       }>(
         `SELECT b.code_bien, b.libelle, p.type_plan, coalesce(p.duree_mois, 0)::text AS duree_mois,
                 p.base_amortissable::text,
-                coalesce((
-                  SELECT sum(l.dotation)::text FROM comptabilite.ligne_amortissement l
+                (p.cumul_initial + coalesce((
+                  SELECT sum(l.dotation) FROM comptabilite.ligne_amortissement l
                   WHERE l.plan_id = p.id AND extract(year from l.date_debut_periode) <= $2
-                ), '0') AS cumul,
-                (p.base_amortissable - coalesce((
+                ), 0))::text AS cumul,
+                (p.base_amortissable - p.cumul_initial - coalesce((
                   SELECT sum(l.dotation) FROM comptabilite.ligne_amortissement l
                   WHERE l.plan_id = p.id AND extract(year from l.date_debut_periode) <= $2
                 ), 0))::text AS vnc
@@ -898,7 +898,7 @@ export class RapportsService {
       }>(
         `SELECT b.code_bien, l.date_debut_periode AS date_debut, l.date_fin_periode AS date_fin,
                 l.dotation::text, l.base::text,
-                sum(l.dotation) OVER (ORDER BY l.date_debut_periode)::text AS cumul
+                (p.cumul_initial + sum(l.dotation) OVER (ORDER BY l.date_debut_periode))::text AS cumul
          FROM comptabilite.ligne_amortissement l
          JOIN patrimoine.bien b ON b.id = l.bien_id
          JOIN comptabilite.plan_amortissement p ON p.id = l.plan_id AND p.courant

@@ -187,7 +187,7 @@ export function Exercices({
                 className="bouton bouton-secondaire"
                 onClick={() => onNaviguer('dotations')}
               >
-                Dotations
+                Amortissements
               </button>{' '}
               <button
                 type="button"

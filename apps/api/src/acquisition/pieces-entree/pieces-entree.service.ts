@@ -753,7 +753,9 @@ export class PiecesEntreeService {
          ORDER BY date_effet DESC LIMIT 1
        ) p ON true
        LEFT JOIN LATERAL (
-         SELECT duree_mois FROM referentiel.parametre_plan_categorie ppc
+         -- Un bien non amortissable (terrain) reste une immobilisation : durée illimitée.
+         SELECT CASE WHEN ppc.methode = 'NON_AMORTISSABLE' THEN 9999 ELSE ppc.duree_mois END AS duree_mois
+         FROM referentiel.parametre_plan_categorie ppc
          JOIN referentiel.parametre_comptable_categorie pc ON pc.id = ppc.parametre_categorie_id
          WHERE pc.categorie_id = c.id AND pc.statut = 'VALIDE' AND ppc.type_plan = 'COMPTABLE'
          ORDER BY pc.date_effet DESC LIMIT 1

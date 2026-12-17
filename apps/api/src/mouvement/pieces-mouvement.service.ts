@@ -19,6 +19,7 @@ import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { MoteurEcritures } from '../socle/comptabilite/moteur-ecritures.service.js';
 import { NotificationsService } from '../socle/notifications/notifications.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
+import { estEnValidationSimple } from '../socle/validation-simple.js';
 import { DocumentsMouvementService } from './documents-mouvement.service.js';
 
 /** UUID déterministe pour l’idempotence des notifications. */
@@ -512,146 +513,218 @@ export class PiecesMouvementService {
       if (avant.statut !== 'SOUMIS' && avant.statut !== 'EN_VALIDATION') {
         throw new ErreurMetier('TRANSITION_INTERDITE', 'Cette pièce n’est pas en attente de validation.');
       }
-      if (avant.initie_par === utilisateurId) {
+      const simple =
+        avant.type_transfert !== 'INTER_ENTITES' && (await estEnValidationSimple(client, entiteId));
+      if (avant.initie_par === utilisateurId && !simple) {
         throw new ErreurMetier('SEPARATION_DES_TACHES', 'L’initiateur ne peut pas valider sa propre pièce.', {
           regle: 'RG-DRT-01',
         });
       }
-      const entite = await client.query<{ code: string }>(
-        `SELECT code FROM referentiel.entite WHERE id = $1`,
-        [entiteId],
-      );
-      const annee = avant.date_effet.slice(0, 4);
-      const prefixe =
-        avant.type_piece === 'BORDEREAU_TRANSFERT'
-          ? 'BTR'
-          : avant.type_piece === 'PV_DECHARGE'
-            ? 'PVD'
-            : avant.type_piece === 'PIECE_ANNULATION'
-              ? 'ANN'
-              : 'PPC';
-      const seq = await this.numeros.prochain(client, entiteId, prefixe, annee);
-      const numero = `${prefixe}-${entite.rows[0]!.code}-${annee}-${seq.padStart(6, '0')}`;
+      return this.appliquerValidation(client, entiteId, avant, utilisateurId, simple, contexte);
+    });
+  }
 
-      if (avant.type_piece !== 'PIECE_ANNULATION') {
-        const lignesAvant = await this.lignes(client, id);
-        await this.assurerHorsCampagneBloquante(
-          client,
-          entiteId,
-          lignesAvant.flatMap((l) => [l.origine_localisation_id, l.destination_localisation_id]),
-        );
-      }
+  /**
+   * Numérote la pièce et applique ses effets. En validation simple (V066), elle est close aussitôt :
+   * ni signature, ni acheminement à réceptionner.
+   */
+  private async appliquerValidation(
+    client: PoolClient,
+    entiteId: string,
+    avant: PieceDb,
+    utilisateurId: string,
+    simple: boolean,
+    contexte: ContexteTrace,
+  ): Promise<PieceMouvement> {
+    const entite = await client.query<{ code: string }>(`SELECT code FROM referentiel.entite WHERE id = $1`, [
+      entiteId,
+    ]);
+    const id = avant.id;
+    const sansControle = avant.initie_par === utilisateurId;
+    const annee = avant.date_effet.slice(0, 4);
+    const prefixe =
+      avant.type_piece === 'BORDEREAU_TRANSFERT'
+        ? 'BTR'
+        : avant.type_piece === 'PV_DECHARGE'
+          ? 'PVD'
+          : avant.type_piece === 'PIECE_ANNULATION'
+            ? 'ANN'
+            : 'PPC';
+    const seq = await this.numeros.prochain(client, entiteId, prefixe, annee);
+    const numero = `${prefixe}-${entite.rows[0]!.code}-${annee}-${seq.padStart(6, '0')}`;
 
-      if (avant.type_piece === 'PIECE_ANNULATION') {
-        await client.query(
-          `UPDATE mouvement.piece_mouvement
-           SET statut = 'VALIDE', numero = $2, valide_par = $3, valide_le = now(),
-               modifie_par = $3, modifie_le = now(), version = version + 1
-           WHERE id = $1`,
-          [id, numero, utilisateurId],
-        );
-        const pieceValidee = await this.verrouillerLibre(client, entiteId, id);
-        await this.appliquerEffetsAnnulation(client, entiteId, pieceValidee, utilisateurId, contexte);
-        await client.query(
-          `UPDATE mouvement.piece_mouvement
-           SET statut = 'CLOTURE', modifie_par = $2, modifie_le = now(), version = version + 1
-           WHERE id = $1`,
-          [id, utilisateurId],
-        );
-      } else if (avant.type_piece === 'BORDEREAU_TRANSFERT') {
-        await client.query(
-          `UPDATE mouvement.piece_mouvement
-           SET statut = 'VALIDE', numero = $2, valide_par = $3, valide_le = now(),
-               modifie_par = $3, modifie_le = now(), version = version + 1
-           WHERE id = $1`,
-          [id, numero, utilisateurId],
-        );
-        const pieceValidee = await this.verrouillerLibre(client, entiteId, id);
-        await this.appliquerEffetsTransfert(client, entiteId, pieceValidee, utilisateurId, contexte);
-        await client.query(
-          `UPDATE mouvement.piece_mouvement
-           SET statut = 'CLOTURE', modifie_par = $2, modifie_le = now(), version = version + 1
-           WHERE id = $1`,
-          [id, utilisateurId],
-        );
-      } else {
-        await client.query(
-          `UPDATE mouvement.piece_mouvement
-           SET statut = 'VALIDE', numero = $2, valide_par = $3, valide_le = now(),
-               modifie_par = $3, modifie_le = now(), version = version + 1
-           WHERE id = $1`,
-          [id, numero, utilisateurId],
-        );
-      }
-      const apres = await this.vue(client, entiteId, id);
-      await this.journal.insererModification(
+    if (avant.type_piece !== 'PIECE_ANNULATION') {
+      const lignesAvant = await this.lignes(client, id);
+      await this.assurerHorsCampagneBloquante(
         client,
         entiteId,
-        utilisateurId,
-        'piece_mouvement',
-        id,
-        { statut: avant.statut },
-        { statut: apres.statut, numero },
-        contexte,
-        avant.type_piece === 'PIECE_ANNULATION'
-          ? 'Validation contre-pièce'
-          : avant.type_piece === 'BORDEREAU_TRANSFERT'
-            ? 'Validation bordereau transfert'
-            : 'Validation PV prise en charge',
+        lignesAvant.flatMap((l) => [l.origine_localisation_id, l.destination_localisation_id]),
       );
-      const libelle = libelleTypePiece(avant.type_piece);
-      const initiateurId = avant.initie_par;
-      if (initiateurId !== utilisateurId) {
-        await this.notifications.emettreInApp(client, {
-          entiteId,
-          destinataireId: initiateurId,
-          typeEvenement: 'TRAITEMENT_TERMINE',
-          titre:
-            avant.type_piece === 'BORDEREAU_TRANSFERT'
-              ? 'Bordereau de transfert validé'
-              : `${libelle.charAt(0).toUpperCase()}${libelle.slice(1)} validé`,
-          message:
-            avant.type_piece === 'BORDEREAU_TRANSFERT'
-              ? `Le bordereau « ${numero} » est validé et clôturé. Le bien a changé de local.`
+    }
+
+    if (avant.type_piece === 'PIECE_ANNULATION') {
+      await client.query(
+        `UPDATE mouvement.piece_mouvement
+         SET statut = 'VALIDE', numero = $2, valide_par = $3, valide_le = now(), sans_controle = $4,
+             modifie_par = $3, modifie_le = now(), version = version + 1
+         WHERE id = $1`,
+        [id, numero, utilisateurId, sansControle],
+      );
+      const pieceValidee = await this.verrouillerLibre(client, entiteId, id);
+      await this.appliquerEffetsAnnulation(client, entiteId, pieceValidee, utilisateurId, contexte);
+      await client.query(
+        `UPDATE mouvement.piece_mouvement
+         SET statut = 'CLOTURE', modifie_par = $2, modifie_le = now(), version = version + 1
+         WHERE id = $1`,
+        [id, utilisateurId],
+      );
+    } else if (avant.type_piece === 'BORDEREAU_TRANSFERT') {
+      await client.query(
+        `UPDATE mouvement.piece_mouvement
+         SET statut = 'VALIDE', numero = $2, valide_par = $3, valide_le = now(), sans_controle = $4,
+             modifie_par = $3, modifie_le = now(), version = version + 1
+         WHERE id = $1`,
+        [id, numero, utilisateurId, sansControle],
+      );
+      const pieceValidee = await this.verrouillerLibre(client, entiteId, id);
+      const enTransit =
+        !simple && (avant.type_transfert === 'INTER_SITES' || avant.type_transfert === 'INTER_ENTITES');
+      await this.appliquerEffetsTransfert(client, entiteId, pieceValidee, enTransit, utilisateurId, contexte);
+      await client.query(
+        `UPDATE mouvement.piece_mouvement
+         SET statut = $3, modifie_par = $2, modifie_le = now(), version = version + 1
+         WHERE id = $1`,
+        // Expédié : la réception (MVT-02) reste à faire.
+        [id, utilisateurId, enTransit ? 'EXPEDIE' : 'CLOTURE'],
+      );
+    } else {
+      await client.query(
+        `UPDATE mouvement.piece_mouvement
+         SET statut = 'VALIDE', numero = $2, valide_par = $3, valide_le = now(), sans_controle = $4,
+             modifie_par = $3, modifie_le = now(), version = version + 1
+         WHERE id = $1`,
+        [id, numero, utilisateurId, sansControle],
+      );
+      if (simple) await this.cloreSansSignature(client, entiteId, avant, utilisateurId, contexte);
+    }
+    const apres = await this.vue(client, entiteId, id);
+    await this.journal.insererModification(
+      client,
+      entiteId,
+      utilisateurId,
+      'piece_mouvement',
+      id,
+      { statut: avant.statut },
+      { statut: apres.statut, numero },
+      contexte,
+      avant.type_piece === 'PIECE_ANNULATION'
+        ? 'Validation contre-pièce'
+        : avant.type_piece === 'BORDEREAU_TRANSFERT'
+          ? 'Validation bordereau transfert'
+          : 'Validation PV prise en charge',
+    );
+    const libelle = libelleTypePiece(avant.type_piece);
+    const initiateurId = avant.initie_par;
+    if (initiateurId !== utilisateurId) {
+      await this.notifications.emettreInApp(client, {
+        entiteId,
+        destinataireId: initiateurId,
+        typeEvenement: 'TRAITEMENT_TERMINE',
+        titre:
+          avant.type_piece === 'BORDEREAU_TRANSFERT'
+            ? 'Bordereau de transfert validé'
+            : `${libelle.charAt(0).toUpperCase()}${libelle.slice(1)} validé`,
+        message:
+          avant.type_piece === 'BORDEREAU_TRANSFERT'
+            ? apres.statut === 'EXPEDIEE'
+              ? `Le bordereau « ${numero} » est validé. Le bien est en route : il reste à le réceptionner.`
+              : `Le bordereau « ${numero} » est validé et clôturé. Le bien a changé de local.`
+            : simple
+              ? `Le ${libelle} « ${numero} » est validé et enregistré.`
               : `Le ${libelle} « ${numero} » est validé. Signature / clôture à finaliser.`,
-          objetType: 'piece_mouvement',
-          objetId: id,
-          priorite: 'HAUTE',
-          creePar: utilisateurId,
-          evenementId: uuidEvenement(`piece-mouvement:valider:${id}:${initiateurId}`),
-        });
-      }
-      if (avant.type_piece === 'BORDEREAU_TRANSFERT') {
-        await this.notifications.notifierPermission(client, {
-          entiteId,
-          permissionCode: 'piece-mouvement:lire',
-          exclusIds: [utilisateurId, initiateurId],
-          typeEvenement: 'TRAITEMENT_TERMINE',
-          titre: 'Transfert de bien enregistré',
-          message: `Le bordereau « ${numero} » a été validé. Consultez la fiche bien (onglet Localisation).`,
-          objetType: 'piece_mouvement',
-          objetId: id,
-          priorite: 'NORMALE',
-          creePar: utilisateurId,
-          evenementCle: uuidEvenement(`piece-mouvement:valider:${id}`),
-        });
-      } else if (avant.type_piece !== 'PIECE_ANNULATION') {
-        await this.notifications.notifierPermission(client, {
-          entiteId,
-          permissionCode: 'piece-mouvement:signer',
-          exclusIds: [utilisateurId],
-          typeEvenement: 'TACHE_A_TRAITER',
-          titre: 'Pièce à signer / clôturer',
-          message: `Le ${libelle} « ${numero} » est validé et attend une signature.`,
-          objetType: 'piece_mouvement',
-          objetId: id,
-          priorite: 'HAUTE',
-          creePar: utilisateurId,
-          evenementCle: uuidEvenement(`piece-mouvement:signer:${id}`),
-        });
-      }
-      return apres;
-    });
+        objetType: 'piece_mouvement',
+        objetId: id,
+        priorite: 'HAUTE',
+        creePar: utilisateurId,
+        evenementId: uuidEvenement(`piece-mouvement:valider:${id}:${initiateurId}`),
+      });
+    }
+    if (avant.type_piece === 'BORDEREAU_TRANSFERT') {
+      await this.notifications.notifierPermission(client, {
+        entiteId,
+        permissionCode: 'piece-mouvement:lire',
+        exclusIds: [utilisateurId, initiateurId],
+        typeEvenement: 'TRAITEMENT_TERMINE',
+        titre: 'Transfert de bien enregistré',
+        message: `Le bordereau « ${numero} » a été validé. Consultez la fiche bien (onglet Localisation).`,
+        objetType: 'piece_mouvement',
+        objetId: id,
+        priorite: 'NORMALE',
+        creePar: utilisateurId,
+        evenementCle: uuidEvenement(`piece-mouvement:valider:${id}`),
+      });
+    } else if (avant.type_piece !== 'PIECE_ANNULATION' && !simple) {
+      await this.notifications.notifierPermission(client, {
+        entiteId,
+        permissionCode: 'piece-mouvement:signer',
+        exclusIds: [utilisateurId],
+        typeEvenement: 'TACHE_A_TRAITER',
+        titre: 'Pièce à signer / clôturer',
+        message: `Le ${libelle} « ${numero} » est validé et attend une signature.`,
+        objetType: 'piece_mouvement',
+        objetId: id,
+        priorite: 'HAUTE',
+        creePar: utilisateurId,
+        evenementCle: uuidEvenement(`piece-mouvement:signer:${id}`),
+      });
+    }
+    return apres;
+  }
+
+  /** Validation simple : effets appliqués sans attendre de signature ; le détenteur est prévenu. */
+  private async cloreSansSignature(
+    client: PoolClient,
+    entiteId: string,
+    piece: PieceDb,
+    utilisateurId: string,
+    contexte: ContexteTrace,
+  ): Promise<void> {
+    if (piece.type_piece === 'PV_DECHARGE') {
+      await this.appliquerEffetsDecharge(client, entiteId, piece, utilisateurId, contexte);
+    } else {
+      await this.appliquerEffets(client, entiteId, piece, utilisateurId, contexte);
+    }
+    await client.query(
+      `UPDATE mouvement.piece_mouvement
+       SET statut = 'CLOTURE', modifie_par = $2, modifie_le = now(), version = version + 1
+       WHERE id = $1`,
+      [piece.id, utilisateurId],
+    );
+    if (piece.type_piece !== 'PV_PRISE_EN_CHARGE') return;
+    const r = await client.query<{ utilisateur_id: string; biens: string }>(
+      `SELECT u.id AS utilisateur_id,
+              (SELECT string_agg(b.libelle, ', ' ORDER BY l.rang)
+               FROM mouvement.ligne_mouvement l JOIN patrimoine.bien b ON b.id = l.bien_id
+               WHERE l.piece_id = p.id) AS biens
+       FROM mouvement.piece_mouvement p
+       JOIN identite.utilisateur u ON u.agent_id = p.detenteur_agent_id AND u.statut = 'ACTIF'
+       WHERE p.id = $1 AND u.id <> $2`,
+      [piece.id, utilisateurId],
+    );
+    for (const { utilisateur_id, biens } of r.rows) {
+      await this.notifications.emettreInApp(client, {
+        entiteId,
+        destinataireId: utilisateur_id,
+        typeEvenement: 'TRAITEMENT_TERMINE',
+        titre: 'Un bien vous est confié',
+        message: `Vous êtes maintenant responsable de : ${biens}.`,
+        objetType: 'piece_mouvement',
+        objetId: piece.id,
+        priorite: 'NORMALE',
+        creePar: utilisateurId,
+        evenementId: uuidEvenement(`piece-mouvement:confie:${piece.id}`),
+      });
+    }
   }
 
   async rejeter(
@@ -1446,11 +1519,12 @@ export class PiecesMouvementService {
     client: PoolClient,
     entiteId: string,
     piece: PieceDb,
+    /** Faux : le bien est à destination tout de suite, sans réception à attendre. */
+    enTransit: boolean,
     utilisateurId: string,
     contexte: ContexteTrace,
   ): Promise<void> {
     const typeTransfert = piece.type_transfert ?? 'CHANGEMENT_LOCAL';
-    const enTransit = typeTransfert === 'INTER_SITES' || typeTransfert === 'INTER_ENTITES';
     const lignes = await this.lignes(client, piece.id);
     for (const ligne of lignes) {
       const bien = await this.chargerBien(client, entiteId, ligne.bien_id);
@@ -1953,6 +2027,11 @@ export class PiecesMouvementService {
         ? 'Soumission bordereau de transfert'
         : 'Soumission PV prise en charge',
     );
+    if (avant.type_transfert !== 'INTER_ENTITES' && (await estEnValidationSimple(client, entiteId))) {
+      const soumise = await this.verrouillerLibre(client, entiteId, id);
+      await this.appliquerValidation(client, entiteId, soumise, utilisateurId, true, contexte);
+      return;
+    }
     const ref = `PROV-${avant.type_piece === 'BORDEREAU_TRANSFERT' ? 'BTR' : 'PPC'}-${id.slice(0, 8)}`;
     const libelle = libelleTypePiece(avant.type_piece);
     await this.notifications.notifierPermission(client, {
@@ -2236,6 +2315,8 @@ export class PiecesMouvementService {
   }
 
   private async assurerPeriodeOuverte(client: PoolClient, entiteId: string, date: string): Promise<void> {
+    // Sans module Comptabilité, le client ne peut pas ouvrir d'exercice : celui de l'année s'ouvre seul.
+    await client.query(`SELECT saas.assurer_exercice_courant($1)`, [entiteId]);
     const periode = await client.query(
       `SELECT 1 FROM comptabilite.periode
        WHERE entite_id = $1 AND statut = 'OUVERTE' AND $2::date BETWEEN date_debut AND date_fin`,

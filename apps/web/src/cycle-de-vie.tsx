@@ -35,7 +35,7 @@ export function libelleStatutBien(code: string | null | undefined): string {
 const OBJETS: { objet: Cycle['statuts'][number]['objet']; titre: string }[] = [
   { objet: 'BIEN', titre: 'Statuts du bien' },
   { objet: 'REGIME', titre: 'Régimes de détention' },
-  { objet: 'IMMOBILISATION_EN_COURS', titre: 'Immobilisations en cours' },
+  { objet: 'IMMOBILISATION_EN_COURS', titre: 'Achats en cours' },
 ];
 
 function TableTransitions({

@@ -155,9 +155,9 @@ export function TraitementsDotation({
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Dotations</h1>
+            <h1>Amortissements</h1>
             <p>
-              Calcul des dotations de l’exercice ouvert : simulation, puis calcul définitif et validation
+              Calcul des amortissements de l’exercice ouvert : simulation, puis calcul définitif et validation
               avant génération des écritures.
             </p>
           </div>
@@ -212,7 +212,7 @@ export function TraitementsDotation({
           {periodes.length === 0 && (
             <div className="empty-state">
               <strong>Aucune période ouverte</strong>
-              <span>Ouvrez ou créez un exercice comptable avant de lancer une dotation.</span>
+              <span>Ouvrez ou créez un exercice comptable avant de calculer les amortissements.</span>
               {onNaviguer && (
                 <BoutonIcone
                   action="ouvrir"

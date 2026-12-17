@@ -196,7 +196,7 @@ export function OperationsValorisation({
                 className="bouton bouton-secondaire"
                 onClick={() => onNaviguer('dotations')}
               >
-                Dotations mensuelles
+                Amortissements mensuels
               </button>
             </p>
           )}

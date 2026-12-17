@@ -25,7 +25,7 @@ test('Partie 1 — connexion et visite des modules', async ({ page }) => {
     ],
     ['Inventaire & sorties', 'Réforme', 'Réforme : propositions et commission'],
     ['Comptabilité', 'Exercices', 'Comptabilité : exercices et périodes'],
-    ['Comptabilité', 'Dotations', 'Dotations aux amortissements (simulation puis définitif)'],
+    ['Comptabilité', 'Amortissements', 'Dotations aux amortissements (simulation puis définitif)'],
     ['Comptabilité', 'États', 'États standards E01–E21, dont la liasse SYSCOHADA'],
     ['Maintenance', 'GMAO / conformité', 'Maintenance : ordres de travail, plans préventifs, MTBF/MTTR'],
     ['Assurances', 'Polices', 'Assurances : polices et garanties'],

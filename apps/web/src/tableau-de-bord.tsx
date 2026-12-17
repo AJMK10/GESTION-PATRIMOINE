@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 
+import { ActionsAccueil, GuideDemarrage } from './accueil-simple.js';
 import {
   appeler,
   ErreurApi,
@@ -11,6 +12,16 @@ import {
 } from './api.js';
 import { AlerteFlash } from './flash.js';
 import { PastilleOffre } from './offre.js';
+import { RecapDetenteur } from './recap-detenteur.js';
+import {
+  choisirIndicateurs,
+  LIBELLES_MOUVEMENT,
+  LIBELLES_STATUT,
+  RECAP_PAR_PROFIL,
+  sectionsPourProfil,
+  TITRE_RECAP,
+  type ProfilUi,
+} from './recap-profil.js';
 
 /** Vues atteignables depuis un lien `sigp://` du tableau de bord. */
 export type VueDashboard =
@@ -31,8 +42,8 @@ export type VueDashboard =
   | 'sinistres';
 
 export type NavigationDashboard = {
-  vue: VueDashboard;
-  filtres?: Record<string, string>;
+  vue: VueDashboard | (string & {});
+  filtres?: Record<string, string> | undefined;
 };
 
 export type TableauDeBordEnrichi = TableauDeBord & {
@@ -43,9 +54,20 @@ export type TableauDeBordEnrichi = TableauDeBord & {
     parSite: { code: string; libelle: string; valeur: string; nombre: string }[];
   };
   evolution?: { exercice: string; valeurBrute: string; vnc: string }[];
+  recents?: {
+    biens: { id: string; codeBien: string; libelle: string; creeLe: string }[];
+    mouvements: {
+      id: string;
+      typePiece: string;
+      statut: string;
+      creeLe: string;
+      bienId: string;
+      bien: string;
+      nbBiens: number;
+      destination: string | null;
+    }[];
+  };
 };
-
-type ProfilUi = 'PATRIMOINE' | 'DIRECTION' | 'FINANCES' | 'MAINTENANCE';
 
 interface Proprietes {
   entiteId: string;
@@ -53,6 +75,10 @@ interface Proprietes {
   nbTaches: number;
   nonLues: number;
   permissions: string[];
+  /** Faux : accueil en mots simples, tous les chiffres regroupés et ordonnés selon le profil. */
+  modeAvance: boolean;
+  /** Vrai : la personne ne fait que détenir des biens ; son accueil ne parle que d'eux. */
+  simpleUtilisateur: boolean;
   onNaviguer: (nav: NavigationDashboard) => void;
   /** Absent si l'utilisateur n'a pas accès à l'écran Abonnement. */
   onVoirAbonnement?: (() => void) | undefined;
@@ -67,6 +93,9 @@ const PROFILS_DISPO: { code: ProfilUi; libelle: string }[] = [
   { code: 'FINANCES', libelle: 'Finances' },
   { code: 'MAINTENANCE', libelle: 'Maintenance' },
 ];
+
+/** Ordres de travail et contrôles de conformité se suivent dans la page Maintenance. */
+const VUE_PAR_LIEN: Record<string, string> = { 'ordres-travail': 'gmao', conformite: 'gmao' };
 
 /* ------------------------------------------------------------------ Pictogrammes */
 const TRACES = {
@@ -362,6 +391,8 @@ export function TableauDeBordPage({
   nbTaches,
   nonLues,
   permissions,
+  modeAvance,
+  simpleUtilisateur,
   onNaviguer,
   onVoirAbonnement,
 }: Proprietes) {
@@ -387,11 +418,16 @@ export function TableauDeBordPage({
       .catch(() => setSites([]));
   }, [entiteId]);
 
+  // Accueil simple : tous les indicateurs en une vue ; le mode avancé garde ses vues par profil.
+  const profilDemande = modeAvance ? profil : 'GLOBAL';
+  const recapPersonnel = simpleUtilisateur && !modeAvance;
+
   const charger = useCallback(async () => {
+    if (recapPersonnel) return;
     setChargement(true);
     setMessage(null);
     try {
-      const params = new URLSearchParams({ profil });
+      const params = new URLSearchParams({ profil: profilDemande });
       if (siteId) params.append('sites', siteId);
       params.set('du', `${exercice}-01-01`);
       params.set('au', `${exercice}-12-31`);
@@ -403,7 +439,7 @@ export function TableauDeBordPage({
     } finally {
       setChargement(false);
     }
-  }, [entiteId, profil, siteId, exercice]);
+  }, [entiteId, profilDemande, recapPersonnel, siteId, exercice]);
 
   useEffect(() => {
     void charger();
@@ -418,7 +454,7 @@ export function TableauDeBordPage({
     setMessage(null);
     setExportEnCours(true);
     try {
-      const params = new URLSearchParams({ profil, format: 'pdf' });
+      const params = new URLSearchParams({ profil: profilDemande, format: 'pdf' });
       if (siteId) params.append('sites', siteId);
       params.set('du', `${exercice}-01-01`);
       params.set('au', `${exercice}-12-31`);
@@ -433,7 +469,7 @@ export function TableauDeBordPage({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `tableau-de-bord-${profil.toLowerCase()}-${exercice}.pdf`;
+      a.download = `tableau-de-bord-${profilDemande.toLowerCase()}-${exercice}.pdf`;
       a.click();
       URL.revokeObjectURL(url);
     } catch {
@@ -446,8 +482,16 @@ export function TableauDeBordPage({
   const indicateurs = tableau?.indicateurs ?? [];
   const alertes = tableau?.alertes ?? [];
   const aucunBien = indicateurs.every((i) => i.valeur === '0' || i.valeur === '0.0');
-  const principaux = indicateurs.slice(0, 4);
-  const secondaires = indicateurs.slice(4);
+  const principaux = modeAvance
+    ? indicateurs.slice(0, 4)
+    : choisirIndicateurs(indicateurs, RECAP_PAR_PROFIL[profilDefaut]);
+  const secondaires = modeAvance ? indicateurs.slice(4) : [];
+  const registreVide = indicateurs.find((i) => i.code === 'NB_BIENS_ACTIFS')?.valeur === '0';
+  const sections =
+    modeAvance || registreVide ? [] : sectionsPourProfil(indicateurs, profilDefaut, permissions);
+  const graphiques = modeAvance
+    ? profil === 'DIRECTION' || profil === 'FINANCES'
+    : permissions.includes('bien:lire-valorisation') && !registreVide;
   const prenom = moi.nomComplet ? moi.nomComplet.split(' ')[0] : '';
   const dateDuJour = new Date().toLocaleDateString('fr-FR', {
     weekday: 'long',
@@ -554,8 +598,10 @@ export function TableauDeBordPage({
           <p className="dash2-date">{dateDuJour}</p>
           <h1>Bonjour{prenom ? `, ${prenom}` : ''}</h1>
           <p className="dash2-sous">
-            Vue {libelleProfil.toLowerCase()} · exercice {exercice}
-            {tableau?.donneesAu
+            {modeAvance
+              ? `Vue ${libelleProfil.toLowerCase()} · exercice ${exercice}`
+              : 'Que voulez-vous faire aujourd’hui ?'}
+            {modeAvance && tableau?.donneesAu
               ? ` · données au ${new Date(tableau.donneesAu).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`
               : ''}
           </p>
@@ -569,72 +615,90 @@ export function TableauDeBordPage({
               onOuvrir={onVoirAbonnement}
             />
           )}
-          <div className="dash2-actions">
-            {permissions.includes('bien:lire') && (
+          {!recapPersonnel && (
+            <div className="dash2-actions">
+              {modeAvance && permissions.includes('bien:lire') && (
+                <button
+                  type="button"
+                  className="bouton bouton-secondaire"
+                  onClick={() => onNaviguer({ vue: 'biens' })}
+                >
+                  Voir les biens
+                </button>
+              )}
               <button
                 type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer({ vue: 'biens' })}
+                className={`bouton dash2-bouton-picto${modeAvance ? '' : ' bouton-secondaire'}`}
+                disabled={exportEnCours}
+                onClick={() => void exporterPdf()}
               >
-                Voir les biens
+                <Picto trace="pdf" />
+                {exportEnCours ? 'Export…' : 'Exporter en PDF'}
               </button>
-            )}
-            <button
-              type="button"
-              className="bouton dash2-bouton-picto"
-              disabled={exportEnCours}
-              onClick={() => void exporterPdf()}
-            >
-              <Picto trace="pdf" />
-              {exportEnCours ? 'Export…' : 'Exporter en PDF'}
-            </button>
-          </div>
+            </div>
+          )}
         </div>
       </header>
 
-      <div className="dash2-filtres">
-        <div className="dash2-onglets" role="tablist" aria-label="Vue du tableau de bord">
-          {PROFILS_DISPO.map((p) => (
-            <button
-              key={p.code}
-              type="button"
-              role="tab"
-              aria-selected={profil === p.code}
-              className={profil === p.code ? 'actif' : undefined}
-              onClick={() => setProfil(p.code)}
-            >
-              {p.libelle}
-            </button>
-          ))}
-        </div>
-        <div className="dash2-selects">
-          <label>
-            <span>Site</span>
-            <select value={siteId} onChange={(e) => setSiteId(e.target.value)}>
-              <option value="">Tous les sites</option>
-              {sites.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.libelle}
-                </option>
+      <ActionsAccueil permissions={permissions} onNaviguer={(vue, filtres) => onNaviguer({ vue, filtres })} />
+      <GuideDemarrage
+        key={entiteId}
+        entiteId={entiteId}
+        permissions={permissions}
+        onNaviguer={(vue, filtres) => onNaviguer({ vue, filtres })}
+      />
+
+      {!recapPersonnel && (
+        <div className="dash2-filtres">
+          {modeAvance ? (
+            <div className="dash2-onglets" role="tablist" aria-label="Vue du tableau de bord">
+              {PROFILS_DISPO.map((p) => (
+                <button
+                  key={p.code}
+                  type="button"
+                  role="tab"
+                  aria-selected={profil === p.code}
+                  className={profil === p.code ? 'actif' : undefined}
+                  onClick={() => setProfil(p.code)}
+                >
+                  {p.libelle}
+                </button>
               ))}
-            </select>
-          </label>
-          <label>
-            <span>Exercice</span>
-            <select value={exercice} onChange={(e) => setExercice(e.target.value)}>
-              {Array.from({ length: 6 }, (_, i) => String(anneeCourante - i)).map((a) => (
-                <option key={a} value={a}>
-                  {a}
-                </option>
-              ))}
-            </select>
-          </label>
+            </div>
+          ) : (
+            <h2 className="dash2-titre-recap">{TITRE_RECAP[profilDefaut]}</h2>
+          )}
+          <div className="dash2-selects">
+            <label>
+              <span>Site</span>
+              <select value={siteId} onChange={(e) => setSiteId(e.target.value)}>
+                <option value="">Tous les sites</option>
+                {sites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.libelle}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>Exercice</span>
+              <select value={exercice} onChange={(e) => setExercice(e.target.value)}>
+                {Array.from({ length: 6 }, (_, i) => String(anneeCourante - i)).map((a) => (
+                  <option key={a} value={a}>
+                    {a}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
-      </div>
+      )}
 
       <AlerteFlash message={message} />
 
-      {chargement && !tableau ? (
+      {recapPersonnel ? (
+        <RecapDetenteur entiteId={entiteId} onNaviguer={(vue) => onNaviguer({ vue })} />
+      ) : chargement && !tableau ? (
         <div className="dash2-squelette" aria-busy="true" aria-label="Chargement du tableau de bord">
           {[0, 1, 2, 3].map((i) => (
             <div key={i} />
@@ -642,7 +706,7 @@ export function TableauDeBordPage({
         </div>
       ) : (
         <>
-          {aucunBien && (profil === 'PATRIMOINE' || profil === 'DIRECTION') && (
+          {modeAvance && aucunBien && (profil === 'PATRIMOINE' || profil === 'DIRECTION') && (
             <div className="dash2-demarrage">
               <span>
                 <Picto trace="boite" />
@@ -662,27 +726,34 @@ export function TableauDeBordPage({
           <ul className={`dash2-kpis${chargement ? ' recharge' : ''}`}>
             {principaux.map((i) => carteIndicateur(i, true))}
           </ul>
-          {secondaires.length > 0 && (
+          {modeAvance && secondaires.length > 0 && (
             <ul className={`dash2-kpis secondaires${chargement ? ' recharge' : ''}`}>
               {secondaires.map((i) => carteIndicateur(i, false))}
             </ul>
           )}
 
+          {sections.map((s) => (
+            <section key={s.titre} className="dash2-section">
+              <h2>{s.titre}</h2>
+              <ul className={`dash2-kpis secondaires${chargement ? ' recharge' : ''}`}>
+                {s.indicateurs.map((i) => carteIndicateur(i, false))}
+              </ul>
+            </section>
+          ))}
+
           <div className="dash2-grille">
             <div className="dash2-colonne">
-              {(profil === 'DIRECTION' || profil === 'FINANCES') &&
-                tableau?.evolution &&
-                tableau.evolution.length > 0 && (
-                  <article className="dash2-carte">
-                    <header>
-                      <h2>Évolution du patrimoine</h2>
-                      <p>Valeur brute et valeur nette comptable en fin d’exercice (XOF)</p>
-                    </header>
-                    <GraphiqueEvolution points={tableau.evolution} />
-                  </article>
-                )}
+              {graphiques && tableau?.evolution && tableau.evolution.length > 0 && (
+                <article className="dash2-carte">
+                  <header>
+                    <h2>Évolution du patrimoine</h2>
+                    <p>Valeur brute et valeur nette comptable en fin d’exercice (XOF)</p>
+                  </header>
+                  <GraphiqueEvolution points={tableau.evolution} />
+                </article>
+              )}
 
-              {(profil === 'DIRECTION' || profil === 'FINANCES') && tableau?.repartitions && (
+              {graphiques && tableau?.repartitions && (
                 <article className="dash2-carte">
                   <header>
                     <h2>Répartition de la valeur</h2>
@@ -695,26 +766,87 @@ export function TableauDeBordPage({
                 </article>
               )}
 
-              <article className="dash2-carte">
-                <header>
-                  <h2>Accès rapides</h2>
-                </header>
-                <div className="dash2-raccourcis">
-                  {raccourcis
-                    .filter((r) => r.visible)
-                    .map((r) => (
-                      <button key={r.cle} type="button" onClick={() => onNaviguer({ vue: r.vue })}>
-                        <span className="dash2-raccourci-picto">
-                          <Picto trace={r.trace} />
-                        </span>
-                        <span>
-                          <strong>{r.titre}</strong>
-                          <small>{r.sous}</small>
-                        </span>
-                      </button>
+              {!modeAvance && tableau?.recents && (
+                <article className="dash2-carte">
+                  <header>
+                    <h2>Derniers mouvements</h2>
+                    <p>Affectations, déplacements et retours</p>
+                  </header>
+                  <ul className="dash2-recents">
+                    {tableau.recents.mouvements.map((m) => (
+                      <li key={m.id}>
+                        <button
+                          type="button"
+                          onClick={() => onNaviguer({ vue: 'biens', filtres: { bienId: m.bienId } })}
+                        >
+                          <span>
+                            <strong>
+                              {m.bien}
+                              {m.nbBiens > 1 ? ` et ${m.nbBiens - 1} autre${m.nbBiens > 2 ? 's' : ''}` : ''}
+                            </strong>
+                            <small>
+                              {LIBELLES_MOUVEMENT[m.typePiece] ?? 'Mouvement'}
+                              {m.destination ? ` ${m.destination}` : ''}
+                              {m.statut === 'CLOTURE' ? '' : ` (${LIBELLES_STATUT[m.statut] ?? 'en cours'})`}
+                            </small>
+                          </span>
+                          <time dateTime={m.creeLe}>{new Date(m.creeLe).toLocaleDateString('fr-FR')}</time>
+                        </button>
+                      </li>
                     ))}
-                </div>
-              </article>
+                  </ul>
+                  {tableau.recents.mouvements.length === 0 && (
+                    <p className="dash2-muet">Aucun mouvement pour l’instant.</p>
+                  )}
+                </article>
+              )}
+
+              {!modeAvance && tableau?.recents && tableau.recents.biens.length > 0 && (
+                <article className="dash2-carte">
+                  <header>
+                    <h2>Derniers biens ajoutés</h2>
+                  </header>
+                  <ul className="dash2-recents">
+                    {tableau.recents.biens.map((b) => (
+                      <li key={b.id}>
+                        <button
+                          type="button"
+                          onClick={() => onNaviguer({ vue: 'biens', filtres: { bienId: b.id } })}
+                        >
+                          <span>
+                            <strong>{b.libelle}</strong>
+                            <small>{b.codeBien}</small>
+                          </span>
+                          <time dateTime={b.creeLe}>{new Date(b.creeLe).toLocaleDateString('fr-FR')}</time>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </article>
+              )}
+
+              {modeAvance && (
+                <article className="dash2-carte">
+                  <header>
+                    <h2>Accès rapides</h2>
+                  </header>
+                  <div className="dash2-raccourcis">
+                    {raccourcis
+                      .filter((r) => r.visible)
+                      .map((r) => (
+                        <button key={r.cle} type="button" onClick={() => onNaviguer({ vue: r.vue })}>
+                          <span className="dash2-raccourci-picto">
+                            <Picto trace={r.trace} />
+                          </span>
+                          <span>
+                            <strong>{r.titre}</strong>
+                            <small>{r.sous}</small>
+                          </span>
+                        </button>
+                      ))}
+                  </div>
+                </article>
+              )}
             </div>
 
             <aside className="dash2-colonne">
@@ -804,7 +936,8 @@ export function parserLienSigp(lien?: string | null): NavigationDashboard | null
   if (!lien?.startsWith('sigp://')) return null;
   try {
     const url = new URL(lien.replace('sigp://', 'https://sigp.local/'));
-    const vue = url.pathname.replace(/^\//, '') as VueDashboard;
+    const chemin = url.pathname.replace(/^\//, '');
+    const vue = (VUE_PAR_LIEN[chemin] ?? chemin) as VueDashboard;
     const filtres: Record<string, string> = {};
     url.searchParams.forEach((v, k) => {
       filtres[k] = v;

@@ -70,6 +70,7 @@ function normaliserListe(valeur?: string | string[]): string[] {
 function resoudreProfil(profilQuery: string | undefined, requete: FastifyRequest): ProfilTableau {
   const demande = (profilQuery ?? '').toUpperCase();
   if (
+    demande === 'GLOBAL' ||
     demande === 'DIRECTION' ||
     demande === 'FINANCES' ||
     demande === 'PATRIMOINE' ||

@@ -205,7 +205,7 @@ export class OrdresTravailController {
   }
 
   @Post('api/v1/demandes-intervention')
-  @PermissionExigee('ordre-travail:creer')
+  @PermissionExigee('incident:declarer')
   async creerDi(
     @EntiteDeTravail(false) contexte: ContexteEntite,
     @Req() requete: FastifyRequest,

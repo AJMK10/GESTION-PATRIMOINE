@@ -1,0 +1,335 @@
+import { useEffect, useState, type FormEvent } from 'react';
+
+import {
+  appeler,
+  ErreurApi,
+  type Agent,
+  type Bien,
+  type BienResume,
+  type EtatDemarrage,
+  type Localisation,
+  type PageAgent,
+  type PageLocalisation,
+  type PageStructure,
+  type PieceMouvement,
+  type Structure,
+} from './api.js';
+import { ChoixBien } from './choix-bien.js';
+import { AlerteFlash } from './flash.js';
+import { structureRacine, SuccesMouvement } from './mouvement-simple.js';
+
+interface Proprietes {
+  entiteId: string;
+  bienIdInitial?: string | undefined;
+  peutConfirmerEtiquette: boolean;
+  peutInviter: boolean;
+  peutReglerValidation: boolean;
+  onNaviguer: (vue: string, filtres?: Record<string, string>) => void;
+}
+
+const STATUTS = ['EN_SERVICE', 'EN_STOCK'] as const;
+
+type Cible = 'PERSONNE' | 'SERVICE' | 'LIEU';
+
+const CIBLES: { cible: Cible; titre: string; sous: string }[] = [
+  { cible: 'PERSONNE', titre: 'Une personne', sous: 'Elle en est responsable' },
+  { cible: 'SERVICE', titre: 'Un service', sous: 'Partagé par une équipe' },
+  { cible: 'LIEU', titre: 'Un lieu seulement', sous: 'Personne n’est désigné' },
+];
+
+/**
+ * Affecter un bien à une personne, à un service ou seulement à un lieu. En validation simple, c'est
+ * enregistré aussitôt ; sinon la pièce part en validation.
+ */
+export function AffecterBien({
+  entiteId,
+  bienIdInitial,
+  peutConfirmerEtiquette,
+  peutInviter,
+  peutReglerValidation,
+  onNaviguer,
+}: Proprietes) {
+  const [bien, setBien] = useState<BienResume | null>(null);
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [lieux, setLieux] = useState<Localisation[]>([]);
+  const [demarrage, setDemarrage] = useState<EtatDemarrage | null>(null);
+  const [structures, setStructures] = useState<Structure[]>([]);
+  const [cible, setCible] = useState<Cible>('PERSONNE');
+  const [agentId, setAgentId] = useState('');
+  const [serviceId, setServiceId] = useState('');
+  const [lieuId, setLieuId] = useState('');
+  const [date, setDate] = useState(() => new Date().toLocaleDateString('fr-CA'));
+  const [sansEtiquette, setSansEtiquette] = useState(false);
+  const [enCours, setEnCours] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [piece, setPiece] = useState<PieceMouvement | null>(null);
+
+  useEffect(() => {
+    void Promise.all([
+      appeler<PageAgent>('/api/v1/referentiels/agents?taille=200&statut=ACTIF', { entiteId }),
+      appeler<PageLocalisation>('/api/v1/referentiels/localisations?taille=200&niveau=LOCAL&statut=ACTIF', {
+        entiteId,
+      }),
+      appeler<EtatDemarrage>('/api/v1/demarrage', { entiteId }),
+      appeler<PageStructure>('/api/v1/referentiels/structures?taille=200&statut=ACTIF', { entiteId }),
+    ])
+      .then(([a, l, d, s]) => {
+        setAgents((a.donnees ?? []) as Agent[]);
+        setLieux((l.donnees ?? []) as Localisation[]);
+        setDemarrage(d);
+        setStructures((s.donnees ?? []) as Structure[]);
+      })
+      .catch((e: unknown) =>
+        setMessage(e instanceof ErreurApi ? e.message : 'Impossible de charger le formulaire.'),
+      );
+  }, [entiteId]);
+
+  useEffect(() => {
+    if (!bienIdInitial) return;
+    void appeler<Bien>(`/api/v1/biens/${bienIdInitial}`, { entiteId })
+      .then((b) => setBien(b as unknown as BienResume))
+      .catch(() => setMessage('Ce bien est introuvable.'));
+  }, [bienIdInitial, entiteId]);
+
+  // Le bien reste par défaut là où il est. Seul un changement de bien réinitialise la saisie,
+  // pas la relecture du même bien.
+  const bienId = bien?.id;
+  const lieuActuelId = bien?.localisation?.id;
+  useEffect(() => {
+    setSansEtiquette(false);
+    // Le bien peut finir de charger après le choix du lieu : ce choix est gardé.
+    if (lieuActuelId) setLieuId((choisi) => choisi || lieuActuelId);
+  }, [bienId, lieuActuelId]);
+
+  const etiquetteManquante =
+    bien != null && bien.statutEtiquetage !== 'CONFIRMEE' && bien.statutEtiquetage !== 'SANS_ETIQUETTE';
+  const simple = demarrage?.validationSimple === true;
+  const personne = agents.find((a) => a.id === agentId);
+  const service = structures.find((s) => s.id === serviceId);
+  const racine = structureRacine(structures);
+
+  function changerBien(b: BienResume | null) {
+    setBien(b);
+    setLieuId('');
+  }
+
+  async function envoyer(e: FormEvent) {
+    e.preventDefault();
+    if (!bien) {
+      setMessage('Choisissez d’abord un bien.');
+      return;
+    }
+    // Un lieu sans responsable : le bien relève de l'organisation entière.
+    const detenteur =
+      cible === 'PERSONNE'
+        ? { type: 'AGENT', id: agentId }
+        : { type: 'STRUCTURE', id: cible === 'SERVICE' ? serviceId : (racine?.id ?? '') };
+    setEnCours(true);
+    setMessage(null);
+    try {
+      if (etiquetteManquante) {
+        await appeler(`/api/v1/biens/${bien.id}/confirmation-etiquetage`, {
+          entiteId,
+          method: 'POST',
+          corps: { identifiantEtiquetteScanne: '', sansEtiquettePhysique: true },
+        });
+        setBien({ ...bien, statutEtiquetage: 'SANS_ETIQUETTE' });
+      }
+      setPiece(
+        await appeler<PieceMouvement>(`/api/v1/biens/${bien.id}/affectations`, {
+          entiteId,
+          method: 'POST',
+          corps: {
+            typeAffectation: cible === 'PERSONNE' ? 'INDIVIDUELLE' : 'COLLECTIVE',
+            detenteur,
+            localisationId: lieuId,
+            dateEffet: date,
+            etatConstate: 'BON',
+            modeSignature: 'PAPIER_SCANNE',
+            motif: cible === 'LIEU' ? 'Affectation à un lieu' : 'Affectation',
+            soumettreDirectement: true,
+          },
+        }),
+      );
+    } catch (err: unknown) {
+      setMessage(err instanceof ErreurApi ? err.message : 'L’affectation n’a pas pu être envoyée.');
+    } finally {
+      setEnCours(false);
+    }
+  }
+
+  if (piece && bien) {
+    const lieu = lieux.find((l) => l.id === lieuId)?.libelle ?? 'ce lieu';
+    const aQui =
+      cible === 'PERSONNE'
+        ? personne
+          ? `${personne.prenoms ?? ''} ${personne.nom}`.trim()
+          : 'cette personne'
+        : cible === 'SERVICE'
+          ? (service?.libelle ?? 'ce service')
+          : null;
+    const enregistre = piece.statut === 'CLOTUREE';
+    return (
+      <SuccesMouvement
+        bienId={bien.id}
+        enregistre={enregistre}
+        libelleAutre="Affecter un autre bien"
+        onAutre={() => {
+          setPiece(null);
+          setBien(null);
+          setAgentId('');
+          setServiceId('');
+        }}
+        onNaviguer={onNaviguer}
+      >
+        {enregistre ? (
+          <>
+            « {bien.libelle} » est{' '}
+            {aQui ? (
+              <>
+                confié à <strong>{aQui}</strong>,{' '}
+              </>
+            ) : (
+              'placé ici : '
+            )}
+            {lieu}.
+          </>
+        ) : (
+          <>
+            « {bien.libelle} » sera{' '}
+            {aQui ? (
+              <>
+                confié à <strong>{aQui}</strong>
+              </>
+            ) : (
+              <>placé ici : {lieu}</>
+            )}{' '}
+            dès qu’un responsable aura validé et que la remise aura été signée.
+          </>
+        )}
+      </SuccesMouvement>
+    );
+  }
+
+  return (
+    <section className="simple-page">
+      <header className="simple-entete">
+        <h1>Affecter un bien</h1>
+        <p>Dites qui l’utilise et où il se trouve.</p>
+      </header>
+      <AlerteFlash message={message} />
+      {demarrage && !simple && demarrage.nbAutresValideurs === 0 && (
+        <div className="simple-avis">
+          <p>
+            <strong>Il vous faut un deuxième responsable.</strong> Une affectation doit être validée par une
+            autre personne que vous, et personne d’autre ne peut encore le faire.
+            {peutReglerValidation && ' Vous pouvez aussi choisir la validation simple, dans Réglages.'}
+          </p>
+          {peutInviter && (
+            <button type="button" className="bouton" onClick={() => onNaviguer('utilisateurs')}>
+              Inviter un administrateur
+            </button>
+          )}
+        </div>
+      )}
+      <form className="simple-formulaire" onSubmit={(e) => void envoyer(e)}>
+        <div className="large">
+          <ChoixBien entiteId={entiteId} statuts={STATUTS} bien={bien} onChoisir={changerBien} />
+        </div>
+        <fieldset className="simple-choix trois large">
+          <legend className="simple-libelle">L’affecter à</legend>
+          {CIBLES.map((c) => (
+            <label key={c.cible} className={cible === c.cible ? 'actif' : undefined}>
+              <input
+                type="radio"
+                name="cible-affectation"
+                checked={cible === c.cible}
+                onChange={() => setCible(c.cible)}
+              />
+              <span>
+                <strong>{c.titre}</strong>
+                <small>{c.sous}</small>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        {cible === 'SERVICE' && (
+          <label className="simple-champ">
+            <span className="simple-libelle">Quel service ?</span>
+            <select value={serviceId} onChange={(e) => setServiceId(e.target.value)} required>
+              <option value="">Choisir…</option>
+              {structures.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.libelle}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {cible === 'PERSONNE' && (
+          <label className="simple-champ">
+            <span className="simple-libelle">À qui ?</span>
+            <select value={agentId} onChange={(e) => setAgentId(e.target.value)} required>
+              <option value="">Choisir…</option>
+              {agents.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {`${a.prenoms ?? ''} ${a.nom}`.trim()}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="simple-champ">
+          <span className="simple-libelle">Où sera-t-il ?</span>
+          <select value={lieuId} onChange={(e) => setLieuId(e.target.value)} required>
+            <option value="">Choisir…</option>
+            {lieux.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.libelle}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="simple-champ">
+          <span className="simple-libelle">À partir du</span>
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+        </label>
+        {etiquetteManquante && (
+          <div className="simple-avis large">
+            <p>
+              <strong>Ce bien n’a pas encore d’étiquette collée.</strong> Vous pouvez l’imprimer et la
+              confirmer dans Étiquetage, ou continuer sans.
+            </p>
+            {peutConfirmerEtiquette && (
+              <label className="simple-case">
+                <input
+                  type="checkbox"
+                  checked={sansEtiquette}
+                  onChange={(e) => setSansEtiquette(e.target.checked)}
+                  required
+                />
+                Continuer sans étiquette
+              </label>
+            )}
+            <button
+              type="button"
+              className="bouton bouton-secondaire"
+              onClick={() => onNaviguer('etiquetage')}
+            >
+              Ouvrir Étiquetage
+            </button>
+          </div>
+        )}
+        <div className="simple-valider large">
+          <button
+            type="submit"
+            className="bouton"
+            disabled={enCours || !bien || !demarrage || (etiquetteManquante && !peutConfirmerEtiquette)}
+          >
+            {enCours ? 'Enregistrement…' : simple ? 'Affecter le bien' : 'Envoyer pour validation'}
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}

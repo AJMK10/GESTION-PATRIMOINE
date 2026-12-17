@@ -8,7 +8,10 @@ import {
   type PageNotification,
   type PageTache,
 } from './api.js';
+import { actionsAccueil, PageRubrique, type CarteRubrique } from './accueil-simple.js';
+import { AffecterBien } from './affecter-bien.js';
 import { Agents } from './agents.js';
+import { AjouterBien } from './ajouter-bien.js';
 import { Avatar } from './avatar.js';
 import { libelleProfilCourt } from './profil-badges.js';
 import { Biens } from './biens.js';
@@ -17,6 +20,16 @@ import { Codification } from './codification.js';
 import { Commandes } from './commandes.js';
 import { Contrats } from './contrats.js';
 import { DeclarationsPerte } from './declarations-perte.js';
+import { Declarer } from './declarer.js';
+import { DeplacerBien } from './deplacer-bien.js';
+import { ReglageValidation } from './reglage-validation.js';
+import {
+  ecrireModeAvance,
+  entreeSimplePourVue,
+  estSimpleUtilisateur,
+  lireModeAvance,
+  type EntreeSimple,
+} from './mode-affichage.js';
 import { DossiersSortie } from './dossiers-sortie.js';
 import { Sorties } from './sorties.js';
 import { Circuits } from './circuits.js';
@@ -135,7 +148,14 @@ type Vue =
   | 'taches'
   | 'abonnement'
   | 'plateforme'
-  | 'mobile';
+  | 'mobile'
+  | 'ajouter-bien'
+  | 'affecter-bien'
+  | 'deplacer-bien'
+  | 'reprendre-bien'
+  | 'declarer'
+  | 'mouvements'
+  | 'parametres';
 
 type Etat =
   | { statut: 'chargement' }
@@ -162,7 +182,7 @@ const TITRES: Record<Vue, string> = {
   etiquetage: 'Étiquetage',
   panier: 'Panier mouvements',
   portail: 'Mon portail',
-  circuits: 'Circuits',
+  circuits: 'Validations',
   pipeline: 'Cockpit opérations',
   reprises: 'Reprise',
   exercices: 'Exercices',
@@ -173,12 +193,12 @@ const TITRES: Record<Vue, string> = {
   valorisation: 'Valorisation',
   rapports: 'États',
   rapprochements: 'Rapprochement',
-  dotations: 'Dotations',
+  dotations: 'Amortissements',
   campagnes: 'Campagnes inventaire',
   'dossiers-sortie': 'Dossiers de sortie',
   sorties: 'Sorties',
   'declarations-perte': 'Perte / vol',
-  iec: 'Immobilisations en cours',
+  iec: 'Achats en cours',
   gmao: 'Maintenance',
   assurances: 'Assurances',
   flotte: 'Parc auto',
@@ -202,6 +222,13 @@ const TITRES: Record<Vue, string> = {
   abonnement: 'Abonnement',
   plateforme: 'Console Burinfort',
   mobile: 'Application mobile',
+  'ajouter-bien': 'Ajouter un bien',
+  'affecter-bien': 'Affecter un bien',
+  'deplacer-bien': 'Déplacer un bien',
+  'reprendre-bien': 'Reprendre un bien',
+  declarer: 'Signaler une panne ou une perte',
+  mouvements: 'Autres opérations',
+  parametres: 'Réglages',
 };
 
 const SECTION_PAR_VUE: Record<Vue, string> = {
@@ -212,6 +239,13 @@ const SECTION_PAR_VUE: Record<Vue, string> = {
   abonnement: 'Compte',
   plateforme: 'Compte',
   mobile: 'Accueil',
+  'ajouter-bien': 'Patrimoine',
+  'affecter-bien': 'Patrimoine',
+  'deplacer-bien': 'Patrimoine',
+  'reprendre-bien': 'Patrimoine',
+  declarer: 'Patrimoine',
+  mouvements: 'Accueil',
+  parametres: 'Accueil',
   commandes: 'Patrimoine',
   'pieces-entree': 'Patrimoine',
   biens: 'Patrimoine',
@@ -320,6 +354,7 @@ export function Application() {
   const [clocheOuverte, setClocheOuverte] = useState(false);
   const [apercuNotifs, setApercuNotifs] = useState<Notification[]>([]);
   const [sidebarReduite, setSidebarReduite] = useState(false);
+  const [modeAvance, setModeAvance] = useState(lireModeAvance);
   const [groupesOuverts, setGroupesOuverts] = useState<Record<string, boolean>>(() => {
     try {
       const brut = sessionStorage.getItem('sigp.nav.groupes.v2');
@@ -716,6 +751,7 @@ export function Application() {
   const peutLireTaux = permissions.includes('parametre-entite:lire');
   const peutVoirAbonnement = permissions.includes('parametre-entite:lire');
   const peutPayerAbonnement = permissions.includes('parametre-entite:modifier');
+  const peutReglerValidation = permissions.includes('parametre-entite:modifier');
   const peutLireAgents = permissions.includes('agent:lire');
   const peutGererAgents = permissions.includes('agent:gerer');
   const peutLireMasque = permissions.includes('masque-code:lire');
@@ -813,6 +849,27 @@ export function Application() {
         <IconNav cible={cible} />
         <span className="nav-label">{libelle}</span>
         {badge ? <span className="nav-badge">{badge}</span> : null}
+      </button>
+    );
+  }
+
+  function basculerMode() {
+    ecrireModeAvance(!modeAvance);
+    setModeAvance(!modeAvance);
+    setFlyoutGroupe(null);
+  }
+
+  /** Entrée du menu simple ; elle reste allumée sur ses sous-pages. */
+  function lienSimple(cible: EntreeSimple, libelle: string) {
+    return (
+      <button
+        type="button"
+        className={entreeSimplePourVue(vue) === cible ? 'actif' : undefined}
+        onClick={() => allerA(cible)}
+        title={attributTitleNav(libelle, sidebarReduite)}
+      >
+        <IconNav cible={cible} />
+        <span className="nav-label">{libelle}</span>
       </button>
     );
   }
@@ -970,6 +1027,210 @@ export function Application() {
     ),
   };
 
+  // Toujours évalué : il recense les pages accessibles, que la recherche propose aussi en mode simple.
+  const menuAvance = (
+    <>
+      {sectionNav('Principal', [
+        lien('tableau', 'Tableau de bord'),
+        lien('taches', 'Mes tâches', false, formaterBadgeCompteur(nbTaches)),
+        peutLireBiens && lien('biens', 'Biens'),
+        peutProduireEtats && lien('rapports', 'États'),
+        lien('mobile', 'Application mobile'),
+      ])}
+
+      {sectionNav('Patrimoine', [
+        groupe('acquisition', 'Acquisition', ig.inbox, NAV_GROUPES_PAR_VUE.acquisition, [
+          peutLireCommandes && lien('commandes', 'Commandes', true),
+          peutLirePieces && lien('pieces-entree', 'Réceptions', true),
+        ]),
+        groupe('actifs', 'Actifs', ig.box, NAV_GROUPES_PAR_VUE.actifs, [
+          peutLireBiens &&
+            (peutImprimerEtiquettes || peutConfirmerEtiquettes) &&
+            lien('etiquetage', 'Étiquetage', true),
+          peutLireBiens && lien('iec', 'Achats en cours', true),
+        ]),
+        groupe('selfservice', 'Self-service', ig.access, NAV_GROUPES_PAR_VUE.selfservice, [
+          peutCreerMouvement && lien('panier', 'Panier mouvements', true),
+          peutPortail && lien('portail', 'Mon portail', true),
+        ]),
+        groupe('inventaire', 'Inventaire & sorties', ig.inventaire, NAV_GROUPES_PAR_VUE.inventaire, [
+          peutLireCampagnes && lien('campagnes', 'Campagnes d’inventaire', true),
+          peutLireDossiersSortie && lien('dossiers-sortie', 'Réforme', true),
+          (peutDeclarerPerte || peutLireDossiersSortie) && lien('declarations-perte', 'Perte / vol', true),
+          peutLireDossiersSortie && lien('sorties', 'Sorties', true),
+        ]),
+      ])}
+
+      {sectionNav('Finances', [
+        groupe('finances', 'Comptabilité', ig.finances, NAV_GROUPES_PAR_VUE.finances, [
+          peutLireExercices && lien('exercices', 'Exercices', true),
+          peutLireEcritures && lien('ecritures', 'Écritures', true),
+          (peutLireValorisation || peutCreerValorisation) && lien('valorisation', 'Valorisation', true),
+          (peutLireDotations || peutCreerDotations) && lien('dotations', 'Amortissements', true),
+          peutRapprochement && lien('rapprochements', 'Rapprochement', true),
+          peutLireSchema && lien('schema-comptable', 'Schéma comptable', true),
+        ]),
+      ])}
+
+      {sectionNav('Opérations', [
+        groupe('maintenance', 'Maintenance', ig.maint, NAV_GROUPES_PAR_VUE.maintenance, [
+          (peutLireOt || peutGererPlans) && lien('gmao', 'GMAO / conformité', true),
+          peutLireOt && lien('mro', 'Pièces MRO', true),
+        ]),
+        groupe('assurances', 'Assurances', ig.assurances, NAV_GROUPES_PAR_VUE.assurances, [
+          peutLireAssurance && lien('assurances', 'Polices', true),
+          peutLireAssurance && lien('sinistres', 'Sinistres', true),
+        ]),
+        groupe('flotte', 'Flotte automobile', ig.flotte, NAV_GROUPES_PAR_VUE.flotte, [
+          peutLireFlotte && lien('flotte', 'Parc auto', true),
+          peutLireFlotte && lien('reservations', 'Missions', true),
+          peutLireFlotte && lien('infractions', 'Infractions', true),
+        ]),
+        groupe('immobilier', 'Immobilier', ig.immo, NAV_GROUPES_PAR_VUE.immobilier, [
+          peutLireImmobilier && lien('immeubles', 'Immeubles', true),
+          peutLireImmobilier && lien('occupations', 'Occupations', true),
+          peutLireImmobilier && lien('baux', 'Baux', true),
+          peutLireImmobilier && lien('loyers', 'Appels de loyers', true),
+          peutLireImmobilier && lien('contentieux', 'Contentieux', true),
+        ]),
+        groupe('services', 'Services transverses', ig.services, NAV_GROUPES_PAR_VUE.services, [
+          peutLireDemandesEq && lien('demandes-equipement', 'Demandes équipement', true),
+          peutLireBiens && lien('prets', 'Prêts', true),
+          peutLireConsolidation && lien('consolidation', 'Consolidation', true),
+        ]),
+      ])}
+
+      {sectionNav(
+        'Paramétrage',
+        [
+          groupe('referentiel', 'Référentiel', ig.referentiel, NAV_GROUPES_PAR_VUE.referentiel, [
+            peutLireOrganisation && lien('organisation', 'Organisation', true),
+            peutLireOrganisation && lien('axes-analytiques', 'Centres de coût et projets', true),
+            peutLireLocalisations && lien('localisations', 'Localisations', true),
+            peutLireNomenclature && lien('nomenclature', 'Nomenclature', true),
+            (peutLireListes || peutLireTaux) && lien('listes', 'Listes & taux', true),
+            peutLireMasque && lien('codification', 'Codification', true),
+            peutLireBiens && lien('cycle-de-vie', 'Cycle de vie', true),
+            peutLireFournisseurs && lien('fournisseurs', 'Fournisseurs', true),
+            peutLireContrats && lien('contrats', 'Contrats', true),
+            peutLireAgents && lien('agents', 'Agents', true),
+          ]),
+          groupe('administration', 'Administration', ig.admin, NAV_GROUPES_PAR_VUE.administration, [
+            peutLireImports && lien('imports', 'Imports', true),
+            peutLireUtilisateurs && lien('utilisateurs', 'Utilisateurs', true),
+            peutLireCircuits && lien('circuits', 'Validations', true),
+            peutLireModeles && lien('modeles-documents', 'Modèles de documents', true),
+            peutGererDonneesPerso && lien('donnees-personnelles', 'Données personnelles', true),
+            lien('pipeline', 'Cockpit opérations', true),
+            peutLireReprises && lien('reprises', 'Reprise de données', true),
+            peutLireUtilisateurs &&
+              moduleInclus('API_BI') &&
+              lien('connecteurs-bi', 'Connecteurs Metabase', true),
+          ]),
+        ],
+        { separateur: true },
+      )}
+
+      {sectionNav(
+        'Compte',
+        [
+          lien('notifications', 'Notifications', false, formaterBadgeCompteur(nonLues)),
+          lien('profil', 'Mon profil'),
+          peutVoirAbonnement && lien('abonnement', 'Abonnement'),
+          moi.adminPlateforme && lien('plateforme', 'Console Burinfort'),
+        ],
+        { separateur: true },
+      )}
+    </>
+  );
+
+  const accessibles = new Set(pagesMenu.map((p) => p.vue));
+  const actions = new Set(actionsAccueil(permissions).map((a) => a.vue));
+  const peutOuvrir = (cible: Vue) => accessibles.has(cible) || actions.has(cible);
+  const rubrique = (vueCible: Vue, titre: string, sous: string): CarteRubrique => ({
+    vue: vueCible,
+    titre,
+    sous,
+    visible: peutOuvrir(vueCible),
+  });
+  const simpleUtilisateur = estSimpleUtilisateur(permissions);
+  // Ce qui ne se fait pas depuis la fiche d'un bien ; accessible depuis la page Biens.
+  const autresOperations = [
+    rubrique('pieces-entree', 'Réceptions', 'Enregistrer un achat et sa facture'),
+    rubrique('panier', 'Plusieurs biens à la fois', 'Affecter ou déplacer un groupe de biens'),
+    rubrique('etiquetage', 'Étiquettes', 'Imprimer et confirmer les étiquettes'),
+    rubrique('prets', 'Prêts', 'Prêter un bien et suivre son retour'),
+    rubrique('demandes-equipement', 'Demandes d’équipement', 'Demander un nouveau matériel'),
+    rubrique('declarations-perte', 'Pertes et vols', 'Suivre les déclarations'),
+    rubrique('dossiers-sortie', 'Ventes et mises au rebut', 'Suivre les sorties en cours'),
+    rubrique('gmao', 'Réparations et entretien', 'Suivre les interventions'),
+    rubrique('portail', 'Mes biens et signatures', 'Les biens à mon nom, les remises à signer'),
+  ];
+  const groupesReglages = [
+    {
+      titre: 'Mon entreprise',
+      cartes: [
+        rubrique('localisations', 'Lieux', 'Bureaux, magasins, agences'),
+        rubrique('organisation', 'Services', 'Directions et services de votre organisation'),
+        rubrique('reprises', 'Importer depuis Excel', 'Charger vos biens depuis un fichier CSV'),
+        rubrique('mobile', 'Application mobile', 'Faire l’inventaire avec un téléphone'),
+      ],
+    },
+    {
+      titre: 'Mon équipe',
+      cartes: [
+        rubrique('agents', 'Personnes', 'Celles à qui vous remettez des biens'),
+        rubrique('utilisateurs', 'Comptes et accès', 'Inviter un collègue, lui donner un rôle'),
+      ],
+    },
+    {
+      titre: 'Mes catégories',
+      cartes: [rubrique('nomenclature', 'Catégories de biens', 'Types de biens et durées d’amortissement')],
+    },
+    {
+      titre: 'Mon compte',
+      cartes: [
+        rubrique('profil', 'Mon profil', 'Photo et mot de passe'),
+        rubrique('abonnement', 'Abonnement', 'Offre, paiements et factures'),
+        rubrique('plateforme', 'Console Burinfort', 'Suivi des clients'),
+      ],
+    },
+  ];
+
+  // Quatre entrées au plus ; deux pour un simple utilisateur.
+  const menuSimple = (
+    <nav className="nav-simple">
+      {lienSimple('tableau', 'Accueil')}
+      {simpleUtilisateur ? (
+        lienSimple('portail', 'Mes biens')
+      ) : (
+        <>
+          {peutLireBiens && lienSimple('biens', 'Biens')}
+          {peutLireCampagnes && lienSimple('campagnes', 'Inventaire')}
+          {lienSimple('parametres', 'Réglages')}
+        </>
+      )}
+    </nav>
+  );
+
+  const boutonMode = (
+    <nav className="nav-mode">
+      <button
+        type="button"
+        onClick={basculerMode}
+        title={modeAvance ? 'Revenir au menu simple' : 'Afficher toutes les fonctions'}
+      >
+        <svg {...feather}>
+          <path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h10M18 18h2" />
+          <circle cx="16" cy="6" r="2" />
+          <circle cx="8" cy="12" r="2" />
+          <circle cx="16" cy="18" r="2" />
+        </svg>
+        <span className="nav-label">{modeAvance ? 'Revenir au menu simple' : 'Mode avancé'}</span>
+      </button>
+    </nav>
+  );
+
   return (
     <div className={`shell${sidebarReduite ? ' sidebar-collapsed' : ''}`}>
       <aside className="sidebar">
@@ -1012,118 +1273,8 @@ export function Application() {
           )}
         </button>
         <div className="sidebar-scroll" ref={sidebarScrollRef} onScroll={onSidebarScroll}>
-          {sectionNav('Principal', [
-            lien('tableau', 'Tableau de bord'),
-            lien('taches', 'Mes tâches', false, formaterBadgeCompteur(nbTaches)),
-            peutLireBiens && lien('biens', 'Biens'),
-            peutProduireEtats && lien('rapports', 'États'),
-            lien('mobile', 'Application mobile'),
-          ])}
-
-          {sectionNav('Patrimoine', [
-            groupe('acquisition', 'Acquisition', ig.inbox, NAV_GROUPES_PAR_VUE.acquisition, [
-              peutLireCommandes && lien('commandes', 'Commandes', true),
-              peutLirePieces && lien('pieces-entree', 'Réceptions', true),
-            ]),
-            groupe('actifs', 'Actifs', ig.box, NAV_GROUPES_PAR_VUE.actifs, [
-              peutLireBiens &&
-                (peutImprimerEtiquettes || peutConfirmerEtiquettes) &&
-                lien('etiquetage', 'Étiquetage', true),
-              peutLireBiens && lien('iec', 'Immobilisations en cours', true),
-            ]),
-            groupe('selfservice', 'Self-service', ig.access, NAV_GROUPES_PAR_VUE.selfservice, [
-              peutCreerMouvement && lien('panier', 'Panier mouvements', true),
-              peutPortail && lien('portail', 'Mon portail', true),
-            ]),
-            groupe('inventaire', 'Inventaire & sorties', ig.inventaire, NAV_GROUPES_PAR_VUE.inventaire, [
-              peutLireCampagnes && lien('campagnes', 'Campagnes d’inventaire', true),
-              peutLireDossiersSortie && lien('dossiers-sortie', 'Réforme', true),
-              (peutDeclarerPerte || peutLireDossiersSortie) &&
-                lien('declarations-perte', 'Perte / vol', true),
-              peutLireDossiersSortie && lien('sorties', 'Sorties', true),
-            ]),
-          ])}
-
-          {sectionNav('Finances', [
-            groupe('finances', 'Comptabilité', ig.finances, NAV_GROUPES_PAR_VUE.finances, [
-              peutLireExercices && lien('exercices', 'Exercices', true),
-              peutLireEcritures && lien('ecritures', 'Écritures', true),
-              (peutLireValorisation || peutCreerValorisation) && lien('valorisation', 'Valorisation', true),
-              (peutLireDotations || peutCreerDotations) && lien('dotations', 'Dotations', true),
-              peutRapprochement && lien('rapprochements', 'Rapprochement', true),
-              peutLireSchema && lien('schema-comptable', 'Schéma comptable', true),
-            ]),
-          ])}
-
-          {sectionNav('Opérations', [
-            groupe('maintenance', 'Maintenance', ig.maint, NAV_GROUPES_PAR_VUE.maintenance, [
-              (peutLireOt || peutGererPlans) && lien('gmao', 'GMAO / conformité', true),
-              peutLireOt && lien('mro', 'Pièces MRO', true),
-            ]),
-            groupe('assurances', 'Assurances', ig.assurances, NAV_GROUPES_PAR_VUE.assurances, [
-              peutLireAssurance && lien('assurances', 'Polices', true),
-              peutLireAssurance && lien('sinistres', 'Sinistres', true),
-            ]),
-            groupe('flotte', 'Flotte automobile', ig.flotte, NAV_GROUPES_PAR_VUE.flotte, [
-              peutLireFlotte && lien('flotte', 'Parc auto', true),
-              peutLireFlotte && lien('reservations', 'Missions', true),
-              peutLireFlotte && lien('infractions', 'Infractions', true),
-            ]),
-            groupe('immobilier', 'Immobilier', ig.immo, NAV_GROUPES_PAR_VUE.immobilier, [
-              peutLireImmobilier && lien('immeubles', 'Immeubles', true),
-              peutLireImmobilier && lien('occupations', 'Occupations', true),
-              peutLireImmobilier && lien('baux', 'Baux', true),
-              peutLireImmobilier && lien('loyers', 'Appels de loyers', true),
-              peutLireImmobilier && lien('contentieux', 'Contentieux', true),
-            ]),
-            groupe('services', 'Services transverses', ig.services, NAV_GROUPES_PAR_VUE.services, [
-              peutLireDemandesEq && lien('demandes-equipement', 'Demandes équipement', true),
-              peutLireBiens && lien('prets', 'Prêts', true),
-              peutLireConsolidation && lien('consolidation', 'Consolidation', true),
-            ]),
-          ])}
-
-          {sectionNav(
-            'Paramétrage',
-            [
-              groupe('referentiel', 'Référentiel', ig.referentiel, NAV_GROUPES_PAR_VUE.referentiel, [
-                peutLireOrganisation && lien('organisation', 'Organisation', true),
-                peutLireOrganisation && lien('axes-analytiques', 'Centres de coût et projets', true),
-                peutLireLocalisations && lien('localisations', 'Localisations', true),
-                peutLireNomenclature && lien('nomenclature', 'Nomenclature', true),
-                (peutLireListes || peutLireTaux) && lien('listes', 'Listes & taux', true),
-                peutLireMasque && lien('codification', 'Codification', true),
-                peutLireBiens && lien('cycle-de-vie', 'Cycle de vie', true),
-                peutLireFournisseurs && lien('fournisseurs', 'Fournisseurs', true),
-                peutLireContrats && lien('contrats', 'Contrats', true),
-                peutLireAgents && lien('agents', 'Agents', true),
-              ]),
-              groupe('administration', 'Administration', ig.admin, NAV_GROUPES_PAR_VUE.administration, [
-                peutLireImports && lien('imports', 'Imports', true),
-                peutLireUtilisateurs && lien('utilisateurs', 'Utilisateurs', true),
-                peutLireCircuits && lien('circuits', 'Circuits', true),
-                peutLireModeles && lien('modeles-documents', 'Modèles de documents', true),
-                peutGererDonneesPerso && lien('donnees-personnelles', 'Données personnelles', true),
-                lien('pipeline', 'Cockpit opérations', true),
-                peutLireReprises && lien('reprises', 'Reprise de données', true),
-                peutLireUtilisateurs &&
-                  moduleInclus('API_BI') &&
-                  lien('connecteurs-bi', 'Connecteurs Metabase', true),
-              ]),
-            ],
-            { separateur: true },
-          )}
-
-          {sectionNav(
-            'Compte',
-            [
-              lien('notifications', 'Notifications', false, formaterBadgeCompteur(nonLues)),
-              lien('profil', 'Mon profil'),
-              peutVoirAbonnement && lien('abonnement', 'Abonnement'),
-              moi.adminPlateforme && lien('plateforme', 'Console Burinfort'),
-            ],
-            { separateur: true },
-          )}
+          {modeAvance ? menuAvance : menuSimple}
+          {boutonMode}
         </div>
         <div className="sidebar-editeur" title="SIGP — une solution Burinfort SA">
           <span>Édité par</span>
@@ -1163,12 +1314,17 @@ export function Application() {
                 </>
               )}
             </div>
-            <div className="topbar-title">{TITRES[vue]}</div>
+            <div className="topbar-title">{vue === 'tableau' && !modeAvance ? 'Accueil' : TITRES[vue]}</div>
           </div>
           <RechercheGlobale
             entiteId={entiteId}
             pages={[
               ...pagesMenu,
+              ...(['ajouter-bien', 'affecter-bien', 'deplacer-bien', 'reprendre-bien', 'declarer'] as const)
+                .filter((v) =>
+                  actions.has(v === 'deplacer-bien' || v === 'reprendre-bien' ? 'affecter-bien' : v),
+                )
+                .map((v) => ({ vue: v, titre: TITRES[v], section: SECTION_PAR_VUE[v] })),
               { vue: 'profil', titre: TITRES.profil, section: SECTION_PAR_VUE.profil },
               { vue: 'notifications', titre: TITRES.notifications, section: SECTION_PAR_VUE.notifications },
               { vue: 'taches', titre: TITRES.taches, section: SECTION_PAR_VUE.taches },
@@ -1334,7 +1490,67 @@ export function Application() {
         />
 
         <main className="content">
-          {vue === 'axes-analytiques' ? (
+          {vue === 'ajouter-bien' && actions.has('ajouter-bien') ? (
+            <AjouterBien
+              entiteId={entiteId}
+              peutGererLieux={peutGererLocalisations}
+              peutDeposerPhoto={peutDeposerDocument}
+              peutImprimer={peutLireBiens && peutImprimerEtiquettes}
+              peutAffecter={actions.has('affecter-bien')}
+              peutReceptionner={peutLirePieces}
+              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
+            />
+          ) : vue === 'affecter-bien' && actions.has('affecter-bien') ? (
+            <AffecterBien
+              entiteId={entiteId}
+              bienIdInitial={filtresVue?.bienId}
+              peutConfirmerEtiquette={peutConfirmerEtiquettes}
+              peutInviter={peutLireUtilisateurs && peutCreerUtilisateurs}
+              peutReglerValidation={peutReglerValidation}
+              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
+            />
+          ) : (vue === 'deplacer-bien' || vue === 'reprendre-bien') && actions.has('affecter-bien') ? (
+            <DeplacerBien
+              key={vue}
+              entiteId={entiteId}
+              action={vue === 'deplacer-bien' ? 'deplacer' : 'reprendre'}
+              bienIdInitial={filtresVue?.bienId}
+              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
+            />
+          ) : vue === 'declarer' && actions.has('declarer') ? (
+            <Declarer
+              entiteId={entiteId}
+              bienIdInitial={filtresVue?.bienId}
+              peutPanne={permissions.includes('incident:declarer')}
+              peutPerte={peutDeclarerPerte}
+              onAccueil={() => allerA('tableau')}
+            />
+          ) : vue === 'mouvements' ? (
+            <PageRubrique
+              titre="Autres opérations"
+              groupes={[{ cartes: autresOperations }]}
+              onNaviguer={(cible) => allerA(cible as Vue)}
+            />
+          ) : vue === 'parametres' ? (
+            <PageRubrique
+              titre="Réglages"
+              groupes={groupesReglages}
+              onNaviguer={(cible) => allerA(cible as Vue)}
+              pied={
+                <>
+                  {peutReglerValidation && <ReglageValidation key={entiteId} entiteId={entiteId} />}
+                  {!modeAvance && (
+                    <p className="simple-note">
+                      Vous cherchez une autre fonction ?{' '}
+                      <button type="button" className="lien" onClick={basculerMode}>
+                        Passez en mode avancé
+                      </button>
+                    </p>
+                  )}
+                </>
+              }
+            />
+          ) : vue === 'axes-analytiques' ? (
             <AxesAnalytiques entiteId={entiteId} peutGerer={peutGererOrganisation} />
           ) : vue === 'organisation' ? (
             <Organisation entiteId={entiteId} peutGerer={peutGererOrganisation} />
@@ -1463,6 +1679,12 @@ export function Application() {
             />
           ) : vue === 'biens' ? (
             <Biens
+              modeAvance={modeAvance}
+              peutAjouter={actions.has('ajouter-bien')}
+              peutSignaler={actions.has('declarer')}
+              peutSortir={peutCreerDossiersSortie && peutOuvrir('dossiers-sortie')}
+              peutProduireEtats={peutProduireEtats && peutExporterBiens}
+              autresOperations={autresOperations.some((c) => c.visible)}
               peutLireSubventions={permissions.includes('subvention:lire')}
               peutGererSubventions={permissions.includes('subvention:gerer')}
               peutLireDetteLocative={permissions.includes('dette-locative:lire')}
@@ -1654,6 +1876,7 @@ export function Application() {
           ) : vue === 'utilisateurs' ? (
             <Utilisateurs
               entiteId={entiteId}
+              modeAvance={modeAvance}
               peutCreer={peutCreerUtilisateurs}
               peutGererAgents={peutGererAgents}
               peutApprouver={permissions.includes('attribution:approuver')}
@@ -1667,6 +1890,8 @@ export function Application() {
               nbTaches={nbTaches}
               nonLues={nonLues}
               permissions={permissions}
+              modeAvance={modeAvance}
+              simpleUtilisateur={simpleUtilisateur}
               onNaviguer={naviguerDepuisDashboard}
               onVoirAbonnement={peutVoirAbonnement ? () => allerA('abonnement') : undefined}
             />
@@ -1729,6 +1954,19 @@ function IconCheck() {
 /** Icônes type Feather / AdminKit — une par entrée de menu. */
 function IconNav({ cible }: { cible: Vue }) {
   switch (cible) {
+    case 'mouvements':
+    case 'affecter-bien':
+      return (
+        <svg {...feather}>
+          <path d="M17 3l4 4-4 4M3 7h18M7 21l-4-4 4-4M21 17H3" />
+        </svg>
+      );
+    case 'parametres':
+      return (
+        <svg {...feather}>
+          <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />
+        </svg>
+      );
     case 'tableau':
       return (
         <svg {...feather}>

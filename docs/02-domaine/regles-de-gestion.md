@@ -159,7 +159,12 @@ Scénario: Transition non prévue
   Alors elle est refusée avec le code "BIEN_TRANSITION_INTERDITE"
 ```
 
-### RG-DRT-01 — Séparation des tâches, non désactivable · ENF-SEC-03
+### RG-DRT-01 — Séparation des tâches · ENF-SEC-03
+
+Chaque entité choisit (V066, révision de Q-09 le 17/12/2026) : validation **contrôlée** (la règle ci-dessous
+s'applique à tout) ou **simple** (nouveaux clients SaaS) : l'auteur d'un mouvement interne ou d'un inventaire
+peut le valider, sans signature à attendre, et la pièce porte la trace `sans_controle`. Non désactivable dans
+tous les cas : sorties d'actif, pertes et vols, comptabilité, habilitations, transferts entre entités.
 
 ```gherkin
 Scénario: L'initiateur ne peut pas valider sa pièce

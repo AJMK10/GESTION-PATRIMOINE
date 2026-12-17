@@ -52,7 +52,7 @@ test('Partie 5 — modules selon l’offre (Essentiel vs Entreprise)', async ({ 
   for (const absent of [
     'Exercices',
     'Écritures',
-    'Dotations',
+    'Amortissements',
     'Valorisation',
     'Maintenance',
     'Flotte automobile',

@@ -11,6 +11,7 @@ import { defineConfig } from '@playwright/test';
  * Lancer une partie : npx playwright test parcours/01-connexion.spec.ts
  */
 const lenteur = Number(process.env['SIGP_LENTEUR'] ?? 250);
+const adresseWeb = process.env['SIGP_WEB'] ?? 'http://localhost:5173';
 const sansFenetre = process.env['SIGP_HEADLESS'] === 'true';
 
 export default defineConfig({
@@ -22,7 +23,14 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
-    baseURL: process.env['SIGP_WEB'] ?? 'http://localhost:5173',
+    baseURL: adresseWeb,
+    // Les parcours visitent toutes les fonctions : menu complet. Le menu simple a son propre parcours (10).
+    storageState: {
+      cookies: [],
+      origins: [
+        { origin: new URL(adresseWeb).origin, localStorage: [{ name: 'sigp.mode.avance', value: '1' }] },
+      ],
+    },
     headless: sansFenetre,
     // Fenêtre maximisée à l'écran ; taille fixe pour les répétitions sans affichage.
     viewport: sansFenetre ? { width: 1440, height: 900 } : null,

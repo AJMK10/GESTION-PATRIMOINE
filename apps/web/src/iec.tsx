@@ -371,7 +371,7 @@ export function ImmobilisationsEnCours({
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
-            <h1>Immobilisations en cours</h1>
+            <h1>Achats en cours</h1>
             <p>
               Utilise les données existantes : catégories ({categoriesFeuille.length}), locaux (
               {locaux.length}), fournisseurs ({fournisseurs.length}).

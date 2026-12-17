@@ -4,7 +4,8 @@ import type { PoolClient } from 'pg';
 
 import { BaseDeDonnees } from '../base-de-donnees.service.js';
 
-export type ProfilTableau = 'PATRIMOINE' | 'DIRECTION' | 'FINANCES' | 'MAINTENANCE';
+/** GLOBAL : tous les indicateurs, que l'accueil simplifié regroupe et ordonne selon le profil. */
+export type ProfilTableau = 'GLOBAL' | 'PATRIMOINE' | 'DIRECTION' | 'FINANCES' | 'MAINTENANCE';
 
 export type FiltresTableau = {
   profil: ProfilTableau;
@@ -34,6 +35,21 @@ export type TableauDeBordEnrichi = TableauDeBord & {
     parSite: SegmentRepartition[];
   };
   evolution?: PointEvolution[];
+  /** Profil GLOBAL seulement. */
+  recents?: { biens: BienRecent[]; mouvements: MouvementRecent[] };
+};
+
+type BienRecent = { id: string; codeBien: string; libelle: string; creeLe: string };
+type MouvementRecent = {
+  id: string;
+  typePiece: string;
+  statut: string;
+  creeLe: string;
+  bienId: string;
+  bien: string;
+  nbBiens: number;
+  /** Nouveau responsable ou nouveau lieu. */
+  destination: string | null;
 };
 
 type LigneCore = {
@@ -78,7 +94,7 @@ export class TableauDeBordService {
       const du = filtres.du ?? `${annee}-01-01`;
       const au = filtres.au ?? `${annee}-12-31`;
 
-      const [core, ops, familles, sites, evolution, renouveler, maint] = await Promise.all([
+      const [core, ops, familles, sites, evolution, renouveler, maint, recents] = await Promise.all([
         this.indicateursCore(client, siteIds),
         this.indicateursOperationnels(client, siteIds, du, au, annee),
         this.repartitionFamille(client, siteIds),
@@ -86,6 +102,7 @@ export class TableauDeBordService {
         this.evolutionCinqAns(client, siteIds),
         this.biensARenouveler(client, siteIds),
         this.indicateursMaintenance(client),
+        filtres.profil === 'GLOBAL' ? this.recents(client, siteIds) : undefined,
       ]);
 
       const ind = (
@@ -190,8 +207,48 @@ export class TableauDeBordService {
         alertes: this.construireAlertes(ops, core, maint),
         repartitions: { parFamille: familles, parSite: sites },
         evolution,
+        ...(recents ? { recents } : {}),
       };
     });
+  }
+
+  private async recents(
+    client: PoolClient,
+    siteIds?: string[],
+  ): Promise<NonNullable<TableauDeBordEnrichi['recents']>> {
+    const params = siteIds?.length ? [siteIds] : [];
+    const site = siteIds?.length ? 'AND b.site_id = ANY($1::uuid[])' : '';
+    const biens = await client.query<BienRecent>(
+      `SELECT b.id, b.code_bien AS "codeBien", b.libelle, b.cree_le AS "creeLe"
+       FROM patrimoine.bien b
+       WHERE b.entite_id = ANY (string_to_array(current_setting('sigp.entites', true), ',')::uuid[])
+         AND b.statut <> 'SORTI' ${site}
+       ORDER BY b.cree_le DESC LIMIT 5`,
+      params,
+    );
+    const mouvements = await client.query<MouvementRecent>(
+      `SELECT p.id, p.type_piece AS "typePiece", p.statut, p.cree_le AS "creeLe",
+              b.id AS "bienId", b.libelle AS bien,
+              (SELECT count(*)::int FROM mouvement.ligne_mouvement n WHERE n.piece_id = p.id) AS "nbBiens",
+              CASE p.type_piece
+                WHEN 'PV_PRISE_EN_CHARGE' THEN
+                  coalesce(trim(a.prenoms || ' ' || a.nom), s.libelle, l.libelle)
+                WHEN 'BORDEREAU_TRANSFERT' THEN l.libelle
+              END AS destination
+       FROM mouvement.piece_mouvement p
+       JOIN LATERAL (
+         SELECT bien_id FROM mouvement.ligne_mouvement WHERE piece_id = p.id ORDER BY rang LIMIT 1
+       ) lm ON true
+       JOIN patrimoine.bien b ON b.id = lm.bien_id
+       LEFT JOIN referentiel.agent a ON a.id = p.detenteur_agent_id
+       LEFT JOIN referentiel.structure s ON s.id = p.detenteur_structure_id
+       LEFT JOIN referentiel.localisation l ON l.id = p.localisation_destination_id
+       WHERE p.entite_id = ANY (string_to_array(current_setting('sigp.entites', true), ',')::uuid[])
+         AND p.statut NOT IN ('BROUILLON', 'ANNULE') ${site}
+       ORDER BY p.cree_le DESC LIMIT 5`,
+      params,
+    );
+    return { biens: biens.rows, mouvements: mouvements.rows };
   }
 
   private async indicateursMaintenance(client: PoolClient): Promise<{
@@ -258,7 +315,7 @@ export class TableauDeBordService {
   }
 
   private async indicateursCore(client: PoolClient, siteIds?: string[]): Promise<LigneCore> {
-    // Via reporting.v_registre_biens (mv_cumul_plan n'est pas accordée à sigp_app, Q-89).
+    // Via reporting.v_registre_biens : cumul des amortissements calculé en direct (V065).
     const params: unknown[] = [];
     const site = siteIds?.length
       ? (() => {
@@ -594,7 +651,7 @@ export class TableauDeBordService {
     push('TACHES_RETARD', 'Tâches en retard à traiter', Number(ops.nb_taches_retard), 'sigp://taches');
     push(
       'SANS_DETENTEUR',
-      'Biens en service sans détenteur',
+      'Biens utilisés sans responsable',
       Number(ops.nb_sans_detenteur),
       'sigp://biens?filtre=sans-detenteur',
     );
@@ -688,6 +745,7 @@ const CODES_MAINTENANCE = new Set([
 ]);
 
 function filtrerParProfil<T extends { code: string }>(indicateurs: T[], profil: ProfilTableau): T[] {
+  if (profil === 'GLOBAL') return indicateurs;
   const set =
     profil === 'DIRECTION'
       ? CODES_DIRECTION

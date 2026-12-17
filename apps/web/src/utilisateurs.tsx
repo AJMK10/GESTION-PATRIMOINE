@@ -27,6 +27,8 @@ interface Proprietes {
   entiteId: string;
   peutCreer?: boolean;
   peutGererAgents?: boolean;
+  /** Vrai : les profils détaillés sont proposés à la création ; sinon trois rôles simples. */
+  modeAvance?: boolean;
   /** Permission attribution:approuver — décider des profils sensibles (Q-46). */
   peutApprouver?: boolean;
 }
@@ -39,6 +41,30 @@ const STATUTS_ATTRIBUTION: Record<string, { libelle: string; ton: string }> = {
   RETIREE: { libelle: 'Retiré', ton: 'neutre' },
 };
 
+type RoleSimple = 'ADMINISTRATEUR' | 'GESTIONNAIRE' | 'UTILISATEUR';
+
+/** Les trois rôles du mode simple et les profils détaillés qu'ils attribuent. */
+const ROLES: { code: RoleSimple; libelle: string; aide: string; profils: readonly string[] }[] = [
+  {
+    code: 'ADMINISTRATEUR',
+    libelle: 'Administrateur',
+    aide: 'Gère les comptes et les réglages, et valide le travail des autres.',
+    profils: ['ADMIN_SYSTEME', 'ADMIN_FONCTIONNEL', 'DIRECTEUR_PATRIMOINE'],
+  },
+  {
+    code: 'GESTIONNAIRE',
+    libelle: 'Gestionnaire',
+    aide: 'Ajoute les biens, les affecte et fait les inventaires.',
+    profils: ['GESTIONNAIRE_PATRIMOINE'],
+  },
+  {
+    code: 'UTILISATEUR',
+    libelle: 'Simple utilisateur',
+    aide: 'Voit les biens, signe les remises et déclare une panne ou une perte.',
+    profils: ['DETENTEUR'],
+  },
+];
+
 type ModalMode = 'creer' | 'voir' | 'modifier' | null;
 type OngletListe = 'actifs' | 'corbeille';
 
@@ -48,6 +74,7 @@ export function Utilisateurs({
   peutCreer = false,
   peutGererAgents = false,
   peutApprouver = false,
+  modeAvance = false,
 }: Proprietes) {
   const { demander, dialogue } = useConfirmation();
   const [page, setPage] = useState<PageUtilisateur | null>(null);
@@ -59,6 +86,7 @@ export function Utilisateurs({
   const [onglet, setOnglet] = useState<OngletListe>('actifs');
   const [message, setMessage] = useState<string | null>(null);
   const [profilId, setProfilId] = useState('');
+  const [role, setRole] = useState<RoleSimple>('GESTIONNAIRE');
   const [modal, setModal] = useState<ModalMode>(null);
   const [modeAgent, setModeAgent] = useState<'existant' | 'nouveau'>('nouveau');
 
@@ -74,8 +102,8 @@ export function Utilisateurs({
   const [enCours, setEnCours] = useState(false);
   const photoFicheRef = useRef<HTMLInputElement>(null);
 
+  // Ne touche pas au message : rechargée après chaque action, elle effacerait sa confirmation.
   const charger = useCallback(async () => {
-    setMessage(null);
     try {
       const q = filtre.trim() ? `&q=${encodeURIComponent(filtre.trim())}` : '';
       const statuts =
@@ -124,7 +152,6 @@ export function Utilisateurs({
   }, [entiteId, peutCreer, modal]);
 
   async function chargerFiche(id: string): Promise<Utilisateur | null> {
-    setMessage(null);
     try {
       const u = await appeler<Utilisateur>(`/api/v1/utilisateurs/${id}`, { entiteId });
       setSelection(u);
@@ -237,21 +264,46 @@ export function Utilisateurs({
     });
   }
 
-  async function attribuerProfil(u: Utilisateur) {
-    if (!profilId) return;
-    setMessage(null);
-    try {
-      await appeler(`/api/v1/utilisateurs/${u.id}/profils`, {
+  /** Profils à donner : celui choisi en mode avancé, sinon ceux du rôle simple non encore attribués. */
+  function profilsAAttribuer(dejaAttribues: readonly (string | undefined)[] = []): string[] {
+    if (modeAvance) return profilId ? [profilId] : [];
+    return (ROLES.find((r) => r.code === role)?.profils ?? [])
+      .filter((code) => !dejaAttribues.includes(code))
+      .map((code) => {
+        const profil = profils.find((p) => p.code === code);
+        if (!profil) throw new Error('Profil absent du référentiel.');
+        return profil.id;
+      });
+  }
+
+  async function donnerProfils(utilisateurId: string, ids: readonly string[], motif: string) {
+    for (const id of ids) {
+      await appeler(`/api/v1/utilisateurs/${utilisateurId}/profils`, {
         entiteId,
         method: 'POST',
         corps: {
-          profilId,
+          profilId: id,
           perimetre: { entiteIds: [entiteId], inclureSousStructures: true },
           dateDebut: new Date().toISOString().slice(0, 10),
-          motif: 'Attribution depuis l’administration SIGP',
+          motif,
         },
       });
-      setMessage('Profil attribué.');
+    }
+  }
+
+  async function attribuerProfil(u: Utilisateur) {
+    setMessage(null);
+    try {
+      const enCoursOuActifs = (u.attributions ?? [])
+        .filter((a) => a.statut === 'ACTIVE' || a.statut === 'EN_ATTENTE_APPROBATION')
+        .map((a) => a.profilCode);
+      const ids = profilsAAttribuer(enCoursOuActifs);
+      if (ids.length === 0) {
+        if (!modeAvance) setMessage('Cette personne a déjà ce rôle.');
+        return;
+      }
+      await donnerProfils(u.id, ids, 'Attribution depuis l’administration SIGP');
+      setMessage(modeAvance ? 'Profil attribué.' : 'Rôle attribué.');
       await chargerFiche(u.id);
       await charger();
     } catch (erreur: unknown) {
@@ -283,6 +335,23 @@ export function Utilisateurs({
     } catch (erreur: unknown) {
       setMessage(erreur instanceof ErreurApi ? erreur.message : 'Décision impossible.');
     }
+  }
+
+  /** Mode simple : un rôle regroupe plusieurs profils, approuvés d'un seul geste. */
+  async function approuverRole(u: Utilisateur) {
+    setMessage(null);
+    let bilan = 'Rôle approuvé : il est actif dès maintenant.';
+    try {
+      for (const a of u.attributions ?? []) {
+        if (a.statut !== 'EN_ATTENTE_APPROBATION') continue;
+        await appeler(`/api/v1/attributions/${a.id}/approbation`, { entiteId, method: 'POST', corps: {} });
+      }
+    } catch (erreur: unknown) {
+      bilan = erreur instanceof ErreurApi ? erreur.message : 'Décision impossible.';
+    }
+    await chargerFiche(u.id);
+    await charger();
+    setMessage(bilan);
   }
 
   function choisirPhoto(fichier: File | null) {
@@ -339,7 +408,8 @@ export function Utilisateurs({
           entiteId,
           method: 'POST',
           corps: {
-            matricule: matricule.trim(),
+            // En mode simple, le numéro d'agent est attribué automatiquement.
+            matricule: modeAvance ? matricule.trim() : `AG-${Date.now().toString(36).toUpperCase()}`,
             nom: nom.trim(),
             prenoms: prenoms.trim(),
             structureId,
@@ -356,7 +426,8 @@ export function Utilisateurs({
         method: 'POST',
         corps: {
           agentId: cibleAgentId,
-          identifiant: identifiant.trim().toLowerCase(),
+          // En mode simple, on se connecte avec son e-mail.
+          identifiant: (modeAvance ? identifiant : email).trim().toLowerCase(),
           email: email.trim() || undefined,
           source: 'LOCAL',
         },
@@ -377,21 +448,15 @@ export function Utilisateurs({
         }
       }
 
-      if (profilId) {
-        try {
-          await appeler(`/api/v1/utilisateurs/${user.id}/profils`, {
-            entiteId,
-            method: 'POST',
-            corps: {
-              profilId,
-              perimetre: { entiteIds: [entiteId], inclureSousStructures: true },
-              dateDebut: new Date().toISOString().slice(0, 10),
-              motif: 'Attribution initiale à la création',
-            },
-          });
-        } catch {
-          avertissement += ' Le profil n’a pas pu être attribué : attribuez-le depuis la fiche.';
+      try {
+        await donnerProfils(user.id, profilsAAttribuer(), 'Attribution initiale à la création');
+        if (!modeAvance && role === 'ADMINISTRATEUR') {
+          avertissement += peutApprouver
+            ? ' Son rôle d’administrateur reste à approuver sur sa fiche, ci-dessous.'
+            : ' Son rôle d’administrateur doit être approuvé par un autre administrateur.';
         }
+      } catch {
+        avertissement += ' Le profil n’a pas pu être attribué : attribuez-le depuis la fiche.';
       }
 
       resetForm();
@@ -731,9 +796,9 @@ export function Utilisateurs({
             </dl>
 
             <section className="fiche-utilisateur-profils">
-              <h4>Profils attribués</h4>
+              <h4>{modeAvance ? 'Profils attribués' : 'Rôle'}</h4>
               {(selection.attributions ?? []).length === 0 ? (
-                <p className="etat">Aucun profil pour le moment.</p>
+                <p className="etat">{modeAvance ? 'Aucun profil' : 'Aucun rôle'} pour le moment.</p>
               ) : (
                 <ul className="chips-profils">
                   {(selection.attributions ?? []).map((a) => {
@@ -745,7 +810,7 @@ export function Utilisateurs({
                         <span className={`badge-attribution badge-attribution-${statut.ton}`}>
                           {statut.libelle}
                         </span>
-                        {peutApprouver && a.statut === 'EN_ATTENTE_APPROBATION' && (
+                        {modeAvance && peutApprouver && a.statut === 'EN_ATTENTE_APPROBATION' && (
                           <span className="attribution-actions">
                             <button
                               type="button"
@@ -768,6 +833,13 @@ export function Utilisateurs({
                   })}
                 </ul>
               )}
+              {!modeAvance &&
+                peutApprouver &&
+                (selection.attributions ?? []).some((a) => a.statut === 'EN_ATTENTE_APPROBATION') && (
+                  <button type="button" className="bouton" onClick={() => void approuverRole(selection)}>
+                    Approuver ce rôle
+                  </button>
+                )}
               {peutCreer && (
                 <form
                   className="formulaire formulaire-inline"
@@ -777,17 +849,27 @@ export function Utilisateurs({
                   }}
                 >
                   <label>
-                    Attribuer un profil
-                    <select value={profilId} onChange={(ev) => setProfilId(ev.target.value)}>
-                      {profils.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.libelle ?? p.code}
-                        </option>
-                      ))}
-                    </select>
+                    {modeAvance ? 'Attribuer un profil' : 'Donner un autre rôle'}
+                    {modeAvance ? (
+                      <select value={profilId} onChange={(ev) => setProfilId(ev.target.value)}>
+                        {profils.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.libelle ?? p.code}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <select value={role} onChange={(ev) => setRole(ev.target.value as RoleSimple)}>
+                        {ROLES.map((r) => (
+                          <option key={r.code} value={r.code}>
+                            {r.libelle}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </label>
-                  <button type="submit" className="bouton" disabled={!profilId}>
-                    Attribuer
+                  <button type="submit" className="bouton" disabled={modeAvance && !profilId}>
+                    {modeAvance ? 'Attribuer' : 'Donner'}
                   </button>
                 </form>
               )}
@@ -857,7 +939,11 @@ export function Utilisateurs({
         ouvert={modal === 'creer'}
         onFermer={fermerModal}
         titre="Nouvel utilisateur"
-        sousTitre="Agent + compte LOCAL + profil initial"
+        sousTitre={
+          modeAvance
+            ? 'Agent + compte LOCAL + profil initial'
+            : 'La personne recevra un e-mail pour choisir son mot de passe.'
+        }
         largeur="lg"
       >
         <form className="formulaire" onSubmit={(ev) => void creerCompte(ev)}>
@@ -885,41 +971,44 @@ export function Utilisateurs({
                 className={modeAgent === 'nouveau' ? 'actif' : undefined}
                 onClick={() => setModeAgent('nouveau')}
               >
-                Nouvel agent
+                {modeAvance ? 'Nouvel agent' : 'Nouvelle personne'}
               </button>
               <button
                 type="button"
                 className={modeAgent === 'existant' ? 'actif' : undefined}
                 onClick={() => setModeAgent('existant')}
               >
-                Agent existant
+                {modeAvance ? 'Agent existant' : 'Personne déjà enregistrée'}
               </button>
             </div>
           )}
 
           {modeAgent === 'existant' ? (
             <label>
-              Agent sans compte
+              {modeAvance ? 'Agent sans compte' : 'Personne sans compte'}
               <select value={agentId} onChange={(ev) => setAgentId(ev.target.value)} required>
                 <option value="">Choisir…</option>
                 {agentsSansCompte.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.matricule} — {a.prenoms} {a.nom}
+                    {modeAvance ? `${a.matricule} — ` : ''}
+                    {a.prenoms} {a.nom}
                   </option>
                 ))}
               </select>
             </label>
           ) : (
             <>
-              <label>
-                Matricule (ID)
-                <input
-                  value={matricule}
-                  onChange={(ev) => setMatricule(ev.target.value)}
-                  maxLength={30}
-                  required
-                />
-              </label>
+              {modeAvance && (
+                <label>
+                  Matricule (ID)
+                  <input
+                    value={matricule}
+                    onChange={(ev) => setMatricule(ev.target.value)}
+                    maxLength={30}
+                    required
+                  />
+                </label>
+              )}
               <label>
                 Nom
                 <input value={nom} onChange={(ev) => setNom(ev.target.value)} maxLength={100} required />
@@ -933,52 +1022,83 @@ export function Utilisateurs({
                   required
                 />
               </label>
-              <label>
-                Structure
-                <select value={structureId} onChange={(ev) => setStructureId(ev.target.value)} required>
-                  {structures.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.code} — {s.libelle}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {(modeAvance || structures.length > 1) && (
+                <label>
+                  {modeAvance ? 'Structure' : 'Service'}
+                  <select value={structureId} onChange={(ev) => setStructureId(ev.target.value)} required>
+                    {structures.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {modeAvance ? `${s.code} — ${s.libelle}` : s.libelle}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </>
           )}
 
-          <label>
-            Identifiant de connexion
-            <input
-              value={identifiant}
-              onChange={(ev) => setIdentifiant(ev.target.value)}
-              maxLength={100}
-              required
-            />
-          </label>
-          <p className="etat">
-            Un e-mail d’invitation permettra à la personne de choisir elle-même son mot de passe (aucun mot de
-            passe n’est attribué ici).
-          </p>
+          {modeAvance && (
+            <>
+              <label>
+                Identifiant de connexion
+                <input
+                  value={identifiant}
+                  onChange={(ev) => setIdentifiant(ev.target.value)}
+                  maxLength={100}
+                  required
+                />
+              </label>
+              <p className="etat">
+                Un e-mail d’invitation permettra à la personne de choisir elle-même son mot de passe (aucun
+                mot de passe n’est attribué ici).
+              </p>
+            </>
+          )}
           <label>
             E-mail
             <input
               type="email"
               value={email}
               onChange={(ev) => setEmail(ev.target.value)}
-              required={modeAgent === 'nouveau'}
+              required={modeAgent === 'nouveau' || !modeAvance}
             />
           </label>
-          <label>
-            Profil initial
-            <select value={profilId} onChange={(ev) => setProfilId(ev.target.value)}>
-              {profils.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.libelle ?? p.code}
-                </option>
+          {modeAvance ? (
+            <label>
+              Profil initial
+              <select value={profilId} onChange={(ev) => setProfilId(ev.target.value)}>
+                {profils.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.libelle ?? p.code}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <fieldset className="simple-choix">
+              <legend>Rôle</legend>
+              {ROLES.map((r) => (
+                <label key={r.code} className={role === r.code ? 'actif' : undefined}>
+                  <input
+                    type="radio"
+                    name="role-simple"
+                    checked={role === r.code}
+                    onChange={() => setRole(r.code)}
+                  />
+                  <span>
+                    <strong>{r.libelle}</strong>
+                    <small>{r.aide}</small>
+                  </span>
+                </label>
               ))}
-            </select>
-          </label>
-          <button type="submit" className="bouton" disabled={enCours}>
+            </fieldset>
+          )}
+          <button
+            type="submit"
+            className="bouton"
+            // Le service est choisi d'office : attendre qu'il soit chargé.
+            disabled={enCours || (modeAgent === 'nouveau' && !structureId)}
+          >
             {enCours ? 'Création…' : 'Créer le compte'}
           </button>
         </form>

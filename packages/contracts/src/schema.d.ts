@@ -8196,6 +8196,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/demarrage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Avancement du guide de demarrage de l'espace
+         * @description Nombre de lieux, biens, comptes et etiquettes de l'espace, et d'autres personnes pouvant valider.
+         */
+        get: operations["lireEtatDemarrage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/demarrage/validation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choisir la validation simple ou controlee
+         * @description Simple : mouvements internes et inventaires validables par leur auteur, sans signature a attendre. Controlee : separation des taches (RG-DRT-01). Sorties, comptabilite et habilitations non concernees.
+         */
+        put: operations["reglerValidationSimple"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/demarrage/lieux": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Creer un lieu (niveau LOCAL) a partir de son seul nom
+         * @description Le pays et le site exiges par la hierarchie sont repris s'ils existent, sinon crees.
+         */
+        post: operations["ajouterLieuSimple"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/biens/ajout-simple": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ajouter en une etape un bien deja en possession de l'organisation
+         * @description Cree un bien en service (mode REPRISE_INITIALE), son code et son plan d'amortissement d'apres la categorie, avec le cumul deja couru. Aucune ecriture d'achat. Trace et signale aux valideurs des entrees.
+         */
+        post: operations["ajouterBienSimple"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/demandes-equipement": {
         parameters: {
             query?: never;
@@ -8714,6 +8794,35 @@ export interface components {
             avis: components["schemas"]["AvisCommission"];
             modeRecommande?: components["schemas"]["ModeSortie"];
             justification: string;
+        };
+        EtatDemarrage: {
+            nbLieux: number;
+            nbBiens: number;
+            nbUtilisateurs: number;
+            nbEtiquettes: number;
+            /** @description Autres personnes pouvant valider une affectation (separation des taches). */
+            nbAutresValideurs: number;
+            /** @description Vrai si l'auteur d'un mouvement interne ou d'un inventaire peut le valider lui-meme. */
+            validationSimple: boolean;
+        };
+        DemandeAjoutSimple: {
+            libelle: string;
+            /** Format: uuid */
+            categorieId: string;
+            /** Format: uuid */
+            localisationId: string;
+            /** @description Valeur d'achat en devise de tenue ; absente si inconnue (bien a valoriser). */
+            valeur?: string;
+            /** Format: date */
+            date: string;
+        };
+        BienAjoute: {
+            /** Format: uuid */
+            id: string;
+            codeBien: string;
+            libelle: string;
+            valeurOrigine: string;
+            aValoriser: boolean;
         };
         /** @description Fiche d'un bien (agrégat Bien) */
         Bien: {
@@ -34019,6 +34128,115 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    lireEtatDemarrage: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entité de travail, transmise explicitement à chaque requête (US-007). Jamais déduite de la session ; hors périmètre → 403 ENTITE_DE_TRAVAIL_NON_AUTORISEE. */
+                "X-Entite-Id": components["parameters"]["XEntiteId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Avancement */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EtatDemarrage"];
+                };
+            };
+        };
+    };
+    reglerValidationSimple: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entité de travail, transmise explicitement à chaque requête (US-007). Jamais déduite de la session ; hors périmètre → 403 ENTITE_DE_TRAVAIL_NON_AUTORISEE. */
+                "X-Entite-Id": components["parameters"]["XEntiteId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    simple: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Etat a jour */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EtatDemarrage"];
+                };
+            };
+        };
+    };
+    ajouterLieuSimple: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entité de travail, transmise explicitement à chaque requête (US-007). Jamais déduite de la session ; hors périmètre → 403 ENTITE_DE_TRAVAIL_NON_AUTORISEE. */
+                "X-Entite-Id": components["parameters"]["XEntiteId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    libelle: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Lieu cree */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Localisation"];
+                };
+            };
+        };
+    };
+    ajouterBienSimple: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entité de travail, transmise explicitement à chaque requête (US-007). Jamais déduite de la session ; hors périmètre → 403 ENTITE_DE_TRAVAIL_NON_AUTORISEE. */
+                "X-Entite-Id": components["parameters"]["XEntiteId"];
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DemandeAjoutSimple"];
+            };
+        };
+        responses: {
+            /** @description Bien ajoute */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BienAjoute"];
+                };
             };
         };
     };

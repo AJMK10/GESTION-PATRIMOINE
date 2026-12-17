@@ -27,6 +27,7 @@ import type { PoolClient } from 'pg';
 import { type ContexteTrace, JournalService } from '../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
+import { estEnValidationSimple } from '../socle/validation-simple.js';
 
 /** Campagnes d'inventaire (US-070 T1). */
 @Injectable()
@@ -529,7 +530,8 @@ export class CampagnesService {
             'Seule une campagne en préparation s’ouvre.',
           );
         }
-        if (String(campagne.initie_par) === utilisateurId) {
+        const sansControle = String(campagne.initie_par) === utilisateurId;
+        if (sansControle && !(await estEnValidationSimple(client, entiteId))) {
           throw new ErreurMetier('SEPARATION_DES_TACHES', 'Le créateur ne peut pas ouvrir la campagne.', {
             regle: 'RG-DRT-01',
           });
@@ -590,9 +592,10 @@ export class CampagnesService {
         await client.query(
           `UPDATE inventaire.campagne
            SET statut = 'OUVERTE', ouvert_par = $2, ouvert_le = now(), instantane_pris_le = now(),
-               nb_biens_theoriques = $3, modifie_par = $2, modifie_le = now(), version = version + 1
+               nb_biens_theoriques = $3, sans_controle = sans_controle OR $4,
+               modifie_par = $2, modifie_le = now(), version = version + 1
            WHERE id = $1`,
-          [campagneId, utilisateurId, nbBiens],
+          [campagneId, utilisateurId, nbBiens, sansControle],
         );
 
         const resultat = { campagneId, nombreBiens: nbBiens };
@@ -933,7 +936,9 @@ export class CampagnesService {
         if (String(campagne['statut']) !== 'RAPPROCHEMENT') {
           throw new ErreurMetier('CAMPAGNE_STATUT_INCOMPATIBLE', 'Campagne hors statut Rapprochement.');
         }
-        if (String(campagne['initie_par']) === utilisateurId) {
+        const sansControle = String(campagne['initie_par']) === utilisateurId;
+        const simple = await estEnValidationSimple(client, entiteId);
+        if (sansControle && !simple) {
           throw new ErreurMetier('SEPARATION_DES_TACHES', 'Le créateur ne peut pas valider la campagne.', {
             regle: 'RG-DRT-01',
           });
@@ -995,9 +1000,10 @@ export class CampagnesService {
         await client.query(
           `UPDATE inventaire.campagne
            SET statut = 'VALIDEE', valide_par = $2, valide_le = now(), pv_document_id = $3,
+               sans_controle = sans_controle OR $4,
                modifie_par = $2, modifie_le = now(), version = version + 1
            WHERE id = $1`,
-          [campagneId, utilisateurId, pvId],
+          [campagneId, utilisateurId, pvId, sansControle],
         );
 
         const signatures = await client.query<{ n: string; manquantes: string }>(
@@ -1007,7 +1013,8 @@ export class CampagnesService {
           [campagneId],
         );
         const nbMembres = Number(signatures.rows[0]?.n ?? 0);
-        const manquantes = Number(signatures.rows[0]?.manquantes ?? 0);
+        // Validation simple : aucune signature de commission à attendre (V066).
+        const manquantes = simple ? 0 : Number(signatures.rows[0]?.manquantes ?? 0);
         // Aucune commission ou déjà entièrement signée → clôture immédiate (compat démo).
         if (nbMembres === 0 || manquantes === 0) {
           await client.query(

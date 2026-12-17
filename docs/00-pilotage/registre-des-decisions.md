@@ -29,7 +29,7 @@
 | Q-06 | Périodicité | Périodes mensuelles ; clôture mensuelle = verrouillage des mouvements à impact comptable ; traitement de dotation lançable par mois, trimestre ou année ; clôture annuelle = gel des dotations | MOE | DAF |
 | Q-07 | Périmètre du lot 1 | Proposition MOE retenue (REF, ACQ, MVT, INV, CPT, PIL, SOR, WKF, ADM, sécurité ; MNT/AUTO/IMMO en L2) | MOA | — |
 | Q-08 | Plans multiples | Plans comptable et fiscal + dérogatoires en L1 ; IFRS en L3 ; modèle multi-plans dès L1 | MOA | — |
-| Q-09 | Séparation des tâches | Non désactivable pour toute pièce à impact patrimonial ou comptable | MOA | — |
+| Q-09 | Séparation des tâches | Non désactivable pour les sorties, la comptabilité, les habilitations et les transferts entre entités ; au choix de chaque entité pour les mouvements internes et les inventaires (révisé le 17/12/2026, V066) | MOA | — |
 | Q-10 | Immobilisation en cours | Agrégat `ImmobilisationEnCours` distinct ; fiches biens créées à la mise en service (totale ou partielle) ; non amortie (RG-CPT-06) | MOE | DAF |
 | Q-11 | Statut avant PV de réforme | « Proposé à la réforme » jusqu'au PV approuvé ; rejet ou avis « réaffecter / réparer » ⇒ retour au statut antérieur (mémorisé) | MOE | MOA |
 | Q-12 | Réception → service direct | Interdit (CDC) ; parcours enchaîné dans l'interface (réception, étiquetage, affectation) | MOE | — |

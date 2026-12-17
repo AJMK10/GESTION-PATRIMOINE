@@ -28,6 +28,7 @@ import { LIBELLES_REGIME, libelleStatutBien } from './cycle-de-vie.js';
 import { ApercuDocument, type DocumentGenere } from './document-imprimable.js';
 import { EtiquetteVisuel } from './etiquette-visuel.js';
 import { BoutonIcone } from './icones.js';
+import { ImprimerExporter } from './imprimer-exporter.js';
 import { AlerteFlash } from './flash.js';
 import { Modal } from './modal.js';
 import { DetteLocativeBien } from './dette-locative-bien.js';
@@ -55,6 +56,14 @@ interface Proprietes {
   /** Filtres issus du tableau de bord (`statut`, `sansDetenteur`). */
   filtresInitiaux?: Record<string, string>;
   onNaviguer?: (vue: string, filtres?: Record<string, string>) => void;
+  /** Faux : seuls les onglets courants de la fiche sont montrés. */
+  modeAvance?: boolean;
+  peutAjouter?: boolean;
+  peutSignaler?: boolean;
+  peutSortir?: boolean;
+  peutProduireEtats?: boolean;
+  /** Vrai s'il existe des opérations à proposer dans « Autres opérations ». */
+  autresOperations?: boolean;
   peutRattacher?: boolean;
   peutCreerDecomposition?: boolean;
   peutValiderDecomposition?: boolean;
@@ -89,6 +98,20 @@ type Onglet =
   | 'historique'
   | 'maintenance';
 
+/** Onglets réservés au mode avancé ; ouverts par un lien direct, ils restent affichés. */
+const ONGLETS_AVANCES: readonly Onglet[] = ['composants', 'decomposition', 'eclatement'];
+
+const LIBELLES_ETIQUETAGE: Record<string, string> = {
+  NON_IMPRIMEE: 'À étiqueter',
+  IMPRIMEE: 'Étiquette à coller',
+  CONFIRMEE: 'Étiqueté',
+  SANS_ETIQUETTE: 'Étiquette non requise',
+};
+
+function libelleEtiquetage(statut?: string | null): string {
+  return LIBELLES_ETIQUETAGE[statut ?? 'NON_IMPRIMEE'] ?? statut ?? '';
+}
+
 /** Même identifiant que la rubrique Étiquetage (US-023) : code bien. */
 function codePourEtiquette(b: Pick<Bien, 'codeBien'> | BienResume): string {
   return b.codeBien;
@@ -115,6 +138,12 @@ const STATUTS = [
 
 /** Liste et fiche biens — US-027 / US-028 / US-025 / US-029 / US-040. */
 export function Biens({
+  modeAvance = true,
+  peutAjouter = false,
+  peutSignaler = false,
+  peutSortir = false,
+  peutProduireEtats = false,
+  autresOperations = false,
   entiteId,
   peutLireSubventions = false,
   peutGererSubventions = false,
@@ -139,6 +168,7 @@ export function Biens({
   peutConfirmerEtiquette = false,
 }: Proprietes) {
   const [page, setPage] = useState<PageBienResume | null>(null);
+  const [exportOuvert, setExportOuvert] = useState(false);
   const [q, setQ] = useState('');
   const [statut, setStatut] = useState(filtresInitiaux?.statut ?? '');
   const [sansDetenteur, setSansDetenteur] = useState(
@@ -1049,20 +1079,58 @@ export function Biens({
     selection.statut !== 'SORTI' &&
     !pieces.some((p) => p.statut === 'BROUILLON' || p.statut === 'SOUMISE' || p.statut === 'EN_VALIDATION');
 
+  const deplacable = selection?.statut === 'EN_SERVICE' || selection?.statut === 'EN_STOCK';
+  const actionsFiche: { vue: string; titre: string; sous: string }[] = onNaviguer
+    ? [
+        ...(peutCreerMouvement && deplacable
+          ? [
+              { vue: 'affecter-bien', titre: 'Affecter', sous: 'À une personne, un service, un lieu' },
+              { vue: 'deplacer-bien', titre: 'Déplacer', sous: 'Changer de lieu' },
+            ]
+          : []),
+        ...(peutCreerMouvement && selection?.statut === 'EN_SERVICE' && selection.detenteur
+          ? [{ vue: 'reprendre-bien', titre: 'Reprendre', sous: 'Le bien est rendu' }]
+          : []),
+        ...(peutSignaler && deplacable
+          ? [{ vue: 'declarer', titre: 'Signaler', sous: 'Panne, perte ou vol' }]
+          : []),
+        ...(peutSortir && deplacable
+          ? [{ vue: 'dossiers-sortie', titre: 'Sortir', sous: 'Vendre, donner ou jeter' }]
+          : []),
+      ]
+    : [];
+  const ongletVisible = (o: Onglet) => modeAvance || onglet === o || !ONGLETS_AVANCES.includes(o);
+
   return (
     <section className="organisation">
       <div className="page-header">
         <div>
           <h1>Biens</h1>
           <p className="etat">
-            Consultez le parc, ouvrez une fiche, ses composants et ses documents. Les biens sont créés par les
-            réceptions, la reprise de l’existant ou les immobilisations en cours.
+            {selection
+              ? 'Choisissez ce que vous voulez faire avec ce bien.'
+              : 'Cliquez sur un bien pour agir dessus.'}
           </p>
         </div>
         <div className="page-actions" style={{ marginBottom: 0 }}>
-          {!selection && peutExporter && (
+          {!selection && autresOperations && (
+            <button type="button" className="lien" onClick={() => onNaviguer?.('mouvements')}>
+              Autres opérations
+            </button>
+          )}
+          {!selection && peutExporter && !peutProduireEtats && (
             <button type="button" className="bouton bouton-secondaire" onClick={() => void exporterCsv()}>
               Export CSV
+            </button>
+          )}
+          {!selection && peutProduireEtats && (
+            <button type="button" className="bouton bouton-secondaire" onClick={() => setExportOuvert(true)}>
+              Imprimer / Exporter
+            </button>
+          )}
+          {!selection && peutAjouter && (
+            <button type="button" className="bouton" onClick={() => onNaviguer?.('ajouter-bien')}>
+              Ajouter un bien
             </button>
           )}
           {selection && (
@@ -1073,12 +1141,18 @@ export function Biens({
         </div>
       </div>
       <AlerteFlash message={message} />
+      <ImprimerExporter
+        entiteId={entiteId}
+        ouvert={exportOuvert}
+        onFermer={() => setExportOuvert(false)}
+        onTousLesRapports={onNaviguer ? () => onNaviguer('rapports') : undefined}
+      />
 
       {!selection && (
         <div className="ak-card">
           <div className="ak-card-header">
             <div>
-              <h2>Inventaire</h2>
+              <h2>Tous les biens</h2>
               <p>{page ? `${page.total ?? elements.length} bien(s)` : 'Chargement…'}</p>
             </div>
             <form
@@ -1107,7 +1181,7 @@ export function Biens({
                   checked={sansDetenteur}
                   onChange={(e) => setSansDetenteur(e.target.checked)}
                 />
-                Sans détenteur
+                {modeAvance ? 'Sans détenteur' : 'Sans responsable'}
               </label>
               <button type="submit" className="bouton bouton-secondaire">
                 Filtrer
@@ -1121,20 +1195,24 @@ export function Biens({
               <div className="empty-state">
                 <strong>Aucun bien</strong>
                 <span>
-                  Aucun bien pour ces critères. Les biens sont créés via Réceptions, Reprise initiale ou
-                  Immobilisations en cours — puis rattachables aux contrats.
+                  Aucun bien pour ces critères. Ajoutez-en un, ou importez votre liste depuis Excel (CSV) dans
+                  Réglages.
                 </span>
               </div>
             ) : (
               <table className="tableau tableau-hover etiquetage-table">
                 <thead>
                   <tr>
-                    <th>Code / étiquette</th>
-                    <th>QR</th>
-                    <th>Code-barres</th>
-                    <th>Libellé</th>
+                    <th>{modeAvance ? 'Code / étiquette' : 'Code'}</th>
+                    {modeAvance && (
+                      <>
+                        <th>QR</th>
+                        <th>Code-barres</th>
+                      </>
+                    )}
+                    <th>{modeAvance ? 'Libellé' : 'Nom'}</th>
                     <th>Catégorie</th>
-                    <th>Localisation</th>
+                    <th>{modeAvance ? 'Localisation' : 'Lieu'}</th>
                     <th>Statut</th>
                     <th>Étiquetage</th>
                   </tr>
@@ -1147,12 +1225,16 @@ export function Biens({
                         <td>
                           <code>{code}</code>
                         </td>
-                        <td className="etiquette-cell" onClick={(e) => e.stopPropagation()}>
-                          <EtiquetteVisuel code={code} mode="qr" taille="compact" />
-                        </td>
-                        <td className="etiquette-cell" onClick={(e) => e.stopPropagation()}>
-                          <EtiquetteVisuel code={code} mode="code128" taille="compact" />
-                        </td>
+                        {modeAvance && (
+                          <>
+                            <td className="etiquette-cell" onClick={(e) => e.stopPropagation()}>
+                              <EtiquetteVisuel code={code} mode="qr" taille="compact" />
+                            </td>
+                            <td className="etiquette-cell" onClick={(e) => e.stopPropagation()}>
+                              <EtiquetteVisuel code={code} mode="code128" taille="compact" />
+                            </td>
+                          </>
+                        )}
                         <td>{b.libelle}</td>
                         <td>{b.categorie?.libelle ?? b.categorie?.code ?? '—'}</td>
                         <td>{b.localisation?.libelle ?? b.localisation?.code ?? '—'}</td>
@@ -1165,7 +1247,7 @@ export function Biens({
                               b.statutEtiquetage === 'CONFIRMEE' ? 'badge badge-ok' : 'badge badge-warn'
                             }
                           >
-                            {b.statutEtiquetage ?? 'NON_IMPRIMEE'}
+                            {libelleEtiquetage(b.statutEtiquetage)}
                           </span>
                         </td>
                       </tr>
@@ -1183,18 +1265,19 @@ export function Biens({
           <div className="ak-card-header">
             <div>
               <h2>
-                <code>{selection.codeBien}</code>{' '}
+                {modeAvance ? <code>{selection.codeBien}</code> : selection.libelle}{' '}
                 <span className="badge">{libelleStatutBien(selection.statut)}</span>{' '}
                 <span
                   className={
                     selection.statutEtiquetage === 'CONFIRMEE' ? 'badge badge-ok' : 'badge badge-warn'
                   }
                 >
-                  {selection.statutEtiquetage ?? 'NON_IMPRIMEE'}
+                  {libelleEtiquetage(selection.statutEtiquetage)}
                 </span>
               </h2>
               <p>
-                {selection.libelle} · {selection.valeurOrigine} {selection.devise}
+                {modeAvance ? selection.libelle : selection.codeBien} ·{' '}
+                {Number(selection.valeurOrigine).toLocaleString('fr-FR')} {selection.devise}
               </p>
             </div>
             <div className="fiche-etiquette-apercu" aria-label="Aperçu étiquette">
@@ -1203,6 +1286,20 @@ export function Biens({
             </div>
           </div>
           <div className="ak-card-body">
+            {actionsFiche.length > 0 && (
+              <nav className="fiche-actions" aria-label="Que faire avec ce bien ?">
+                {actionsFiche.map((a) => (
+                  <button
+                    key={a.vue}
+                    type="button"
+                    onClick={() => onNaviguer?.(a.vue, { bienId: selection.id })}
+                  >
+                    <strong>{a.titre}</strong>
+                    <small>{a.sous}</small>
+                  </button>
+                ))}
+              </nav>
+            )}
             <div className="onglets">
               <button
                 type="button"
@@ -1225,27 +1322,33 @@ export function Biens({
               >
                 Localisation
               </button>
-              <button
-                type="button"
-                className={onglet === 'composants' ? 'actif' : undefined}
-                onClick={() => setOnglet('composants')}
-              >
-                Composants
-              </button>
-              <button
-                type="button"
-                className={onglet === 'decomposition' ? 'actif' : undefined}
-                onClick={() => setOnglet('decomposition')}
-              >
-                Décomposition
-              </button>
-              <button
-                type="button"
-                className={onglet === 'eclatement' ? 'actif' : undefined}
-                onClick={() => setOnglet('eclatement')}
-              >
-                Éclatement
-              </button>
+              {ongletVisible('composants') && (
+                <button
+                  type="button"
+                  className={onglet === 'composants' ? 'actif' : undefined}
+                  onClick={() => setOnglet('composants')}
+                >
+                  Composants
+                </button>
+              )}
+              {ongletVisible('decomposition') && (
+                <button
+                  type="button"
+                  className={onglet === 'decomposition' ? 'actif' : undefined}
+                  onClick={() => setOnglet('decomposition')}
+                >
+                  Décomposition
+                </button>
+              )}
+              {ongletVisible('eclatement') && (
+                <button
+                  type="button"
+                  className={onglet === 'eclatement' ? 'actif' : undefined}
+                  onClick={() => setOnglet('eclatement')}
+                >
+                  Éclatement
+                </button>
+              )}
               <button
                 type="button"
                 className={onglet === 'documents' ? 'actif' : undefined}
@@ -1300,10 +1403,12 @@ export function Biens({
             {onglet === 'identification' && (
               <>
                 <dl className="fiche-dl">
-                  <div>
-                    <dt>Nature</dt>
-                    <dd>{selection.nature}</dd>
-                  </div>
+                  {modeAvance && (
+                    <div>
+                      <dt>Nature</dt>
+                      <dd>{selection.nature}</dd>
+                    </div>
+                  )}
                   <div>
                     <dt>Catégorie</dt>
                     <dd>{selection.categorie?.libelle ?? selection.categorie?.code ?? '—'}</dd>
@@ -1320,78 +1425,59 @@ export function Biens({
                     <dt>N° de série</dt>
                     <dd>{selection.numeroSerie ?? '—'}</dd>
                   </div>
-                  <div>
-                    <dt>Domanialité</dt>
-                    <dd>
-                      {selection.domaine === 'PUBLIC'
-                        ? 'Domaine public (inaliénable)'
-                        : selection.domaine === 'PRIVE'
-                          ? 'Domaine privé'
-                          : 'Non qualifiée'}
-                      {selection.declassement && (
-                        <span className="muted">
-                          {' '}
-                          · déclassé par l’acte {selection.declassement.acteReference} du{' '}
-                          {new Date(selection.declassement.dateActe).toLocaleDateString('fr-FR')}
-                        </span>
-                      )}
-                      {selection.domaine === 'PUBLIC' && peutDeclasser && selection.statut !== 'SORTI' && (
-                        <>
-                          {' '}
-                          <button
-                            type="button"
-                            className="lien-inline"
-                            onClick={() =>
-                              setDeclassement({
-                                acte: '',
-                                date: new Date().toISOString().slice(0, 10),
-                                motif: '',
-                              })
-                            }
-                          >
-                            Déclasser…
-                          </button>
-                        </>
-                      )}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Régime de détention</dt>
-                    <dd>
-                      {LIBELLES_REGIME[selection.regimeDetention ?? 'PROPRIETE']}
-                      {selection.optionLevee && (
-                        <span className="muted">
-                          {' '}
-                          · option levée le {new Date(selection.optionLevee.date).toLocaleDateString(
-                            'fr-FR',
-                          )}{' '}
-                          ({selection.optionLevee.reference})
-                        </span>
-                      )}
-                      {peutGererRegime && selection.statut !== 'SORTI' && (
-                        <>
-                          {selection.regimeDetention === 'CREDIT_BAIL' && (
-                            <>
-                              {' '}
-                              <button
-                                type="button"
-                                className="lien-inline"
-                                onClick={() =>
-                                  setActionRegime({
-                                    type: 'LEVEE',
-                                    date: new Date().toISOString().slice(0, 10),
-                                    reference: '',
-                                    prix: '',
-                                    motif: '',
-                                  })
-                                }
-                              >
-                                Lever l’option…
-                              </button>
-                            </>
-                          )}
-                          {selection.regimeDetention !== 'PROPRIETE' &&
-                            (selection.statut === 'EN_SERVICE' || selection.statut === 'EN_STOCK') && (
+                  {modeAvance && (
+                    <div>
+                      <dt>Domanialité</dt>
+                      <dd>
+                        {selection.domaine === 'PUBLIC'
+                          ? 'Domaine public (inaliénable)'
+                          : selection.domaine === 'PRIVE'
+                            ? 'Domaine privé'
+                            : 'Non qualifiée'}
+                        {selection.declassement && (
+                          <span className="muted">
+                            {' '}
+                            · déclassé par l’acte {selection.declassement.acteReference} du{' '}
+                            {new Date(selection.declassement.dateActe).toLocaleDateString('fr-FR')}
+                          </span>
+                        )}
+                        {selection.domaine === 'PUBLIC' && peutDeclasser && selection.statut !== 'SORTI' && (
+                          <>
+                            {' '}
+                            <button
+                              type="button"
+                              className="lien-inline"
+                              onClick={() =>
+                                setDeclassement({
+                                  acte: '',
+                                  date: new Date().toISOString().slice(0, 10),
+                                  motif: '',
+                                })
+                              }
+                            >
+                              Déclasser…
+                            </button>
+                          </>
+                        )}
+                      </dd>
+                    </div>
+                  )}
+                  {modeAvance && (
+                    <div>
+                      <dt>Régime de détention</dt>
+                      <dd>
+                        {LIBELLES_REGIME[selection.regimeDetention ?? 'PROPRIETE']}
+                        {selection.optionLevee && (
+                          <span className="muted">
+                            {' '}
+                            · option levée le{' '}
+                            {new Date(selection.optionLevee.date).toLocaleDateString('fr-FR')} (
+                            {selection.optionLevee.reference})
+                          </span>
+                        )}
+                        {peutGererRegime && selection.statut !== 'SORTI' && (
+                          <>
+                            {selection.regimeDetention === 'CREDIT_BAIL' && (
                               <>
                                 {' '}
                                 <button
@@ -1399,7 +1485,7 @@ export function Biens({
                                   className="lien-inline"
                                   onClick={() =>
                                     setActionRegime({
-                                      type: 'RESTITUTION',
+                                      type: 'LEVEE',
                                       date: new Date().toISOString().slice(0, 10),
                                       reference: '',
                                       prix: '',
@@ -1407,22 +1493,46 @@ export function Biens({
                                     })
                                   }
                                 >
-                                  Restituer…
+                                  Lever l’option…
                                 </button>
                               </>
                             )}
-                        </>
-                      )}
-                    </dd>
-                  </div>
+                            {selection.regimeDetention !== 'PROPRIETE' &&
+                              (selection.statut === 'EN_SERVICE' || selection.statut === 'EN_STOCK') && (
+                                <>
+                                  {' '}
+                                  <button
+                                    type="button"
+                                    className="lien-inline"
+                                    onClick={() =>
+                                      setActionRegime({
+                                        type: 'RESTITUTION',
+                                        date: new Date().toISOString().slice(0, 10),
+                                        reference: '',
+                                        prix: '',
+                                        motif: '',
+                                      })
+                                    }
+                                  >
+                                    Restituer…
+                                  </button>
+                                </>
+                              )}
+                          </>
+                        )}
+                      </dd>
+                    </div>
+                  )}
                   <div>
                     <dt>Quantité</dt>
                     <dd>{selection.quantite}</dd>
                   </div>
-                  <div>
-                    <dt>Mode d’entrée</dt>
-                    <dd>{selection.modeEntree}</dd>
-                  </div>
+                  {modeAvance && (
+                    <div>
+                      <dt>Mode d’entrée</dt>
+                      <dd>{selection.modeEntree}</dd>
+                    </div>
+                  )}
                   <div>
                     <dt>Date d’acquisition</dt>
                     <dd>{selection.dateAcquisition}</dd>
@@ -1446,48 +1556,56 @@ export function Biens({
                         : '—'}
                     </dd>
                   </div>
-                  <div>
-                    <dt>Étiquetage</dt>
-                    <dd>
-                      {selection.statutEtiquetage ?? '—'}
-                      {selection.identifiantEtiquette ? ` · ${selection.identifiantEtiquette}` : ''}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Criticité</dt>
-                    <dd>{selection.criticite ?? '—'}</dd>
-                  </div>
-                  <div>
-                    <dt>Parent</dt>
-                    <dd>{selection.bienParentId ? 'Oui (composant / accessoire)' : '—'}</dd>
-                  </div>
+                  {modeAvance && (
+                    <div>
+                      <dt>Étiquetage</dt>
+                      <dd>
+                        {selection.statutEtiquetage ?? '—'}
+                        {selection.identifiantEtiquette ? ` · ${selection.identifiantEtiquette}` : ''}
+                      </dd>
+                    </div>
+                  )}
+                  {modeAvance && (
+                    <div>
+                      <dt>Criticité</dt>
+                      <dd>{selection.criticite ?? '—'}</dd>
+                    </div>
+                  )}
+                  {modeAvance && (
+                    <div>
+                      <dt>Parent</dt>
+                      <dd>{selection.bienParentId ? 'Oui (composant / accessoire)' : '—'}</dd>
+                    </div>
+                  )}
                 </dl>
 
-                <div className="bloc-etiquette-inline">
-                  <h3>Étiquette du bien</h3>
-                  <div className="etiquette-apercu">
-                    <EtiquetteVisuel code={codePourEtiquette(selection)} taille="grand" mode="les-deux" />
-                    <p className="aide">
-                      Contenu encodé : <code>{codePourEtiquette(selection)}</code>
-                      <br />
-                      Identique à la rubrique Étiquetage (QR + Code128).
-                      {selection.statut !== 'SORTI' && (
-                        <>
-                          <br />
-                          Voir l’onglet{' '}
-                          <button
-                            type="button"
-                            className="lien-inline"
-                            onClick={() => setOnglet('etiquetage')}
-                          >
-                            Étiquette
-                          </button>{' '}
-                          pour imprimer / confirmer.
-                        </>
-                      )}
-                    </p>
+                {modeAvance && (
+                  <div className="bloc-etiquette-inline">
+                    <h3>Étiquette du bien</h3>
+                    <div className="etiquette-apercu">
+                      <EtiquetteVisuel code={codePourEtiquette(selection)} taille="grand" mode="les-deux" />
+                      <p className="aide">
+                        Contenu encodé : <code>{codePourEtiquette(selection)}</code>
+                        <br />
+                        Identique à la rubrique Étiquetage (QR + Code128).
+                        {selection.statut !== 'SORTI' && (
+                          <>
+                            <br />
+                            Voir l’onglet{' '}
+                            <button
+                              type="button"
+                              className="lien-inline"
+                              onClick={() => setOnglet('etiquetage')}
+                            >
+                              Étiquette
+                            </button>{' '}
+                            pour imprimer / confirmer.
+                          </>
+                        )}
+                      </p>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {peutModifier && selection.statut !== 'SORTI' && (
                   <form
@@ -1498,9 +1616,9 @@ export function Biens({
                       void enregistrerDescriptif();
                     }}
                   >
-                    <h3>Modifier les champs libres</h3>
+                    <h3>{modeAvance ? 'Modifier les champs libres' : 'Modifier'}</h3>
                     <label>
-                      Libellé
+                      {modeAvance ? 'Libellé' : 'Nom'}
                       <input value={libelleEdit} onChange={(e) => setLibelleEdit(e.target.value)} required />
                     </label>
                     <label>
@@ -1515,30 +1633,32 @@ export function Biens({
                       N° de série
                       <input value={numeroSerieEdit} onChange={(e) => setNumeroSerieEdit(e.target.value)} />
                     </label>
-                    <label>
-                      Domanialité (organismes publics)
-                      <select
-                        value={domaineEdit}
-                        onChange={(e) => setDomaineEdit(e.target.value as '' | 'PUBLIC' | 'PRIVE')}
-                        disabled={selection.domaine === 'PUBLIC'}
-                        title={
-                          selection.domaine === 'PUBLIC'
-                            ? 'Un bien du domaine public n’en sort que par un acte de déclassement.'
-                            : undefined
-                        }
-                      >
-                        <option value="">Non qualifiée</option>
-                        <option value="PUBLIC">Domaine public (inaliénable)</option>
-                        <option value="PRIVE">Domaine privé</option>
-                      </select>
-                    </label>
+                    {modeAvance && (
+                      <label>
+                        Domanialité (organismes publics)
+                        <select
+                          value={domaineEdit}
+                          onChange={(e) => setDomaineEdit(e.target.value as '' | 'PUBLIC' | 'PRIVE')}
+                          disabled={selection.domaine === 'PUBLIC'}
+                          title={
+                            selection.domaine === 'PUBLIC'
+                              ? 'Un bien du domaine public n’en sort que par un acte de déclassement.'
+                              : undefined
+                          }
+                        >
+                          <option value="">Non qualifiée</option>
+                          <option value="PUBLIC">Domaine public (inaliénable)</option>
+                          <option value="PRIVE">Domaine privé</option>
+                        </select>
+                      </label>
+                    )}
                     <button type="submit" className="bouton" disabled={enCours}>
                       Enregistrer
                     </button>
                   </form>
                 )}
 
-                {peutCreerCorrection && selection.statut !== 'SORTI' && (
+                {modeAvance && peutCreerCorrection && selection.statut !== 'SORTI' && (
                   <form
                     className="formulaire"
                     style={{ marginTop: '1.25rem' }}
@@ -1637,7 +1757,7 @@ export function Biens({
                             selection.statutEtiquetage === 'CONFIRMEE' ? 'badge badge-ok' : 'badge badge-warn'
                           }
                         >
-                          {selection.statutEtiquetage ?? 'NON_IMPRIMEE'}
+                          {libelleEtiquetage(selection.statutEtiquetage)}
                         </span>
                       </dd>
                     </div>
@@ -2452,7 +2572,7 @@ export function Biens({
                         className="bouton bouton-secondaire"
                         onClick={() => onNaviguer('dotations')}
                       >
-                        Dotations
+                        Amortissements
                       </button>
                     </>
                   ) : (

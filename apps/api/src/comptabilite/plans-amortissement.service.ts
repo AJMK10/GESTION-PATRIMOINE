@@ -12,6 +12,7 @@ import { ErreurMetier } from '@sigp/shared-kernel';
 import type { PoolClient } from 'pg';
 
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
+import { cumulAvantReprise } from './cumul-reprise.js';
 
 const PLAN_SIMULE = '00000000-0000-0000-0000-000000000099';
 
@@ -76,6 +77,8 @@ export class PlansAmortissementService {
     bienId: string,
     dateDebut: string,
     utilisateurId: string,
+    /** Bien déjà en service avant son enregistrement : la première dotation ne part que de cette date. */
+    reprise?: { premiereDotation: string },
   ): Promise<void> {
     const bien = await client.query<{
       nature: string;
@@ -159,12 +162,24 @@ export class PlansAmortissementService {
         }
       }
 
+      const cumulInitial =
+        reprise && dureeEff != null
+          ? cumulAvantReprise({
+              base: Number(base),
+              dureeMois: dureeEff,
+              methode,
+              coefficient,
+              dateDebut,
+              premiereDotation: reprise.premiereDotation,
+            })
+          : 0;
+
       await client.query(
         `INSERT INTO comptabilite.plan_amortissement
            (id, entite_id, bien_id, type_plan, numero_version, courant, origine,
             methode, duree_mois, coefficient_degressif, base_amortissable, valeur_residuelle, cumul_initial,
             date_debut, date_fin_prevue, convention_prorata, mode_arrondi, statut, cree_par, version)
-         VALUES ($1,$2,$3,$4,1,true,'MISE_EN_SERVICE',$5,$6,$7,$8::numeric,0,0,$9::date,$10::date,$11,$12,'ACTIF',$13,1)`,
+         VALUES ($1,$2,$3,$4,1,true,$14,$5,$6,$7,$8::numeric,0,$15::numeric,$9::date,$10::date,$11,$12,'ACTIF',$13,1)`,
         [
           randomUUID(),
           entiteId,
@@ -179,6 +194,8 @@ export class PlansAmortissementService {
           complete || methode === 'NON_AMORTISSABLE' ? conventionEff : conventionEff,
           complete || methode === 'NON_AMORTISSABLE' ? arrondiEff : arrondiEff,
           utilisateurId,
+          reprise ? 'REPRISE_INITIALE' : 'MISE_EN_SERVICE',
+          cumulInitial.toFixed(2),
         ],
       );
       void complete;

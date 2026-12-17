@@ -109,8 +109,9 @@ export function Portail({ entiteId }: Proprietes) {
       setSelection(null);
       setMotifRefus('');
       setVerifie(false);
-      setMessage(decision === 'SIGNER' ? 'Pièce signée.' : 'Signature refusée.');
+      // Après le rechargement, qui efface le message précédent.
       await charger();
+      setMessage(decision === 'SIGNER' ? 'Pièce signée.' : 'Signature refusée.');
     } catch (e: unknown) {
       setMessage(e instanceof ErreurApi ? e.message : 'Signature refusée par le serveur.');
     } finally {

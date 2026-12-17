@@ -18,7 +18,7 @@ interface Proprietes {
   onBien: (bienId: string) => void;
 }
 
-/** Synonymes métier : « amortissement » doit trouver Dotations, « inventaire » les campagnes… */
+/** Synonymes métier : « amortissement » doit trouver les dotations, « inventaire » les campagnes… */
 const MOTS_CLES: Record<string, string> = {
   tableau: 'accueil dashboard indicateurs synthese',
   biens: 'actifs immobilisations patrimoine fiche materiel equipement',
@@ -27,6 +27,11 @@ const MOTS_CLES: Record<string, string> = {
   etiquetage: 'etiquette qr code code barre rfid impression',
   campagnes: 'inventaire comptage scan zone',
   dotations: 'amortissement dotation calcul',
+  iec: 'immobilisation en cours chantier travaux achat',
+  circuits: 'circuit validation approbation etapes',
+  'ajouter-bien': 'nouveau creer saisir bien materiel',
+  'affecter-bien': 'affecter remettre donner attribuer personne detenteur',
+  declarer: 'panne incident perte vol casse reparation',
   ecritures: 'comptabilite journal fec sage export comptable',
   rapports: 'etats liasse syscohada bilan export rapport',
   rapprochements: 'rapprochement ecart inventaire comptable',

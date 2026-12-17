@@ -125,7 +125,7 @@ export function DossiersSortie({
       })
       .catch(() => undefined);
     void appeler<{ donnees?: { id: string; nom?: string; prenoms?: string; matricule?: string }[] }>(
-      '/api/v1/agents?taille=50&statut=ACTIF',
+      '/api/v1/referentiels/agents?taille=50&statut=ACTIF',
       { entiteId },
     )
       .then((page) => {
@@ -141,11 +141,32 @@ export function DossiersSortie({
     void appeler<PageBienResume>('/api/v1/biens?taille=50&statut=EN_SERVICE', { entiteId })
       .then((page) => {
         const liste = (page.donnees as BienResume[] | undefined) ?? [];
-        setBiens(liste);
-        if (liste[0]) setBienId(liste[0].id);
+        setBiens((deja) => [...deja.filter((b) => !liste.some((x) => x.id === b.id)), ...liste]);
+        if (liste[0]) setBienId((actuel) => actuel || liste[0]!.id);
       })
       .catch(() => undefined);
   }, [entiteId]);
+
+  // Depuis la fiche d'un bien : la proposition s'ouvre déjà remplie.
+  const bienCibleId = filtresInitiaux?.bienId;
+  useEffect(() => {
+    if (!bienCibleId || !peutCreer) return;
+    // Une réponse tardive ne doit pas rouvrir la fenêtre déjà fermée.
+    let annule = false;
+    void appeler<BienResume>(`/api/v1/biens/${bienCibleId}`, { entiteId })
+      .then((b) => {
+        if (annule) return;
+        setBiens((liste) => (liste.some((x) => x.id === b.id) ? liste : [b, ...liste]));
+        setBienId(b.id);
+        setModalOuvert(true);
+      })
+      .catch(() => {
+        if (!annule) setMessage('Ce bien est introuvable.');
+      });
+    return () => {
+      annule = true;
+    };
+  }, [bienCibleId, entiteId, peutCreer]);
 
   useEffect(() => {
     setDossierCibleId(filtresInitiaux?.dossierId ?? null);
@@ -192,7 +213,7 @@ export function DossiersSortie({
   async function creer() {
     setMessage(null);
     if (!bienId) {
-      setMessage('Choisissez un bien EN_SERVICE.');
+      setMessage('Choisissez un bien.');
       return;
     }
     let commissionChoisie = commissionId;
@@ -481,12 +502,12 @@ export function DossiersSortie({
           {dossiers.length === 0 ? (
             <div className="empty-state">
               <strong>Aucun dossier</strong>
-              <span>Créez une proposition de réforme pour un bien EN_SERVICE (commission démo requise).</span>
+              <span>Proposez de vendre, donner ou jeter un bien : une commission donne son avis.</span>
               {peutCreer && (
                 <BoutonIcone
                   action="ajouter"
                   avecLibelle
-                  libelle="Créer la proposition démo"
+                  libelle="Créer une proposition"
                   onClick={() => setModalOuvert(true)}
                 />
               )}
@@ -604,12 +625,12 @@ export function DossiersSortie({
       <Modal
         ouvert={modalOuvert}
         onFermer={() => setModalOuvert(false)}
-        titre="Nouvelle proposition"
-        sousTitre="Réforme démo — brouillon puis soumission"
+        titre="Sortir un bien"
+        sousTitre="Pour le vendre, le donner ou le jeter. Une commission donne son avis avant la sortie."
       >
         <div className="formulaire">
           <label>
-            Bien EN_SERVICE
+            Bien
             <select value={bienId} onChange={(e) => setBienId(e.target.value)}>
               {biens.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -618,18 +639,42 @@ export function DossiersSortie({
               ))}
             </select>
           </label>
-          <label>
-            Commission
-            <select value={commissionId} onChange={(e) => setCommissionId(e.target.value)}>
-              {commissions.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.libelle}
-                </option>
-              ))}
-              {commissions.length === 0 && <option value={COMMISSION_DEMO}>Commission démo</option>}
-            </select>
-          </label>
-          <BoutonIcone action="ajouter" avecLibelle libelle="Créer" onClick={() => void creer()} />
+          {commissions.length > 0 ? (
+            <label>
+              Commission
+              <select value={commissionId} onChange={(e) => setCommissionId(e.target.value)}>
+                {commissions.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.libelle}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <div className="simple-avis">
+              <p>
+                <strong>Il faut d’abord une commission.</strong> Elle réunit au moins deux personnes de votre
+                organisation.
+              </p>
+              {(peutAvis || peutCreer) && (
+                <button
+                  type="button"
+                  className="bouton"
+                  disabled={creationCommission}
+                  onClick={() => void creerCommission()}
+                >
+                  Constituer la commission
+                </button>
+              )}
+            </div>
+          )}
+          <BoutonIcone
+            action="ajouter"
+            avecLibelle
+            libelle="Créer"
+            disabled={commissions.length === 0}
+            onClick={() => void creer()}
+          />
         </div>
       </Modal>
     </div>

@@ -169,11 +169,11 @@ function libellePhase(id: PhaseId): string {
     case 'suite-terrain':
       return 'Suite terrain';
     case 'iec':
-      return 'Immobilisations en cours';
+      return 'Achats en cours';
     case 'ecritures':
       return 'Écritures';
     case 'dotation':
-      return 'Dotation';
+      return 'Amortissement';
     case 'lot-export':
       return 'Lot / export';
     case 'gmao':
@@ -320,7 +320,7 @@ export function construireRegistreOperations(data: ContexteDonnees, bienIdFiltre
     lignes.push({
       id: `dot-${t.id}`,
       type: 'dotation',
-      typeLibelle: 'Dotation',
+      typeLibelle: 'Amortissement',
       reference: libelleCourt(t),
       detail: `${t.mode} · ${t.statut}`,
       phaseId: 'dotation',
@@ -788,7 +788,7 @@ export function reconstruireProcedure(data: ContexteDonnees, bienIdFiltre?: stri
       id: 'dotation',
       ordre: 6,
       code: 'dotation',
-      libelle: 'Dotation',
+      libelle: 'Amortissement',
       description: 'Traitement de dotation / comptabilisation',
       etat: evaluerDotation(dot),
       resume: dot ? `${libelleCourt(dot)} · ${dot.statut} · ${dot.mode}` : 'Aucun DOT',
@@ -894,7 +894,7 @@ export function reconstruireProcedure(data: ContexteDonnees, bienIdFiltre?: stri
     evenements.push({
       id: `dot-${dot.id}`,
       date: dot.termineLe ?? dot.lanceLe ?? dot.creeLe ?? '',
-      titre: `Dotation ${libelleCourt(dot)}`,
+      titre: `Amortissement ${libelleCourt(dot)}`,
       detail: `${dot.mode} · ${dot.statut}`,
       phaseId: 'dotation',
       vue: 'dotations',
@@ -956,7 +956,7 @@ export function reconstruireProcedure(data: ContexteDonnees, bienIdFiltre?: stri
   if (dot) {
     objets.push({
       id: dot.id,
-      type: 'Dotation',
+      type: 'Amortissement',
       libelle: libelleCourt(dot),
       statut: dot.statut,
       vue: 'dotations',
@@ -1360,9 +1360,9 @@ export function PipelineParcours({ entiteId, filtresInitiaux, onNaviguer }: Prop
               <option value="campagne">Campagnes d’inventaire</option>
               <option value="sortie">Sorties</option>
               <option value="valorisation">Valorisations</option>
-              <option value="iec">Immobilisations en cours</option>
+              <option value="iec">Achats en cours</option>
               <option value="ecriture">Écritures</option>
-              <option value="dotation">Dotations</option>
+              <option value="dotation">Amortissements</option>
               <option value="ot">Ordres de travail</option>
             </select>
             <div

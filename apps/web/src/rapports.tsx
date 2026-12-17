@@ -131,7 +131,7 @@ export function Rapports({ entiteId, filtresInitiaux, onNaviguer }: Proprietes) 
                 className="bouton bouton-secondaire"
                 onClick={() => onNaviguer('dotations')}
               >
-                Dotations
+                Amortissements
               </button>{' '}
               <button
                 type="button"

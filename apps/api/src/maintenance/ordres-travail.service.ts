@@ -326,9 +326,11 @@ export class OrdresTravailService {
         const vnc = await client.query<{ vnc: string | null }>(
           `SELECT GREATEST(
              COALESCE(b.valeur_origine, 0) - COALESCE((
-               SELECT sum(l.dotation)
-               FROM comptabilite.ligne_amortissement l
-               WHERE l.bien_id = b.id AND l.type_plan = 'COMPTABLE' AND l.type_ligne <> 'EXTOURNE'
+               SELECT p.cumul_initial + COALESCE((
+                 SELECT sum(l.dotation) FROM comptabilite.ligne_amortissement l
+                 WHERE l.plan_id = p.id AND l.statut = 'COMPTABILISEE'), 0)
+               FROM comptabilite.plan_amortissement p
+               WHERE p.bien_id = b.id AND p.type_plan = 'COMPTABLE' AND p.courant LIMIT 1
              ), 0),
              0
            )::text AS vnc
@@ -457,6 +459,23 @@ export class OrdresTravailService {
         di,
         contexte,
       );
+      const bien = await client.query<{ code_bien: string; libelle: string }>(
+        `SELECT code_bien, libelle FROM patrimoine.bien WHERE id = $1`,
+        [demande.bienId],
+      );
+      await this.notifications.notifierPermission(client, {
+        entiteId,
+        permissionCode: 'ordre-travail:lire',
+        exclusIds: [utilisateurId],
+        typeEvenement: 'TACHE_A_TRAITER',
+        titre: 'Panne déclarée',
+        message: `« ${bien.rows[0]!.libelle} » (${bien.rows[0]!.code_bien}) : ${demande.description ?? demande.libelle}`,
+        objetType: 'bien',
+        objetId: demande.bienId,
+        priorite: demande.urgence === 'CRITIQUE' ? 'HAUTE' : 'NORMALE',
+        creePar: utilisateurId,
+        evenementCle: id,
+      });
       return di;
     });
   }

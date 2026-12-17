@@ -54,7 +54,7 @@ const MODULES: Record<string, string> = {
   dossier_sortie: 'Sorties',
   execution_sortie: 'Sorties',
   declaration_perte_vol: 'Perte / vol',
-  immobilisation_en_cours: 'Immobilisations en cours',
+  immobilisation_en_cours: 'Achats en cours',
   operation_valorisation: 'Valorisation',
   abonnement: 'Abonnement',
 };

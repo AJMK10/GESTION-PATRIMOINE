@@ -197,8 +197,8 @@ export function Ecritures({
           <div>
             <h1>Écritures comptables</h1>
             <p>
-              Lots d’écritures à transmettre à votre logiciel comptable, après validation des dotations de
-              l’exercice ouvert.
+              Lots d’écritures à transmettre à votre logiciel comptable, après validation des amortissements
+              de l’exercice ouvert.
             </p>
           </div>
           <div className="actions-groupe">
@@ -234,7 +234,7 @@ export function Ecritures({
                 className="bouton bouton-secondaire"
                 onClick={() => onNaviguer('dotations')}
               >
-                Dotations
+                Amortissements
               </button>{' '}
               <button
                 type="button"
@@ -316,14 +316,14 @@ export function Ecritures({
               <strong>Aucun lot</strong>
               <span>
                 {ecritures.length === 0
-                  ? 'Aucune écriture VALIDEE à exporter — validez d’abord une Dotation définitive (DPAT).'
+                  ? 'Aucune écriture VALIDEE à exporter — validez d’abord un calcul d’amortissements définitif.'
                   : 'Générez le lot CSV sur la période de l’exercice ouvert, puis transmission ERP.'}
               </span>
               {ecritures.length === 0 && onNaviguer ? (
                 <BoutonIcone
                   action="ouvrir"
                   avecLibelle
-                  libelle="Aller aux Dotations"
+                  libelle="Aller aux amortissements"
                   onClick={() => onNaviguer('dotations')}
                 />
               ) : (
@@ -415,7 +415,7 @@ export function Ecritures({
                 <BoutonIcone
                   action="ouvrir"
                   avecLibelle
-                  libelle="Lancer / valider une Dotation"
+                  libelle="Calculer les amortissements"
                   onClick={() => onNaviguer('dotations')}
                 />
               )}

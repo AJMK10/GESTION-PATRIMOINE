@@ -689,7 +689,7 @@ table → exigences (complétée par la matrice inverse du §10).
 
 | Objet | État | Contenu |
 |-------|------|---------|
-| `mv_cumul_plan` (vue matérialisée, privée) | — | cumul comptabilisé par plan courant ; rafraîchie par `reporting.rafraichir()` |
+| `v_cumul_plan` | — | cumul comptabilisé par plan courant, calculé en direct (remplace la vue matérialisée `mv_cumul_plan`, V065) |
 | `v_registre_biens` | E01, E07, E08 | registre des biens avec situation, catégorie, valeurs, cumul et VNC |
 | `v_lignes_amortissement` | E03 | tableau d'amortissement par bien et plan |
 | `v_dotations_periode` | E04 | dotations comptabilisées par période, plan, catégorie, centre de coût |
@@ -780,7 +780,7 @@ an** ensuite, soit 60 à 80 Go à 5 ans hors fichiers. Conséquences :
 - les lignes `PREVISIONNELLE` ne sont pas persistées pour toute la durée de vie : seules
   celles de l'exercice en cours le sont, le reste est recalculé à la demande (tableau
   d'amortissement E03) ; sinon la table dépasserait 50 M de lignes ;
-- `mv_cumul_plan` évite de sommer 7,8 M de lignes par an dans le registre ;
+- `v_cumul_plan` ne somme que les lignes des plans de l'entité consultée (index par plan) ;
 - l'audit des traitements de masse se fait au niveau du traitement (`journal_traitement`)
   et non ligne à ligne, ce qui contient `journal_audit`.
 
@@ -832,8 +832,7 @@ Bilan : 111 tables sous RLS sur 128.
 - Les vues `reporting.v_*` appartiennent à `sigp_migration`, sont déclarées
   `security_barrier` et filtrent **explicitement** sur `sigp.entites` (le propriétaire
   d'une vue contourne la RLS des tables sous-jacentes) (Q-89).
-- `reporting.mv_cumul_plan` n'est accessible à aucun rôle applicatif (une vue matérialisée
-  ne supporte pas la RLS) ; elle n'est lue qu'à travers les vues filtrées.
+- `reporting.v_cumul_plan` filtre aussi sur `sigp.entites`, comme les autres vues.
 - Les partitions n'ont aucun privilège : l'accès direct `comptabilite.ligne_amortissement_2026`
   est refusé, seule la table mère (soumise à la RLS) est accessible.
 

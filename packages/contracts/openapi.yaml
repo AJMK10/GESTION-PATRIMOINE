@@ -20660,7 +20660,7 @@ paths:
       operationId: creerDemandeIntervention
       summary: Créer une DI
       x-lot: L2
-      x-permission: ordre-travail:creer
+      x-permission: incident:declarer
       parameters:
         - $ref: "#/components/parameters/XEntiteId"
       responses:
@@ -20870,6 +20870,101 @@ paths:
       responses:
         '200':
           description: Pièce
+  /api/v1/demarrage:
+    get:
+      tags: [referentiel]
+      operationId: lireEtatDemarrage
+      summary: Avancement du guide de demarrage de l'espace
+      description: Nombre de lieux, biens, comptes et etiquettes de l'espace, et d'autres personnes pouvant valider.
+      x-lot: L2
+      x-permission: structure:lire
+      parameters:
+        - $ref: "#/components/parameters/XEntiteId"
+      responses:
+        '200':
+          description: Avancement
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EtatDemarrage" }
+  /api/v1/demarrage/validation:
+    put:
+      tags: [referentiel]
+      operationId: reglerValidationSimple
+      summary: Choisir la validation simple ou controlee
+      description: >-
+        Simple : mouvements internes et inventaires validables par leur auteur, sans signature a attendre.
+        Controlee : separation des taches (RG-DRT-01). Sorties, comptabilite et habilitations non concernees.
+      x-lot: L2
+      x-permission: parametre-entite:modifier
+      parameters:
+        - $ref: "#/components/parameters/XEntiteId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [simple]
+              properties:
+                simple: { type: boolean }
+      responses:
+        '200':
+          description: Etat a jour
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EtatDemarrage" }
+  /api/v1/demarrage/lieux:
+    post:
+      tags: [referentiel]
+      operationId: ajouterLieuSimple
+      summary: Creer un lieu (niveau LOCAL) a partir de son seul nom
+      description: Le pays et le site exiges par la hierarchie sont repris s'ils existent, sinon crees.
+      x-lot: L2
+      x-permission: localisation:gerer
+      parameters:
+        - $ref: "#/components/parameters/XEntiteId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [libelle]
+              properties:
+                libelle: { type: string, maxLength: 150 }
+      responses:
+        '201':
+          description: Lieu cree
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Localisation" }
+  /api/v1/biens/ajout-simple:
+    post:
+      tags: [patrimoine]
+      operationId: ajouterBienSimple
+      summary: Ajouter en une etape un bien deja en possession de l'organisation
+      description: >-
+        Cree un bien en service (mode REPRISE_INITIALE), son code et son plan d'amortissement d'apres la
+        categorie, avec le cumul deja couru. Aucune ecriture d'achat. Trace et signale aux valideurs des entrees.
+      x-lot: L2
+      x-permission: piece-entree:creer
+      parameters:
+        - $ref: "#/components/parameters/XEntiteId"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DemandeAjoutSimple" }
+      responses:
+        '201':
+          description: Bien ajoute
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BienAjoute" }
   /api/v1/demandes-equipement:
     get:
       tags: [reporting]
@@ -22242,6 +22337,40 @@ components:
         justification:
           type: string
           maxLength: 2000
+    EtatDemarrage:
+      type: object
+      required: [nbLieux, nbBiens, nbUtilisateurs, nbEtiquettes, nbAutresValideurs, validationSimple]
+      properties:
+        nbLieux: { type: integer }
+        nbBiens: { type: integer }
+        nbUtilisateurs: { type: integer }
+        nbEtiquettes: { type: integer }
+        nbAutresValideurs:
+          type: integer
+          description: Autres personnes pouvant valider une affectation (separation des taches).
+        validationSimple:
+          type: boolean
+          description: Vrai si l'auteur d'un mouvement interne ou d'un inventaire peut le valider lui-meme.
+    DemandeAjoutSimple:
+      type: object
+      required: [libelle, categorieId, localisationId, date]
+      properties:
+        libelle: { type: string, maxLength: 150 }
+        categorieId: { type: string, format: uuid }
+        localisationId: { type: string, format: uuid }
+        valeur:
+          type: string
+          description: Valeur d'achat en devise de tenue ; absente si inconnue (bien a valoriser).
+        date: { type: string, format: date }
+    BienAjoute:
+      type: object
+      required: [id, codeBien, libelle, valeurOrigine, aValoriser]
+      properties:
+        id: { type: string, format: uuid }
+        codeBien: { type: string }
+        libelle: { type: string }
+        valeurOrigine: { type: string }
+        aValoriser: { type: boolean }
     Bien:
       type: object
       description: Fiche d'un bien (agrégat Bien)

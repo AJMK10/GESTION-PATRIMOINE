@@ -171,7 +171,7 @@ export class FacturationService {
         `SELECT (SELECT count(*) FROM patrimoine.bien b JOIN referentiel.entite e ON e.id = b.entite_id
                   WHERE e.groupe_id = $1 AND b.statut <> 'SORTI')::text AS biens,
                 (SELECT count(*) FROM identite.utilisateur u JOIN referentiel.entite e ON e.id = u.entite_rattachement_id
-                  WHERE e.groupe_id = $1 AND u.statut <> 'SUSPENDU')::text AS utilisateurs`,
+                  WHERE e.groupe_id = $1 AND u.statut NOT IN ('SUSPENDU', 'EXPIRE'))::text AS utilisateurs`,
         [groupeId],
       );
       const factures = await client.query<Record<string, unknown>>(
@@ -331,7 +331,7 @@ export class FacturationService {
           `SELECT (SELECT count(*) FROM patrimoine.bien b JOIN referentiel.entite e ON e.id = b.entite_id
                     WHERE e.groupe_id = $1 AND b.statut <> 'SORTI')::text AS biens,
                   (SELECT count(*) FROM identite.utilisateur u JOIN referentiel.entite e ON e.id = u.entite_rattachement_id
-                    WHERE e.groupe_id = $1 AND u.statut <> 'SUSPENDU')::text AS utilisateurs,
+                    WHERE e.groupe_id = $1 AND u.statut NOT IN ('SUSPENDU', 'EXPIRE'))::text AS utilisateurs,
                   (SELECT count(*) FROM referentiel.entite e WHERE e.groupe_id = $1 AND e.statut = 'ACTIF')::text AS entites`,
           [groupeId],
         );

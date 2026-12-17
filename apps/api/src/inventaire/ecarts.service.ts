@@ -14,6 +14,7 @@ import type { PoolClient } from 'pg';
 import { type ContexteTrace, JournalService } from '../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
+import { estEnValidationSimple } from '../socle/validation-simple.js';
 
 const DECISIONS_API_VERS_DB: Record<string, string> = {
   REGULARISER_LOCALISATION: 'REGULARISER_LOCALISATION',
@@ -355,7 +356,8 @@ export class EcartsService {
       if (lot['statut'] !== 'SOUMIS') {
         throw new ErreurMetier('TRANSITION_INTERDITE', 'Seul un lot soumis s’approuve.');
       }
-      if (String(lot['initie_par']) === utilisateurId) {
+      const sansControle = String(lot['initie_par']) === utilisateurId;
+      if (sansControle && !(await estEnValidationSimple(client, entiteId))) {
         throw new ErreurMetier('SEPARATION_DES_TACHES', 'L’auteur du lot ne peut pas l’approuver.', {
           regle: 'RG-DRT-01',
         });
@@ -370,9 +372,9 @@ export class EcartsService {
       await client.query(
         `UPDATE inventaire.lot_decision_ecart
          SET statut = 'APPROUVE', numero = $2, valide_par = $3, valide_le = now(),
-             modifie_par = $3, modifie_le = now(), version = version + 1
+             sans_controle = $4, modifie_par = $3, modifie_le = now(), version = version + 1
          WHERE id = $1`,
-        [lotId, numero, utilisateurId],
+        [lotId, numero, utilisateurId, sansControle],
       );
       const ecarts = await client.query(
         `SELECT * FROM inventaire.ecart_inventaire WHERE lot_decision_id = $1`,

@@ -66,6 +66,6 @@ import { TauxService } from './taux/taux.service.js';
     MasqueCodeService,
     ModelesEtiquettesService,
   ],
-  exports: [MasqueCodeService],
+  exports: [MasqueCodeService, LocalisationsService],
 })
 export class ReferentielModule {}
