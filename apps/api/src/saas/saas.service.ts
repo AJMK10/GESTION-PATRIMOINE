@@ -24,6 +24,20 @@ const PROFILS_PROPRIETAIRE = [
 
 export const DUREE_ESSAI_JOURS = 14;
 
+/**
+ * TEMPORAIRE (17/12/2026) : essai de 5 minutes tant que le paiement n'est pas réel, pour tester la
+ * fin d'essai. Avec une clé Paystack sk_live_, l'essai est toujours de 14 jours.
+ * SAAS_ESSAI_MINUTES=0 rétablit les 14 jours sans attendre.
+ */
+const ESSAI_TEST_MINUTES = 5;
+
+export function dureeEssaiMs(env: NodeJS.ProcessEnv = process.env): number {
+  const quatorzeJours = DUREE_ESSAI_JOURS * 24 * 3600 * 1000;
+  if ((env['PAYSTACK_SECRET_KEY'] ?? '').trim().startsWith('sk_live_')) return quatorzeJours;
+  const minutes = Number(env['SAAS_ESSAI_MINUTES']?.trim() || ESSAI_TEST_MINUTES);
+  return minutes > 0 ? minutes * 60 * 1000 : quatorzeJours;
+}
+
 export interface OffrePublique {
   code: string;
   libelle: string;
@@ -108,7 +122,7 @@ export class SaasService {
     const structureId = randomUUID();
     const agentId = randomUUID();
     const utilisateurId = randomUUID();
-    const finEssai = new Date(Date.now() + DUREE_ESSAI_JOURS * 24 * 3600 * 1000);
+    const finEssai = new Date(Date.now() + dureeEssaiMs());
     const debutExercice = `${new Date().getFullYear()}-01-01`;
     let libelleOffre = d.offre;
 
