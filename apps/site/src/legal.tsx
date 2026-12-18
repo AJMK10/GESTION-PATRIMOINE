@@ -54,8 +54,9 @@ function MentionsLegales() {
       </p>
       <h2>Paiements</h2>
       <p>
-        Les paiements en ligne sont traités par Jèko, prestataire de services de paiement agréé par la BCEAO.
-        {` ${e.raisonSociale}`} n’a jamais accès à vos identifiants de paiement Mobile Money.
+        Les paiements en ligne (Mobile Money ou carte bancaire) sont traités par Paystack, prestataire de
+        services de paiement.
+        {` ${e.raisonSociale}`} n’a jamais accès à vos identifiants de paiement ni à vos numéros de carte.
       </p>
     </Document>
   );
@@ -93,10 +94,10 @@ function Conditions() {
       </p>
       <h2>5. Paiement, durée et renouvellement</h2>
       <p>
-        L’abonnement est mensuel ou annuel, payable d’avance par Mobile Money via Jèko. Chaque paiement
-        confirmé donne lieu à une facture numérotée. Sans renouvellement à l’échéance, un délai de grâce de 7
-        jours s’applique, puis l’espace passe en lecture seule jusqu’au règlement. Les sommes versées ne sont
-        pas remboursables, sauf disposition légale contraire.
+        L’abonnement est mensuel ou annuel, payable d’avance en ligne, par Mobile Money ou carte bancaire, via
+        Paystack. Chaque paiement confirmé donne lieu à une facture numérotée. Sans renouvellement à
+        l’échéance, un délai de grâce de 7 jours s’applique, puis l’espace passe en lecture seule jusqu’au
+        règlement. Les sommes versées ne sont pas remboursables, sauf disposition légale contraire.
       </p>
       <h2>6. Changement d’offre</h2>
       <p>
@@ -169,7 +170,7 @@ function Confidentialite() {
       <h2>Destinataires</h2>
       <p>
         Les équipes habilitées de {e.raisonSociale}, l’hébergeur du service ({ouACompleter(e.hebergeur)}) et
-        Jèko pour les paiements. Aucune donnée n’est vendue ni cédée à des fins publicitaires.
+        Paystack pour les paiements. Aucune donnée n’est vendue ni cédée à des fins publicitaires.
       </p>
       <h2>Durées de conservation</h2>
       <ul>

@@ -14,14 +14,8 @@ import {
 import { CadreConnexion } from './cadre-connexion.js';
 import { type PageLegale, PageLegaleVue } from './legal.js';
 import { PageMobile, SectionMobile } from './mobile.js';
-import {
-  ApercuAnime,
-  ChiffresCles,
-  CircuitDonnee,
-  CommentCaMarche,
-  delai,
-  useApparitions,
-} from './motion.js';
+import { ChiffresCles, CircuitDonnee, CommentCaMarche, delai, useApparitions } from './motion.js';
+import { BandeauPhoto, BandesPhotos, HeroDiaporama, Nouveautes, PourQui } from './photos.js';
 
 type Page =
   'accueil' | 'fonctionnalites' | 'mobile' | 'tarifs' | 'inscription' | 'demo' | 'activation' | PageLegale;
@@ -196,13 +190,13 @@ const ATOUTS: Array<{ titre: string; texte: string; icone: ReactNode }> = [
   {
     titre: 'Public et privé',
     texte:
-      'Comptabilité-matières conforme à la directive UEMOA pour les administrations, SYSCOHADA pour les entreprises : un seul outil, paramétré pour votre organisation.',
+      'Comptabilité-matières conforme à la directive UEMOA pour les administrations, SYSCOHADA pour les entreprises, et une offre simple pour les particuliers.',
     icone: <IconeBatiment />,
   },
   {
     titre: 'Traçabilité inaltérable',
     texte:
-      'Chaque mouvement, PV et écriture est horodaté et chaîné. Séparation des tâches : celui qui saisit ne valide pas. Prêt pour l’audit.',
+      'Chaque mouvement, PV et écriture est horodaté et chaîné. Vous choisissez : validation par une personne, ou par deux pour plus de contrôle. Prêt pour l’audit.',
     icone: <IconeBouclier />,
   },
 ];
@@ -211,34 +205,13 @@ function Accueil({ offres }: { offres: Offre[] }) {
   const essentiel = offres.find((o) => o.code === 'ESSENTIEL');
   return (
     <>
-      <section className="hero">
-        <div className="hero-halo" aria-hidden />
-        <div className="conteneur hero-grille">
-          <div className="hero-texte">
-            <p className="surtitre">Gestion du patrimoine · Afrique francophone</p>
-            <h1>
-              Sachez enfin <em>ce que vous possédez</em>, où il se trouve et ce qu’il vaut.
-            </h1>
-            <p className="chapo">
-              SIGP réunit le registre de vos biens, l’inventaire physique par QR code, les amortissements
-              SYSCOHADA et la comptabilité-matières dans un seul logiciel en ligne.
-            </p>
-            <div className="actions">
-              <a href="#/inscription" className="bouton bouton-primaire">
-                Démarrer l’essai gratuit
-              </a>
-              <a href="#/demo" className="bouton bouton-secondaire">
-                Demander une démo
-              </a>
-            </div>
-            <p className="mention">
-              14 jours gratuits · sans carte bancaire
-              {essentiel?.prixMensuel ? ` · à partir de ${prix(essentiel.prixMensuel)} HT / mois` : ''}
-            </p>
-          </div>
-          <ApercuAnime />
-        </div>
-      </section>
+      <HeroDiaporama
+        mention={`14 jours gratuits · sans carte bancaire${
+          essentiel?.prixMensuel ? ` · à partir de ${prix(essentiel.prixMensuel)} HT / mois` : ''
+        }`}
+      />
+
+      <PourQui />
 
       <section className="bande-problemes">
         <div className="conteneur grille-3">
@@ -263,7 +236,11 @@ function Accueil({ offres }: { offres: Offre[] }) {
         </div>
       </section>
 
+      <BandesPhotos />
+
       <ChiffresCles />
+
+      <Nouveautes />
 
       <CommentCaMarche />
 
@@ -425,16 +402,16 @@ const MODULES: Array<{ titre: string; points: string[] }> = [
 function Fonctionnalites() {
   return (
     <>
-      <section className="section entete-page">
+      <BandeauPhoto nom="archives" className="entete-photo">
         <div className="conteneur titre-section" data-apparition>
-          <p className="surtitre">Fonctionnalités</p>
+          <p className="surtitre surtitre-clair">Fonctionnalités</p>
           <h1>Tout le cycle de vie du bien, de la commande à la sortie</h1>
           <p>
             Planification, acquisition, immatriculation, affectation, maintenance, inventaire, valorisation,
             réforme. Chaque étape alimente automatiquement la comptabilité.
           </p>
         </div>
-      </section>
+      </BandeauPhoto>
       <section className="section">
         <div className="conteneur grille-modules">
           {MODULES.map((m, i) => (
@@ -629,7 +606,7 @@ const FAQ: Array<[string, string]> = [
   ],
   [
     'Comment payer ?',
-    'Par Mobile Money via Jèko, prestataire agréé par la BCEAO : Wave, Orange Money, MTN Mobile Money, Moov Money ou Djamo. Pour l’offre sur devis, le règlement par virement ou bon de commande est prévu au contrat.',
+    'En ligne, par Mobile Money ou carte bancaire, sur la page de paiement sécurisée de Paystack. Pour l’offre sur devis, le règlement par virement ou bon de commande est prévu au contrat.',
   ],
   [
     'Puis-je changer d’offre ?',
@@ -1523,7 +1500,7 @@ function Demo({ offreInitiale }: { offreInitiale: string | null }) {
 
 function AppelFinal() {
   return (
-    <section className="appel-final">
+    <BandeauPhoto nom="pont-hauban" className="appel-final">
       <div className="conteneur appel-ligne">
         <div>
           <h2>Prêt à fiabiliser votre patrimoine ?</h2>
@@ -1538,7 +1515,7 @@ function AppelFinal() {
           </a>
         </div>
       </div>
-    </section>
+    </BandeauPhoto>
   );
 }
 
@@ -1575,10 +1552,17 @@ function PiedDePage() {
           <a href="#/cgu">Conditions générales</a>
           <a href="#/confidentialite">Confidentialité</a>
           <a href="#/mentions-legales">Mentions légales</a>
+          <a href="/photos/CREDITS.md" target="_blank" rel="noreferrer">
+            Crédits photos
+          </a>
         </div>
       </div>
       <div className="conteneur pied-bas">
         © {new Date().getFullYear()} Burinfort SA · SIGP est une solution Burinfort SA · Prix HT en francs CFA
+        <small className="pied-credits">
+          Photos libres : Edison McCullen, Jean Yves Essigan, Hussein Abdallah, Erik Cleves Kristensen et DFID
+          sur Wikimedia Commons (CC BY) ; StockSnap et rawpixel (CC0).
+        </small>
       </div>
     </footer>
   );
