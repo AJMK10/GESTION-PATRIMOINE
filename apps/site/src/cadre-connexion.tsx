@@ -7,10 +7,7 @@ import { monterDefile } from './defile.js';
 /** Page plein écran : formulaire à gauche, images défilantes à droite. Même décor que la connexion. */
 export function CadreConnexion({ logo, children }: { logo: ReactNode; children: ReactNode }) {
   const zone = useRef<HTMLElement>(null);
-  useEffect(
-    () => (zone.current ? monterDefile(zone.current, '/connexion', '/burinfort-sa.png') : undefined),
-    [],
-  );
+  useEffect(() => (zone.current ? monterDefile(zone.current, '/connexion') : undefined), []);
   return (
     <div className="sigp-page">
       <div className="sigp-cadre">

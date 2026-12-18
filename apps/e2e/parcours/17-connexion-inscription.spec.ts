@@ -12,8 +12,8 @@ test.use({ storageState: { cookies: [], origins: [] }, viewport: { width: 1366, 
 
 test('connexion et inscription ont exactement le même décor', () => {
   const lire = (chemin: string) => readFileSync(resolve(RACINE, chemin), 'utf8');
-  expect(lire(`${THEME}/js/defile.js`)).toBe(lire('apps/site/src/defile.js'));
-  expect(lire(`${THEME}/css/connexion.css`)).toBe(lire('apps/site/src/connexion.css'));
+  expect(lire(`${THEME}/js/defile-2.js`)).toBe(lire('apps/site/src/defile.js'));
+  expect(lire(`${THEME}/css/connexion-2.css`)).toBe(lire('apps/site/src/connexion.css'));
 });
 
 test('connexion : les images défilent et le formulaire répond', async ({ page }) => {

@@ -344,7 +344,7 @@
   display: none;
 }
 
-/* Le fond reste ainsi sur la page elle-même : sans lui, le filigrane garde un cadre blanc. */
+/* Même fond que la page, jusqu'au bas de l'écran. */
 html:has(> #keycloak-bg) {
   background: #eaf0f9;
 }

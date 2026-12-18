@@ -1,7 +1,7 @@
 /**
  * Images défilantes des pages de connexion et d'inscription. Fichier partagé, à garder identique :
  *  - apps/site/src/defile.js (inscription, activation) ;
- *  - infra/keycloak/themes/sigp/login/resources/js/defile.js (connexion).
+ *  - infra/keycloak/themes/sigp/login/resources/js/defile-2.js (connexion).
  * Les deux pages sont servies par deux serveurs différents : le fichier est donc copié.
  * Images : Microsoft Fluent Emoji 3D (licence MIT, voir LICENCE.txt à côté des images).
  */
@@ -34,8 +34,8 @@ const VUES = [
 ];
 const DUREE = 5500;
 
-/** Remplit `zone`, pose le logo en filigrane et lance le défilement. Rend la fonction qui l'arrête. */
-export function monterDefile(zone, dossierImages, logo) {
+/** Remplit `zone` et lance le défilement. Rend la fonction qui l'arrête. */
+export function monterDefile(zone, dossierImages) {
   const calme = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const creer = (balise, classe, parent) => {
     const e = document.createElement(balise);
@@ -44,10 +44,6 @@ export function monterDefile(zone, dossierImages, logo) {
     return e;
   };
   zone.replaceChildren();
-  // Logo de l'éditeur, debout dans la marge gauche de la page (décoratif).
-  const filigrane = creer('img', 'sigp-filigrane', zone.closest('.sigp-page, #keycloak-bg'));
-  filigrane.src = logo;
-  filigrane.alt = '';
   const carte = creer('div', 'sigp-defile-carte', zone);
   const vues = VUES.map((v) => {
     const vue = creer('div', 'sigp-vue', carte);
@@ -108,8 +104,5 @@ export function monterDefile(zone, dossierImages, logo) {
     relancer();
   });
   montrer(0);
-  return () => {
-    clearTimeout(minuterie);
-    filigrane.remove();
-  };
+  return () => clearTimeout(minuterie);
 }

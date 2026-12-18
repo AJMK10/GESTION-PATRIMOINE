@@ -10249,3 +10249,77 @@ button.offre-pastille:hover {
   width: auto;
   min-height: 0;
 }
+
+/* Console : gérer un compte */
+.compte-fiche {
+  display: grid;
+  gap: 1.1rem;
+}
+.compte-etat {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+}
+.compte-etat > div {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  gap: 0.75rem;
+}
+.compte-etat dt {
+  color: #64748b;
+}
+.compte-etat dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.compte-ok {
+  color: #166534;
+}
+.compte-alerte {
+  color: #b45309;
+  font-weight: 600;
+}
+.compte-actions h3,
+.compte-fiche h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+.compte-deux {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+.compte-historique {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.compte-historique li {
+  padding: 0.5rem 0;
+  border-top: 1px solid #e2e8f0;
+}
+.compte-historique p {
+  margin: 0.25rem 0 0;
+  color: #475569;
+}
+@media (max-width: 640px) {
+  .compte-etat > div,
+  .compte-deux {
+    grid-template-columns: 1fr;
+  }
+}
+.console-actions .bouton,
+.console-actions .bouton-texte,
+td > .bouton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+.console-actions .bouton svg,
+td > .bouton svg {
+  flex: none;
+}
+.bouton-texte svg {
+  vertical-align: -3px;
+}

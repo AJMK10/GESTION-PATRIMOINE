@@ -5,6 +5,16 @@ import { JETON_CONFIGURATION, type Configuration } from '../configuration.js';
 
 type JetonAdmin = { access_token: string; expires_at: number };
 
+/** Ce que le support doit savoir d'un compte de connexion. */
+export interface EtatCompteConnexion {
+  id: string;
+  emailVerifie: boolean;
+  motDePasse: boolean;
+  doubleAuthentification: boolean;
+  /** Bloqué après trop de mots de passe faux, ou désactivé chez Keycloak. */
+  bloque: boolean;
+}
+
 /** Administration Keycloak (dev) : créer un compte et poser le mot de passe à la première connexion. */
 @Injectable()
 export class KeycloakAdminService {
@@ -194,6 +204,139 @@ export class KeycloakAdminService {
       headers: { authorization: `Bearer ${jeton}`, 'content-type': 'application/json' },
       body: JSON.stringify({ requiredActions: [...actions] }),
     });
+  }
+
+  /**
+   * Compte de connexion d'une personne pour la console : état utile au support, sans aucun secret.
+   * null si la personne n'a pas encore de compte de connexion (invitation non ouverte).
+   */
+  async etatCompte(identifiant: string | null, email: string): Promise<EtatCompteConnexion | null> {
+    const id = await this.idDuCompte(identifiant, email);
+    if (!id) return null;
+    const url = this.urlCompte(id);
+    const jeton = await this.obtenirJeton();
+    const entete = { authorization: `Bearer ${jeton}` };
+    const [compte, secrets, blocage] = await Promise.all([
+      fetch(url, { headers: entete }),
+      fetch(`${url}/credentials`, { headers: entete }),
+      fetch(
+        `${this.configuration.keycloakAdmin.baseUrl}/admin/realms/${this.configuration.keycloakAdmin.realm}/attack-detection/brute-force/users/${id}`,
+        { headers: entete },
+      ),
+    ]);
+    if (!compte.ok) return null;
+    const c = (await compte.json()) as { emailVerified?: boolean; enabled?: boolean };
+    const types = secrets.ok ? ((await secrets.json()) as { type?: string }[]).map((x) => x.type) : [];
+    const b = blocage.ok ? ((await blocage.json()) as { disabled?: boolean }) : {};
+    return {
+      id,
+      emailVerifie: c.emailVerified === true,
+      motDePasse: types.includes('password'),
+      doubleAuthentification: types.includes('otp'),
+      bloque: b.disabled === true || c.enabled === false,
+    };
+  }
+
+  /** Corrige le nom et l'adresse. Une nouvelle adresse doit être confirmée par la personne. */
+  async modifierCompte(id: string, d: { prenom: string; nom: string; email: string }): Promise<void> {
+    const jeton = await this.obtenirJeton();
+    const url = this.urlCompte(id);
+    const r = await fetch(url, { headers: { authorization: `Bearer ${jeton}` } });
+    if (!r.ok) throw new ErreurMetier('ERREUR_INTERNE', 'Compte de connexion introuvable.');
+    const compte = (await r.json()) as Record<string, unknown>;
+    const nouvelleAdresse = String(compte['email'] ?? '').toLowerCase() !== d.email.toLowerCase();
+    const maj = await fetch(url, {
+      method: 'PUT',
+      headers: { authorization: `Bearer ${jeton}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ...compte,
+        firstName: d.prenom,
+        lastName: d.nom,
+        email: d.email,
+        ...(nouvelleAdresse ? { emailVerified: false } : {}),
+      }),
+    });
+    if (maj.status === 409) {
+      throw new ErreurMetier('DOUBLON', 'Cette adresse est déjà celle d’un autre compte de connexion.');
+    }
+    if (!maj.ok) {
+      throw new ErreurMetier('ERREUR_INTERNE', `Compte de connexion non modifié (${maj.status}).`);
+    }
+  }
+
+  /**
+   * Envoie un e-mail de Keycloak : choisir un nouveau mot de passe, ou confirmer l'adresse.
+   * Le lien vaut 24 heures. Un compte bloqué après trop d'essais est débloqué en même temps.
+   */
+  async envoyerLien(id: string, action: 'MOT_DE_PASSE' | 'CONFIRMER_EMAIL'): Promise<void> {
+    const jeton = await this.obtenirJeton();
+    const entete = { authorization: `Bearer ${jeton}`, 'content-type': 'application/json' };
+    const url = this.urlCompte(id);
+    const r =
+      action === 'MOT_DE_PASSE'
+        ? await fetch(`${url}/execute-actions-email?lifespan=86400`, {
+            method: 'PUT',
+            headers: entete,
+            body: JSON.stringify(['UPDATE_PASSWORD']),
+          })
+        : await fetch(`${url}/send-verify-email`, { method: 'PUT', headers: entete });
+    if (!r.ok) {
+      throw new ErreurMetier(
+        'ERREUR_INTERNE',
+        'L’e-mail n’est pas parti : le service d’envoi ne répond pas. Réessayez dans un instant.',
+      );
+    }
+    if (action === 'MOT_DE_PASSE') await this.debloquer(id);
+  }
+
+  /** Lève le blocage posé après trop de mots de passe faux. */
+  async debloquer(id: string): Promise<void> {
+    const jeton = await this.obtenirJeton();
+    const { baseUrl, realm } = this.configuration.keycloakAdmin;
+    await fetch(`${baseUrl}/admin/realms/${realm}/attack-detection/brute-force/users/${id}`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${jeton}` },
+    });
+  }
+
+  /** Ferme toutes les connexions ouvertes chez Keycloak (navigateurs et téléphone). */
+  async deconnecterPartout(id: string): Promise<void> {
+    const jeton = await this.obtenirJeton();
+    const r = await fetch(`${this.urlCompte(id)}/logout`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${jeton}` },
+    });
+    if (!r.ok) throw new ErreurMetier('ERREUR_INTERNE', `Déconnexion impossible (${r.status}).`);
+  }
+
+  /** Retire le code à 6 chiffres (téléphone perdu) ; il sera redemandé à la prochaine connexion si exigé. */
+  async retirerDoubleAuthentification(id: string): Promise<number> {
+    const jeton = await this.obtenirJeton();
+    const url = this.urlCompte(id);
+    const r = await fetch(`${url}/credentials`, { headers: { authorization: `Bearer ${jeton}` } });
+    if (!r.ok) throw new ErreurMetier('ERREUR_INTERNE', 'Compte de connexion introuvable.');
+    const codes = ((await r.json()) as { id: string; type?: string }[]).filter((c) => c.type === 'otp');
+    for (const c of codes) {
+      await fetch(`${url}/credentials/${c.id}`, {
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${jeton}` },
+      });
+    }
+    return codes.length;
+  }
+
+  /** Compte de connexion par identifiant, sinon par e-mail (mais jamais celui d'une autre personne). */
+  async idDuCompte(identifiant: string | null, email: string): Promise<string | null> {
+    if (identifiant) {
+      const parIdentifiant = await this.chercher('username', identifiant);
+      if (parIdentifiant) return parIdentifiant.id;
+    }
+    return (await this.chercher('email', email))?.id ?? null;
+  }
+
+  private urlCompte(id: string): string {
+    const { baseUrl, realm } = this.configuration.keycloakAdmin;
+    return `${baseUrl}/admin/realms/${realm}/users/${encodeURIComponent(id)}`;
   }
 
   private async trouverParIdentifiant(identifiant: string): Promise<string | null> {

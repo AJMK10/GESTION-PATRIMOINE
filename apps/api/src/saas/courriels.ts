@@ -402,3 +402,74 @@ export function courrielDemoInterne(p: {
     ],
   });
 }
+
+/** Compte modifié par l'équipe : l'ANCIENNE adresse est prévenue, au cas où ce ne serait pas voulu. */
+export function courrielCompteModifie(p: {
+  a: string;
+  prenom: string;
+  changements: string[];
+  nouvelleAdresse: string | null;
+  repondreA?: string | undefined;
+}): Courriel {
+  return gabarit(p.a, {
+    sujet: 'Votre compte SIGP a été modifié',
+    titre: `Bonjour ${p.prenom},`,
+    paragraphes: [
+      'À votre demande, l’équipe SIGP a modifié votre compte :',
+      p.changements.map((c) => `• ${echapper(c)}`).join('<br>'),
+      ...(p.nouvelleAdresse
+        ? [
+            `Les e-mails de SIGP iront désormais à <strong>${echapper(p.nouvelleAdresse)}</strong>. À votre prochaine connexion, confirmez cette adresse avec le lien que vous y recevrez.`,
+          ]
+        : []),
+    ],
+    note: 'Vous n’avez rien demandé ? Prévenez-nous tout de suite.',
+    repondreA: p.repondreA,
+  });
+}
+
+export function courrielCompteSuspendu(p: {
+  a: string;
+  prenom: string;
+  organisation: string;
+  repondreA?: string | undefined;
+}): Courriel {
+  return gabarit(p.a, {
+    sujet: 'Votre accès à SIGP est suspendu',
+    titre: `Bonjour ${p.prenom},`,
+    paragraphes: [
+      `Votre compte SIGP dans l’espace de <strong>${echapper(p.organisation)}</strong> est suspendu par l’équipe SIGP. Vous ne pouvez plus vous connecter pour le moment.`,
+      'Les données de votre organisation ne sont ni effacées ni modifiées.',
+    ],
+    note: 'Pour en savoir plus, ou si vous pensez qu’il s’agit d’une erreur, contactez l’équipe SIGP.',
+    repondreA: p.repondreA,
+  });
+}
+
+export function courrielCompteReactive(p: { a: string; prenom: string; urlApplication: string }): Courriel {
+  return gabarit(p.a, {
+    sujet: 'Votre accès à SIGP est rétabli',
+    titre: `Bonjour ${p.prenom},`,
+    paragraphes: ['Votre compte SIGP est de nouveau actif : vous pouvez vous connecter comme avant.'],
+    action: { libelle: 'Se connecter', url: p.urlApplication },
+  });
+}
+
+export function courrielDoubleAuthentificationRetiree(p: {
+  a: string;
+  prenom: string;
+  urlApplication: string;
+  repondreA?: string | undefined;
+}): Courriel {
+  return gabarit(p.a, {
+    sujet: 'Votre code à 6 chiffres SIGP a été retiré',
+    titre: `Bonjour ${p.prenom},`,
+    paragraphes: [
+      'À votre demande, l’équipe SIGP a retiré l’application qui vous donnait le code à 6 chiffres.',
+      'À votre prochaine connexion, il pourra vous être demandé d’en enregistrer une nouvelle, avec le QR code affiché à l’écran.',
+    ],
+    action: { libelle: 'Se connecter', url: p.urlApplication },
+    note: 'Vous n’avez rien demandé ? Changez votre mot de passe et prévenez-nous tout de suite.',
+    repondreA: p.repondreA,
+  });
+}

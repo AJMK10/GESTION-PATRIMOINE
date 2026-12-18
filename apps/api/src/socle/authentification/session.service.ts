@@ -86,6 +86,25 @@ export class SessionService implements OnModuleDestroy {
     await this.redis.del(`session:${id}`);
   }
 
+  /** Ferme les sessions web d'une personne (compte suspendu, « déconnecter partout »). Rend leur nombre. */
+  async fermerToutes(identifiant: string): Promise<number> {
+    const cible = identifiant.toLowerCase();
+    let curseur = '0';
+    let fermees = 0;
+    do {
+      const [suivant, cles] = await this.redis.scan(curseur, 'MATCH', 'session:*', 'COUNT', 500);
+      curseur = suivant;
+      if (cles.length === 0) continue;
+      const valeurs = await this.redis.mget(...cles);
+      const aFermer = cles.filter((_, i) => {
+        const v = valeurs[i];
+        return v ? (JSON.parse(v) as Session).identifiant.toLowerCase() === cible : false;
+      });
+      if (aFermer.length > 0) fermees += await this.redis.del(...aFermer);
+    } while (curseur !== '0');
+    return fermees;
+  }
+
   /** Vrai une seule fois pour cette clé, pendant la durée indiquée. Sert à ne tracer qu'une connexion par jeton. */
   async reserver(cle: string, dureeSecondes: number): Promise<boolean> {
     const resultat = await this.redis.set(`trace:${cle}`, '1', 'EX', dureeSecondes, 'NX');

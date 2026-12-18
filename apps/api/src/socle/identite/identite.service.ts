@@ -56,6 +56,17 @@ export class IdentiteService {
       );
       const ligne = identite.rows[0];
       if (!ligne) {
+        const suspendu = await client.query<{ statut: string }>(
+          `SELECT statut FROM identite.utilisateur WHERE identifiant_externe = $1 AND statut = 'SUSPENDU'`,
+          [identifiant],
+        );
+        if (suspendu.rows[0]) {
+          throw new ErreurMetier(
+            'NON_AUTHENTIFIE',
+            'Votre compte est suspendu : contactez l’administrateur de votre espace ou l’équipe SIGP.',
+            { complements: { compteSuspendu: true } },
+          );
+        }
         throw new ErreurMetier(
           'NON_AUTHENTIFIE',
           `Aucun compte actif pour l'identifiant « ${identifiant} », ou aucun profil validé : contactez votre administrateur.`,

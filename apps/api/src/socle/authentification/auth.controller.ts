@@ -75,6 +75,9 @@ export class AuthController {
         if (connecte.jetonRafraichissement) {
           await this.oidc.fermerSession(connecte.jetonRafraichissement).catch(() => undefined);
         }
+        if (erreur.complements?.['compteSuspendu'] === true) {
+          return this.refuser(reponse, { type: 'SUSPENDU' });
+        }
         // Adresse prouvée : l'espace se crée sans la ressaisir ni inventer un nouveau mot de passe.
         const jeton = connecte.emailVerifie
           ? await this.sessions.memoriserCompte({

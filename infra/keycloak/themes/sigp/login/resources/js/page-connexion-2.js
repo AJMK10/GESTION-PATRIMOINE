@@ -87,9 +87,9 @@
     zone.setAttribute('aria-label', 'Ce que fait SIGP');
     page.appendChild(zone);
     // Sans les images, la connexion doit rester possible.
-    import(new URL('defile.js', script).href)
+    import(new URL('defile-2.js', script).href)
       .then(function (m) {
-        m.monterDefile(zone, new URL('../img/defile', script).href, logo.src);
+        m.monterDefile(zone, new URL('../img/defile', script).href);
       })
       .catch(function () {});
   }

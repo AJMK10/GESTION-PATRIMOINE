@@ -23,7 +23,10 @@ import {
   STATUTS_DEMANDE,
   STATUTS_SIGNALEMENT,
 } from './assistance.service.js';
+import { contexteTrace } from '../socle/audit/journal.service.js';
 import { LIBELLES_MODULES } from '../socle/modules-offre.js';
+import { lireActionCompte, lireModificationCompte } from './comptes-console.js';
+import { ComptesConsoleService } from './comptes-console.service.js';
 import { lireModificationOffre, MODULES_AU_CHOIX } from './offres-console.js';
 import { PaystackClient } from './paystack.client.js';
 import { RelancesService } from './relances.service.js';
@@ -46,6 +49,7 @@ export class ConsoleController {
     @Inject(RelancesService) private readonly relances: RelancesService,
     @Inject(AssistanceService) private readonly assistance: AssistanceService,
     @Inject(PaystackClient) private readonly paystack: PaystackClient,
+    @Inject(ComptesConsoleService) private readonly comptes: ComptesConsoleService,
   ) {}
 
   private exigerAdmin(requete: FastifyRequest): string {
@@ -149,6 +153,37 @@ export class ConsoleController {
       page: numero,
       taille: COMPTES_PAR_PAGE,
     };
+  }
+
+  /** Compte d'une personne : identité, état de sa connexion, actions déjà faites par l'équipe. */
+  @Get('utilisateurs/:id')
+  async compte(@Req() requete: FastifyRequest, @Param('id') id: string) {
+    this.exigerAdmin(requete);
+    return this.comptes.lire(uuid(id, 'id'));
+  }
+
+  @Post('utilisateurs/:id')
+  @HttpCode(200)
+  async modifierCompte(@Req() requete: FastifyRequest, @Param('id') id: string, @Body() corps: unknown) {
+    const admin = this.exigerAdmin(requete);
+    return this.comptes.modifier(
+      uuid(id, 'id'),
+      admin,
+      lireModificationCompte(estObjet(corps) ? corps : {}),
+      contexteTrace(requete),
+    );
+  }
+
+  @Post('utilisateurs/:id/actions')
+  @HttpCode(200)
+  async agirSurCompte(@Req() requete: FastifyRequest, @Param('id') id: string, @Body() corps: unknown) {
+    const admin = this.exigerAdmin(requete);
+    return this.comptes.agir(
+      uuid(id, 'id'),
+      admin,
+      lireActionCompte(estObjet(corps) ? corps : {}),
+      contexteTrace(requete),
+    );
   }
 
   /** Offres vendues, fonctions au choix et dernières modifications. */

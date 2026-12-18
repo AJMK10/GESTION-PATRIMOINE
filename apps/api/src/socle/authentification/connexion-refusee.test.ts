@@ -23,3 +23,12 @@ describe('connexion sans espace SIGP', () => {
     expect(page).not.toContain('Créer mon espace');
   });
 });
+
+describe('compte suspendu', () => {
+  it('le dit clairement, sans proposer de créer un autre espace', () => {
+    const page = pageConnexionRefusee({ type: 'SUSPENDU' }, 'https://site');
+    expect(page).toContain('Votre compte est suspendu');
+    expect(page).not.toContain('Créer mon espace');
+    expect(page).toContain('href="https://site"');
+  });
+});

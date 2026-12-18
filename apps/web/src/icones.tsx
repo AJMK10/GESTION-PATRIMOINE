@@ -27,7 +27,14 @@ export type ActionIcone =
   | 'comptabilite'
   | 'scanner'
   | 'creer'
-  | 'enregistrer';
+  | 'enregistrer'
+  | 'calendrier'
+  | 'cle'
+  | 'courriel'
+  | 'deconnecter'
+  | 'bouclier'
+  | 'personne'
+  | 'signature';
 
 /** Icônes Feather pour les actions métier. */
 export function Icone({ nom, taille = 16 }: { nom: ActionIcone; taille?: number }) {
@@ -149,6 +156,57 @@ export function Icone({ nom, taille = 16 }: { nom: ActionIcone; taille?: number 
           <polyline points="7 3 7 8 15 8" />
         </svg>
       );
+    case 'calendrier':
+      return (
+        <svg {...props}>
+          <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+          <line x1="16" y1="2" x2="16" y2="6" />
+          <line x1="8" y1="2" x2="8" y2="6" />
+          <line x1="3" y1="10" x2="21" y2="10" />
+        </svg>
+      );
+    case 'cle':
+      return (
+        <svg {...props}>
+          <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
+        </svg>
+      );
+    case 'courriel':
+      return (
+        <svg {...props}>
+          <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
+          <polyline points="22,6 12,13 2,6" />
+        </svg>
+      );
+    case 'deconnecter':
+      return (
+        <svg {...props}>
+          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+          <polyline points="16 17 21 12 16 7" />
+          <line x1="21" y1="12" x2="9" y2="12" />
+        </svg>
+      );
+    case 'bouclier':
+      return (
+        <svg {...props}>
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+        </svg>
+      );
+    case 'personne':
+      return (
+        <svg {...props}>
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+          <circle cx="12" cy="7" r="4" />
+        </svg>
+      );
+    case 'signature':
+      return (
+        <svg {...props}>
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+          <polyline points="9 15 11 17 15 13" />
+        </svg>
+      );
     default:
       return null;
   }
@@ -170,6 +228,13 @@ const VARIANTES: Record<ActionIcone, string> = {
   scanner: 'btn-icone btn-icone-primary',
   creer: 'btn-icone btn-icone-primary',
   enregistrer: 'btn-icone btn-icone-success',
+  calendrier: 'btn-icone btn-icone-info',
+  cle: 'btn-icone btn-icone-secondary',
+  courriel: 'btn-icone btn-icone-secondary',
+  deconnecter: 'btn-icone btn-icone-warning',
+  bouclier: 'btn-icone btn-icone-warning',
+  personne: 'btn-icone btn-icone-info',
+  signature: 'btn-icone btn-icone-secondary',
 };
 
 const LIBELLES: Record<ActionIcone, string> = {
@@ -188,6 +253,13 @@ const LIBELLES: Record<ActionIcone, string> = {
   scanner: 'Scanner',
   creer: 'Créer',
   enregistrer: 'Enregistrer',
+  calendrier: 'Prolonger',
+  cle: 'Mot de passe',
+  courriel: 'E-mail',
+  deconnecter: 'Déconnecter',
+  bouclier: 'Sécurité',
+  personne: 'Gérer',
+  signature: 'Signature',
 };
 
 type PropsBouton = ButtonHTMLAttributes<HTMLButtonElement> & {

@@ -1,1 +1,1 @@
-export function monterDefile(zone: HTMLElement, dossierImages: string, logo: string): () => void;
+export function monterDefile(zone: HTMLElement, dossierImages: string): () => void;

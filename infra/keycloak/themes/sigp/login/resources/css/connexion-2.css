@@ -1,6 +1,6 @@
 /*
  * Décor commun aux pages de connexion (Keycloak) et d'inscription (site). Fichier partagé, à garder
- * identique : apps/site/src/connexion.css et infra/keycloak/themes/sigp/login/resources/css/connexion.css.
+ * identique : apps/site/src/connexion.css et infra/keycloak/themes/sigp/login/resources/css/connexion-2.css.
  * .sigp-page = toute la page ; .sigp-cadre = la carte blanche ; .sigp-defile = les images défilantes.
  */
 .sigp-page,
@@ -12,7 +12,7 @@
   box-sizing: border-box;
   min-height: 100vh;
   margin: 0;
-  padding: 24px 20px;
+  padding: 0;
   overflow: hidden;
   overflow: clip; /* « hidden » resterait défilable par le navigateur au focus d'un champ */
   background: #eaf0f9;
@@ -51,13 +51,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   box-sizing: border-box;
-  width: min(1020px, 100%);
-  min-height: min(580px, calc(100vh - 48px));
+  width: 100%;
+  min-height: 100vh;
   overflow: hidden;
   overflow: clip; /* « hidden » resterait défilable par le navigateur au focus d'un champ */
-  border-radius: 22px;
   background: #fff;
-  box-shadow: 0 30px 80px rgba(11, 31, 58, 0.28);
   animation: sigp-montee 0.6s ease-out both;
 }
 .sigp-cadre::before,
@@ -68,9 +66,9 @@
   position: absolute;
   z-index: -1;
   top: 50%;
-  left: calc(51% + 247px);
-  width: 1100px;
-  height: 1100px;
+  left: 75%;
+  width: max(1100px, 125vh);
+  height: max(1100px, 125vh);
   border-radius: 80px;
   background: linear-gradient(45deg, #2563eb, #153e8f 55%);
   transform: translateY(-50%) rotate(45deg);
@@ -78,28 +76,9 @@
 }
 .sigp-cadre::before,
 #keycloak-bg > .pf-v5-c-login::before {
-  left: calc(51% + 195px);
+  left: 70%;
   background: #f59e0b;
   opacity: 0.35;
-}
-
-/* Logo en filigrane : le fond blanc de l'image disparaît par multiplication avec la page. */
-.sigp-filigrane {
-  position: absolute;
-  z-index: -1;
-  top: 50%;
-  left: calc((100vw - 1020px) / 4);
-  width: min(74vh, (100vw - 1020px) * 1.25);
-  height: auto;
-  opacity: 0.16;
-  mix-blend-mode: multiply;
-  pointer-events: none;
-  transform: translate(-50%, -50%) rotate(-90deg);
-}
-@media (max-width: 1220px) {
-  .sigp-filigrane {
-    display: none;
-  }
 }
 
 .sigp-formulaire {
@@ -322,8 +301,6 @@
   .sigp-cadre,
   #keycloak-bg > .pf-v5-c-login {
     display: block;
-    width: min(560px, 100%);
-    min-height: 0;
   }
   .sigp-cadre::before,
   .sigp-cadre::after,
@@ -334,12 +311,6 @@
   }
   .sigp-formulaire {
     padding: 20px 20px 18px;
-  }
-}
-@media (max-width: 480px) {
-  .sigp-page,
-  #keycloak-bg {
-    padding: 14px 10px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
