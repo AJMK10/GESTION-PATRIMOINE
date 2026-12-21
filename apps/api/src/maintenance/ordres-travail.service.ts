@@ -100,7 +100,10 @@ export class OrdresTravailService {
     return this.base.avecEntites([entiteId], async (client) => {
       const bien = await this.chargerBien(client, entiteId, demande.bienId);
       if (!['EN_SERVICE', 'EN_STOCK', 'EN_MAINTENANCE'].includes(String(bien.statut))) {
-        throw new ErreurMetier('BIEN_TRANSITION_INTERDITE', 'Bien non éligible à un OT.');
+        throw new ErreurMetier(
+          'BIEN_TRANSITION_INTERDITE',
+          await this.raisonBienIndisponible(client, entiteId, demande.bienId, String(bien.statut)),
+        );
       }
       const id = randomUUID();
       await client.query(
@@ -256,6 +259,43 @@ export class OrdresTravailService {
 
       await this.appliquerTransitionBien(client, entiteId, String(avant.bien_id), 'T09', utilisateurId);
 
+      const apres = await this.vueOt(client, entiteId, id);
+      await this.journal.insererModification(
+        client,
+        entiteId,
+        utilisateurId,
+        'ordre-travail',
+        id,
+        avant,
+        apres,
+        contexte,
+      );
+      return apres;
+    });
+  }
+
+  /** Annule une intervention pas encore validée (bien parti en sortie, demande faite par erreur…). */
+  async annulerOt(
+    entiteId: string,
+    id: string,
+    versionAttendue: number,
+    utilisateurId: string,
+    contexte: ContexteTrace,
+  ): Promise<OrdreTravail> {
+    return this.base.avecEntites([entiteId], async (client) => {
+      const avant = await this.verrouillerOt(client, entiteId, id, versionAttendue);
+      if (!['BROUILLON', 'SOUMIS'].includes(String(avant.statut))) {
+        throw new ErreurMetier(
+          'STATUT_INVALIDE',
+          'Seule une intervention pas encore validée peut être annulée.',
+        );
+      }
+      await client.query(
+        `UPDATE maintenance.ordre_travail
+         SET statut = 'ANNULE', modifie_par = $1, modifie_le = now(), version = version + 1
+         WHERE id = $2`,
+        [utilisateurId, id],
+      );
       const apres = await this.vueOt(client, entiteId, id);
       await this.journal.insererModification(
         client,
@@ -641,6 +681,8 @@ export class OrdresTravailService {
       );
       if (code === 'T09' && actuel.rows[0]?.statut === 'EN_MAINTENANCE') return;
       if (code === 'T10' && actuel.rows[0]?.statut === 'EN_SERVICE') return;
+      // Bien en stock : réparé sur place, il reste en stock (pas de passage en maintenance).
+      if (actuel.rows[0]?.statut === 'EN_STOCK') return;
       // Si d'autres OT ouverts restent, rester en maintenance
       if (code === 'T10') {
         const autres = await client.query(
@@ -653,9 +695,39 @@ export class OrdresTravailService {
       }
       throw new ErreurMetier(
         'BIEN_TRANSITION_INTERDITE',
-        `Impossible d’appliquer ${code} (statut actuel ${actuel.rows[0]?.statut ?? '?'}).`,
+        await this.raisonBienIndisponible(client, entiteId, bienId, String(actuel.rows[0]?.statut ?? '?')),
       );
     }
+  }
+
+  /** Explique en clair pourquoi le bien ne peut pas entrer en réparation, et quoi faire. */
+  private async raisonBienIndisponible(
+    client: PoolClient,
+    entiteId: string,
+    bienId: string,
+    statut: string,
+  ): Promise<string> {
+    if (statut === 'PROPOSE_REFORME' || statut === 'REFORME') {
+      const dossier = await client.query<{ numero: string | null }>(
+        `SELECT d.numero FROM sortie.dossier_sortie d
+           JOIN sortie.ligne_dossier_sortie l ON l.dossier_id = d.id
+          WHERE d.entite_id = $1 AND l.bien_id = $2
+          ORDER BY d.cree_le DESC LIMIT 1`,
+        [entiteId, bienId],
+      );
+      const ref = dossier.rows[0]?.numero ? ` n° ${dossier.rows[0].numero}` : '';
+      return statut === 'REFORME'
+        ? `Ce bien est réformé (dossier de sortie${ref}) : il ne peut plus être réparé. Annulez cette intervention.`
+        : `Ce bien est proposé à la sortie (dossier de sortie${ref}). Pour le réparer, allez dans « Ventes et mises au rebut », cliquez sur « Réparer plutôt » pour ce dossier puis faites-le approuver : le bien passera en réparation et cette intervention pourra être validée. Sinon, annulez cette intervention.`;
+    }
+    const libelles: Record<string, string> = {
+      SORTI: 'est sorti du patrimoine',
+      MANQUANT: 'est déclaré manquant',
+      EN_TRANSIT: 'est en cours de transfert',
+      EN_PRET: 'est prêté',
+      RECEPTIONNE: 'n’est pas encore étiqueté ni mis en service',
+    };
+    return `Ce bien ${libelles[statut] ?? `est au statut ${statut}`} : il ne peut pas être réparé pour le moment.`;
   }
 
   private async chargerBien(client: PoolClient, entiteId: string, bienId: string): Promise<LigneOt> {

@@ -8006,6 +8006,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ordres-travail/{id}/annulation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Annuler un OT pas encore valide (brouillon ou soumis) */
+        post: operations["annulerOrdreTravail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ordres-travail/{id}/demarrage": {
         parameters: {
             query?: never;
@@ -8862,6 +8879,8 @@ export interface components {
         };
         DemandeAjoutSimple: {
             libelle: string;
+            /** @description Code propre au client (etiquette deja posee, ancien registre) ; absent, SIGP genere le code. */
+            codeBien?: string;
             /** Format: uuid */
             categorieId: string;
             /** Format: uuid */
@@ -13870,6 +13889,11 @@ export interface components {
             nombreLignes?: number;
             lignesValides?: number;
             rejets: components["schemas"]["RejetImport"][];
+            /** @description Ce que l'import a décidé seul, à vérifier : catégorie créée (et son modèle comptable), catégorie déduite du nom du bien, lieu créé. */
+            informations?: {
+                ligne: number;
+                message: string;
+            }[];
         };
         RapportPersonnalise: {
             /** Format: uuid */
@@ -33848,6 +33872,29 @@ export interface operations {
         };
     };
     validerOrdreTravail: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entité de travail, transmise explicitement à chaque requête (US-007). Jamais déduite de la session ; hors périmètre → 403 ENTITE_DE_TRAVAIL_NON_AUTORISEE. */
+                "X-Entite-Id": components["parameters"]["XEntiteId"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OT */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    annulerOrdreTravail: {
         parameters: {
             query?: never;
             header: {

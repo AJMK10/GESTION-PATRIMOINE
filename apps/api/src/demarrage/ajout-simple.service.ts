@@ -6,7 +6,7 @@ import { ErreurMetier } from '@sigp/shared-kernel';
 import type { PoolClient } from 'pg';
 
 import { PlansAmortissementService } from '../comptabilite/plans-amortissement.service.js';
-import { MasqueCodeService } from '../referentiel/parametres/masque-code.service.js';
+import { MasqueCodeService, normaliserCodeClient } from '../referentiel/parametres/masque-code.service.js';
 import { JournalService, type ContexteTrace } from '../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { NotificationsService } from '../socle/notifications/notifications.service.js';
@@ -135,17 +135,34 @@ export class AjoutSimpleService {
     const durable = cat.methode === 'NON_AMORTISSABLE' || (cat.duree ?? 0) > 12;
     const nature =
       aValoriser || (Number(valeur) >= Number(cat.seuil) && durable) ? 'IMMOBILISATION' : 'FAIBLE_VALEUR';
-    const codeBien = await this.masques.genererCodeBien(client, entiteId, {
-      categorieId: d.categorieId,
-      annee: d.date.slice(0, 4),
-    });
+    // Code propre au client s'il en a un (étiquettes déjà posées) ; sinon SIGP le génère.
+    let codeBien: string;
+    if (normaliserCodeClient(d.codeBien)) {
+      const libre = await this.masques.codeClientLibre(client, entiteId, d.codeBien);
+      if (!libre) {
+        const pris = await client.query<{ libelle: string }>(
+          `SELECT libelle FROM patrimoine.bien WHERE entite_id = $1 AND upper(code_bien) = upper($2) LIMIT 1`,
+          [entiteId, normaliserCodeClient(d.codeBien)],
+        );
+        throw new ErreurMetier(
+          'CONFLIT',
+          `Le code « ${normaliserCodeClient(d.codeBien)} » est déjà utilisé par « ${pris.rows[0]?.libelle ?? 'un autre bien'} ». Choisissez-en un autre ou laissez la case vide.`,
+        );
+      }
+      codeBien = libre;
+    } else {
+      codeBien = await this.masques.genererCodeBien(client, entiteId, {
+        categorieId: d.categorieId,
+        annee: d.date.slice(0, 4),
+      });
+    }
 
     const cree = await client.query<{ id: string }>(
       `INSERT INTO patrimoine.bien
-         (entite_id, code_bien, libelle, categorie_id, nature, origine_creation, mode_entree, statut,
+         (entite_id, code_bien, ancien_code, libelle, categorie_id, nature, origine_creation, mode_entree, statut,
           date_acquisition, date_mise_en_service, valeur_origine, valeur_acquisition_ht, a_valoriser,
           localisation_id, site_id, cree_par)
-       VALUES ($1,$2,$3,$4,$5,'REPRISE_INITIALE','REPRISE_INITIALE','EN_SERVICE',
+       VALUES ($1,$2,$12,$3,$4,$5,'REPRISE_INITIALE','REPRISE_INITIALE','EN_SERVICE',
                $6::date,$6::date,$7::numeric,$7::numeric,$8,$9,$10,$11)
        RETURNING id`,
       [
@@ -160,6 +177,7 @@ export class AjoutSimpleService {
         d.localisationId,
         lieu.rows[0].site_id,
         utilisateurId,
+        normaliserCodeClient(d.codeBien) ? codeBien : null,
       ],
     );
     const id = cree.rows[0]!.id;

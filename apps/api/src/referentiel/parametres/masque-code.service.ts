@@ -49,6 +49,15 @@ const SELECT = `SELECT id, entite_id, masque, date_effet::text, statut, initie_p
 FROM referentiel.masque_code`;
 
 const GABARIT_DEFAUT = '{ENTITE}-{CATEGORIE}-{ANNEE}-{SEQ:6}';
+
+/** Code fourni par le client : espaces superflus retirés, 60 caractères au plus. */
+export function normaliserCodeClient(code: string | null | undefined): string | null {
+  const propre = String(code ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60);
+  return propre || null;
+}
 const SEGMENTS = /\{(ENTITE|FAMILLE|CATEGORIE|SITE|ANNEE|SEQ:[1-9]\d?)\}/g;
 
 /** Masque de codification des biens (US-018, RG-ADM-04). */
@@ -223,6 +232,25 @@ export class MasqueCodeService {
       'Impossible d’attribuer un code bien unique après plusieurs tentatives.',
       { regle: 'RG-ADM-04' },
     );
+  }
+
+  /**
+   * Code propre au client (étiquettes déjà posées, ancien logiciel) : repris tel quel comme code du
+   * bien s'il n'est pas déjà utilisé dans l'entité (comparaison sans tenir compte des majuscules).
+   * Renvoie le code nettoyé, ou null s'il est vide ou déjà pris.
+   */
+  async codeClientLibre(
+    client: PoolClient,
+    entiteId: string,
+    code: string | null | undefined,
+  ): Promise<string | null> {
+    const propre = normaliserCodeClient(code);
+    if (!propre) return null;
+    const pris = await client.query(
+      `SELECT 1 FROM patrimoine.bien WHERE entite_id = $1 AND upper(code_bien) = upper($2) LIMIT 1`,
+      [entiteId, propre],
+    );
+    return pris.rows[0] ? null : propre;
   }
 
   private async gabaritEnVigueur(client: PoolClient, entiteId: string): Promise<string> {

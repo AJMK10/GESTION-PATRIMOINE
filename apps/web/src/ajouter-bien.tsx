@@ -41,6 +41,7 @@ export function AjouterBien({
   const [categories, setCategories] = useState<Categorie[] | null>(null);
   const [lieux, setLieux] = useState<Localisation[] | null>(null);
   const [libelle, setLibelle] = useState('');
+  const [codeClient, setCodeClient] = useState('');
   const [categorieId, setCategorieId] = useState('');
   const [lieuId, setLieuId] = useState('');
   const [nouveauLieu, setNouveauLieu] = useState('');
@@ -109,6 +110,7 @@ export function AjouterBien({
         cleIdempotence: cle,
         corps: {
           libelle: libelle.trim(),
+          ...(codeClient.trim() ? { codeBien: codeClient.trim() } : {}),
           categorieId,
           localisationId,
           ...(montant ? { valeur: montant } : {}),
@@ -142,6 +144,7 @@ export function AjouterBien({
   function ajouterUnAutre() {
     setAjoute(null);
     setLibelle('');
+    setCodeClient('');
     setValeur('');
     setPhoto(null);
     setCle(crypto.randomUUID());
@@ -232,6 +235,15 @@ export function AjouterBien({
               placeholder="Ex. Ordinateur portable HP"
               required
               autoFocus
+            />
+          </label>
+          <label className="simple-champ">
+            <span className="simple-libelle">Votre code (facultatif)</span>
+            <input
+              value={codeClient}
+              onChange={(e) => setCodeClient(e.target.value)}
+              maxLength={60}
+              placeholder="Ex. INV-0045 — sinon SIGP le crée"
             />
           </label>
           <label className="simple-champ">

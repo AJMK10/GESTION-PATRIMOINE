@@ -84,6 +84,8 @@ function prochaineEtapeOt(ot: OrdreTravail): string {
     case 'CLOTURE':
     case 'CLOTUREE':
       return 'Terminé';
+    case 'ANNULE':
+      return 'Annulée';
     default:
       return ot.statut;
   }
@@ -266,7 +268,9 @@ export function Gmao({ entiteId, peutGererOt, peutGererPlans, onglet = 'ot', fil
               ? 'Étape suivante : Clôturer + photos.'
               : chemin === 'cloture'
                 ? 'OT clôturé.'
-                : 'OK.';
+                : chemin === 'annulation'
+                  ? 'Intervention annulée.'
+                  : 'OK.';
       setMessage(suite);
       charger();
     } catch (e: unknown) {
@@ -507,6 +511,18 @@ export function Gmao({ entiteId, peutGererOt, peutGererPlans, onglet = 'ot', fil
                                     onClick={() => void actionOt(ot.id, ot.version, 'validation')}
                                   />
                                 )}
+                              {peutGererOt && (ot.statut === 'SOUMIS' || ot.statut === 'BROUILLON') && (
+                                <BoutonIcone
+                                  action="supprimer"
+                                  title="Annuler cette intervention"
+                                  libelle="Annuler"
+                                  onClick={() => {
+                                    if (window.confirm(`Annuler l’intervention « ${ot.libelle} » ?`)) {
+                                      void actionOt(ot.id, ot.version, 'annulation');
+                                    }
+                                  }}
+                                />
+                              )}
                               {peutGererOt && ot.statut === 'VALIDE' && (
                                 <BoutonIcone
                                   action="ouvrir"

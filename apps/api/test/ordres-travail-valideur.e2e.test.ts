@@ -3,6 +3,7 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 
 import { NestFactory } from '@nestjs/core';
+import pg from 'pg';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { EtatDemarrage } from '@sigp/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -167,5 +168,63 @@ describe('Interventions : valideur désigné et validation simple (V074)', () =>
       ifMatch: `"${ot.version}"`,
     });
     expect(valide.statut).toBe('VALIDE');
+  });
+
+  it('bien proposé à la sortie entre-temps : message clair au lieu de « T09 »', async () => {
+    if (!base || !bienId) return;
+    await regler(true);
+    const libre = await appeler<{ donnees: { id: string }[] }>(
+      '/api/v1/biens?taille=1&statut=EN_SERVICE',
+      200,
+    );
+    const cible = libre.donnees[0]?.id;
+    if (!cible) return;
+    const ot = await appeler<Ot>('/api/v1/ordres-travail', 201, {
+      corps: { bienId: cible, libelle: `Panne ${Date.now()}`, typeOt: 'CORRECTIF', priorite: 'NORMALE' },
+    });
+    const db = new pg.Client({ connectionString: 'postgres://postgres:postgres_dev@localhost:5432/sigp' });
+    await db.connect();
+    try {
+      await db.query(`UPDATE patrimoine.bien SET statut = 'PROPOSE_REFORME' WHERE id = $1`, [cible]);
+      const refus = await fetch(`${base}/api/v1/ordres-travail/${ot.id}/validation`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${jetonGest}`,
+          'x-entite-id': ENTITE_PILOTE,
+          'idempotency-key': randomUUID(),
+          'if-match': `"${ot.version}"`,
+        },
+      });
+      const corps = (await refus.json()) as { detail: string };
+      expect(refus.ok).toBe(false);
+      expect(corps.detail).toContain('proposé à la sortie');
+      expect(corps.detail).toContain('Réparer plutôt');
+    } finally {
+      await db.query(`UPDATE patrimoine.bien SET statut = 'EN_SERVICE' WHERE id = $1`, [cible]);
+      await db.end();
+    }
+  });
+
+  it('bien en stock : la réparation se valide et le bien reste en stock', async () => {
+    if (!base || !bienId) return;
+    await regler(true);
+    const stock = await appeler<{ donnees: { id: string }[] }>('/api/v1/biens?taille=1&statut=EN_STOCK', 200);
+    const cible = stock.donnees[0]?.id;
+    if (!cible) return;
+    const ot = await appeler<Ot>('/api/v1/ordres-travail', 201, {
+      corps: {
+        bienId: cible,
+        libelle: `Panne stock ${Date.now()}`,
+        typeOt: 'CORRECTIF',
+        priorite: 'NORMALE',
+      },
+    });
+    const valide = await appeler<Ot>(`/api/v1/ordres-travail/${ot.id}/validation`, 201, {
+      method: 'POST',
+      ifMatch: `"${ot.version}"`,
+    });
+    expect(valide.statut).toBe('VALIDE');
+    const bien = await appeler<{ statut: string }>(`/api/v1/biens/${cible}`, 200);
+    expect(bien.statut).toBe('EN_STOCK');
   });
 });

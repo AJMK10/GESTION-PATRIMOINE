@@ -1909,6 +1909,14 @@ export function Biens({
                             Saisissez ou scannez le code étiquette (= code bien), comme dans la rubrique
                             Étiquetage.
                           </p>
+                          {selection.ancienCode &&
+                            selection.ancienCode.toUpperCase() === selection.codeBien.toUpperCase() &&
+                            selection.statutEtiquetage === 'NON_IMPRIMEE' && (
+                              <p className="etat">
+                                Ce bien garde votre code « {selection.codeBien} » : si son étiquette est déjà
+                                posée, scannez-la, inutile d’en imprimer une nouvelle.
+                              </p>
+                            )}
                           <label>
                             Code scanné
                             <input

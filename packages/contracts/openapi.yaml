@@ -20669,6 +20669,24 @@ paths:
       responses:
         '200':
           description: OT
+  /api/v1/ordres-travail/{id}/annulation:
+    post:
+      tags: [reporting]
+      operationId: annulerOrdreTravail
+      summary: Annuler un OT pas encore valide (brouillon ou soumis)
+      x-lot: L2
+      x-permission: ordre-travail:creer
+      parameters:
+        - $ref: "#/components/parameters/XEntiteId"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: OT
   /api/v1/ordres-travail/{id}/demarrage:
     post:
       tags: [reporting]
@@ -22430,6 +22448,10 @@ components:
       required: [libelle, categorieId, localisationId, date]
       properties:
         libelle: { type: string, maxLength: 150 }
+        codeBien:
+          type: string
+          maxLength: 60
+          description: Code propre au client (etiquette deja posee, ancien registre) ; absent, SIGP genere le code.
         categorieId: { type: string, format: uuid }
         localisationId: { type: string, format: uuid }
         valeur:
@@ -32081,6 +32103,19 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RejetImport"
+        informations:
+          type: array
+          description: >-
+            Ce que l'import a décidé seul, à vérifier : catégorie créée (et son modèle comptable),
+            catégorie déduite du nom du bien, lieu créé.
+          items:
+            type: object
+            required: [ligne, message]
+            properties:
+              ligne:
+                type: integer
+              message:
+                type: string
     RapportPersonnalise:
       type: object
       required: [id, libelle, source, colonnes]

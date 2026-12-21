@@ -294,7 +294,7 @@ export function DossiersSortie({
     }
   }
 
-  async function avisEtPv(d: DossierSortie) {
+  async function avisEtPv(d: DossierSortie, avis: 'REFORMER' | 'REPARER' = 'REFORMER') {
     setMessage(null);
     const ligne = d.lignes[0];
     if (!ligne) return;
@@ -315,11 +315,17 @@ export function DossiersSortie({
           entiteId,
           method: 'PUT',
           ifMatch: `"${d.version}"`,
-          corps: {
-            avis: 'REFORMER',
-            modeRecommande: d.type === 'PERTE' || d.type === 'VOL' ? 'PERTE' : 'CESSION',
-            justification: 'Avis de la commission de réforme',
-          },
+          corps:
+            avis === 'REPARER'
+              ? {
+                  avis: 'REPARER',
+                  justification: 'La commission décide de réparer le bien plutôt que de le sortir',
+                }
+              : {
+                  avis: 'REFORMER',
+                  modeRecommande: d.type === 'PERTE' || d.type === 'VOL' ? 'PERTE' : 'CESSION',
+                  justification: 'Avis de la commission de réforme',
+                },
         },
       );
       await appeler(`/api/v1/dossiers-sortie/${courant.id}/pv-reforme`, {
@@ -332,7 +338,11 @@ export function DossiersSortie({
       });
       await charger();
       setDossierCibleId(d.id);
-      setMessage('Avis + PV générés. Étape suivante : Approuver.');
+      setMessage(
+        avis === 'REPARER'
+          ? 'Avis « Réparer » enregistré. Étape suivante : Approuver — le bien repassera en maintenance et sa réparation pourra être validée.'
+          : 'Avis + PV générés. Étape suivante : Approuver.',
+      );
     } catch (erreur: unknown) {
       setMessage(erreur instanceof ErreurApi ? erreur.message : 'Avis / PV refusé.');
     }
@@ -549,6 +559,20 @@ export function DossiersSortie({
                                 onClick={() => void avisEtPv(d)}
                               />
                             )}
+                            {peutAvis &&
+                              d.statut === 'EN_EXAMEN' &&
+                              !avisComplets(d) &&
+                              d.lignes.length === 1 &&
+                              d.type !== 'PERTE' &&
+                              d.type !== 'VOL' && (
+                                <BoutonIcone
+                                  action="reactiver"
+                                  title="Ne pas sortir le bien : le réparer (il repassera en maintenance après approbation)"
+                                  avecLibelle
+                                  libelle="Réparer plutôt"
+                                  onClick={() => void avisEtPv(d, 'REPARER')}
+                                />
+                              )}
                             {peutApprouver && d.statut === 'EN_EXAMEN' && avisComplets(d) && (
                               <BoutonIcone
                                 action="valider"

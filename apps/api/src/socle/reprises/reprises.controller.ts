@@ -4,6 +4,7 @@ import { ErreurMetier } from '@sigp/shared-kernel';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { entierQuery, uuid, versionLue, dateIso, texte } from '../../referentiel/http.js';
+import { contexteTrace } from '../audit/journal.service.js';
 import { GardeAuthentification } from '../authentification/garde-authentification.js';
 import { EntiteDeTravail, PermissionExigee, type ContexteEntite } from '../identite/entite-de-travail.js';
 import { ReprisesService } from './reprises.service.js';
@@ -134,6 +135,7 @@ export class ReprisesController {
       requete.acteur!.utilisateurId,
       uuid(id, 'id'),
       versionLue(ifMatch),
+      contexteTrace(requete),
     );
     void reponse
       .status(202)

@@ -161,6 +161,23 @@ export class OrdresTravailController {
     );
   }
 
+  @Post('api/v1/ordres-travail/:id/annulation')
+  @PermissionExigee('ordre-travail:creer')
+  async annuler(
+    @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Param('id') id: string,
+    @Req() requete: FastifyRequest,
+    @Headers('if-match') ifMatch: string | undefined,
+  ): Promise<OrdreTravail> {
+    return this.service.annulerOt(
+      contexte.entiteIds[0]!,
+      uuid(id, 'id'),
+      versionLue(ifMatch),
+      requete.acteur!.utilisateurId,
+      contexteTrace(requete),
+    );
+  }
+
   @Post('api/v1/ordres-travail/:id/demarrage')
   @PermissionExigee('ordre-travail:creer')
   async demarrer(

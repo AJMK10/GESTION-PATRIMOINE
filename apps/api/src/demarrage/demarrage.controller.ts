@@ -112,5 +112,8 @@ function demandeAjout(corps: unknown): DemandeAjoutSimple {
     }
     demande.valeur = valeur;
   }
+  if (typeof corps['codeBien'] === 'string' && corps['codeBien'].trim()) {
+    demande.codeBien = texte(corps['codeBien'], 60, true);
+  }
   return demande;
 }

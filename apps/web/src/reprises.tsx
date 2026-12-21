@@ -25,6 +25,7 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
   const [rapport, setRapport] = useState<{
     lignesValides: number;
     rejets: { ligne: number; colonne?: string; message: string }[];
+    informations?: { ligne: number; message: string }[];
   } | null>(null);
 
   const charger = useCallback(async () => {
@@ -48,6 +49,7 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
     void appeler<{
       lignesValides: number;
       rejets: { ligne: number; colonne?: string; message: string }[];
+      informations?: { ligne: number; message: string }[];
     }>(`/api/v1/reprises/${selection.id}/rapport`, { entiteId })
       .then(setRapport)
       .catch(() => setRapport(null));
@@ -64,7 +66,7 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
 
   async function deposer() {
     if (!fichier) {
-      setMessage('Choisissez un fichier CSV.');
+      setMessage('Choisissez votre fichier Excel ou CSV.');
       return;
     }
     setMessage(null);
@@ -81,24 +83,36 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
         body: corps,
       });
       if (!reponse.ok) {
-        setMessage(`Dépôt refusé (${reponse.status}).`);
+        const probleme = (await reponse.json().catch(() => null)) as { detail?: string } | null;
+        setMessage(probleme?.detail ?? `Dépôt refusé (${reponse.status}).`);
         return;
       }
       const tache = (await reponse.json()) as TacheAsynchrone;
       setFichier(null);
       setModalDepot(false);
+      // Le contrôle des lignes suit tout seul : l'utilisateur voit tout de suite ce qui passe.
+      const page = await appeler<PageReprise>('/api/v1/reprises?taille=30', { entiteId });
+      const nouveau = ((page.donnees as Reprise[] | undefined) ?? []).find((r) => r.statut === 'DEPOSEE');
+      if (nouveau) await controler(nouveau, true);
+      const apres = await appeler<PageReprise>('/api/v1/reprises?taille=30', { entiteId });
+      const lot = ((apres.donnees as Reprise[] | undefined) ?? []).find((r) => r.id === nouveau?.id);
       setNotif({
-        titre: 'Dépôt accepté',
-        detail: tache.message ?? `Lot déposé pour la date ${dateReprise}.`,
+        titre: 'Fichier lu',
+        detail: `${tache.message ?? 'Fichier déposé.'}${
+          lot
+            ? ` ${lot.lignesValides ?? 0} bien(s) prêt(s) à charger, ${lot.lignesRejetees ?? 0} ligne(s) à corriger.`
+            : ''
+        }`,
         type: 'succes',
       });
       await charger();
+      if (lot) setSelection(lot);
     } catch {
       setMessage('Dépôt impossible.');
     }
   }
 
-  async function controler(r: Reprise) {
+  async function controler(r: Reprise, silencieux = false) {
     setMessage(null);
     try {
       await appeler<TacheAsynchrone>(`/api/v1/reprises/${r.id}/controle-a-blanc`, {
@@ -107,6 +121,7 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
         ifMatch: `"${r.version}"`,
         cleIdempotence: crypto.randomUUID(),
       });
+      if (silencieux) return;
       setNotif({
         titre: 'Contrôle à blanc lancé',
         detail: `Reprise ${r.numero ?? r.id.slice(0, 8)} — vérification des lignes en cours.`,
@@ -157,6 +172,22 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
     }
   }
 
+  /** Modèle à remplir, ouvert directement par Excel (CSV « ; » avec BOM). */
+  function telechargerModele() {
+    const lignes = [
+      'Nom;Catégorie;Lieu;Date d’achat;Valeur (FCFA);Code',
+      'Ordinateur portable HP;Matériel informatique;Bureau du directeur;15/06/2024;450000;INV-001',
+      'Fauteuil de bureau;Mobilier;Salle de réunion;02/01/2023;85000;INV-002',
+    ];
+    const lien = document.createElement('a');
+    lien.href = URL.createObjectURL(
+      new Blob([`\uFEFF${lignes.join('\r\n')}`], { type: 'text/csv;charset=utf-8' }),
+    );
+    lien.download = 'modele-import-biens.csv';
+    lien.click();
+    URL.revokeObjectURL(lien.href);
+  }
+
   function badgeStatut(statut: string): string {
     switch (statut) {
       case 'CHARGEE':
@@ -191,7 +222,10 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
         <div className="ak-card-header">
           <div>
             <h1>Importer mes biens</h1>
-            <p>Chargez les biens que vous avez déjà dans un fichier.</p>
+            <p>
+              Chargez les biens que vous avez déjà dans un fichier Excel ou CSV. Les colonnes, les catégories
+              et les lieux sont reconnus automatiquement.
+            </p>
           </div>
           {peutExecuter && (
             <button type="button" className="bouton" onClick={() => setModalDepot(true)}>
@@ -205,7 +239,9 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
           {reprises.length === 0 ? (
             <div className="empty-state">
               <strong>Aucun import</strong>
-              <span>Envoyez votre fichier CSV pour charger vos biens.</span>
+              <span>
+                Envoyez votre fichier Excel ou CSV, tel que vous l’avez : il est lu automatiquement.
+              </span>
               {peutExecuter && (
                 <button type="button" className="bouton" onClick={() => setModalDepot(true)}>
                   Nouveau dépôt
@@ -242,13 +278,14 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
                     <td>{r.lignesValides ?? 0}</td>
                     <td>{r.lignesRejetees ?? 0}</td>
                     <td className="actions-ligne" onClick={(e) => e.stopPropagation()}>
-                      {peutExecuter && r.statut === 'DEPOSEE' && (
+                      {peutExecuter && (r.statut === 'DEPOSEE' || r.statut === 'CONTROLEE') && (
                         <button
                           type="button"
                           className="bouton bouton-info"
+                          title="Relit les lignes avec les catégories et les lieux actuels"
                           onClick={() => void controler(r)}
                         >
-                          Contrôler
+                          {r.statut === 'DEPOSEE' ? 'Contrôler' : 'Recontrôler'}
                         </button>
                       )}
                       {peutValiderTotaux && r.statut === 'CONTROLEE' && (
@@ -288,6 +325,18 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
                 {selection.lignesValides ?? 0} valides · {selection.lignesRejetees ?? 0} rejets ·{' '}
                 {selection.nombreLignes ?? 0} lignes · date {selection.dateReprise}
               </p>
+              {rapport?.informations && rapport.informations.length > 0 && (
+                <details className="import-decisions" open>
+                  <summary>Décidé automatiquement, à vérifier ({rapport.informations.length})</summary>
+                  <ul>
+                    {rapport.informations.slice(0, 200).map((d, i) => (
+                      <li key={`${d.ligne}-${i}`}>
+                        Ligne {d.ligne} — {d.message}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
               {rapport && rapport.rejets.length > 0 ? (
                 <div className="table-wrap">
                   <table className="tableau tableau-hover">
@@ -325,9 +374,28 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
         ouvert={modalDepot}
         onFermer={() => setModalDepot(false)}
         titre="Nouveau dépôt"
-        sousTitre="Fichier CSV de reprise patrimoniale"
+        sousTitre="Votre fichier Excel (.xlsx) ou CSV, tel quel"
       >
         <div className="formulaire">
+          <div className="aide-import">
+            <p>
+              Il faut au moins une colonne avec le <strong>nom</strong> du bien (« Nom », « Désignation »…).
+              Sont aussi reconnues : <strong>Catégorie</strong>, <strong>Lieu</strong>,{' '}
+              <strong>Date d’achat</strong>, <strong>Valeur</strong> et <strong>Code</strong>.
+            </p>
+            <p>
+              Une catégorie ou un lieu absent de SIGP est créé automatiquement. Une nouvelle catégorie reprend
+              les comptes SYSCOHADA et la durée d’amortissement de la catégorie la plus proche (à confirmer
+              par votre comptable). Sans catégorie, elle est déduite du nom du bien.
+            </p>
+            <p>
+              Vos biens ont déjà un code (« N° inventaire », « Référence »…) ? SIGP le garde comme code du
+              bien : vos étiquettes déjà posées restent valables. Sans code, SIGP en crée un.
+            </p>
+            <button type="button" className="bouton secondaire" onClick={telechargerModele}>
+              Télécharger un modèle
+            </button>
+          </div>
           <label>
             Date de reprise
             <input
@@ -338,10 +406,10 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
             />
           </label>
           <label>
-            Fichier CSV
+            Fichier Excel ou CSV
             <input
               type="file"
-              accept=".csv,text/csv"
+              accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
               onChange={(e) => setFichier(e.target.files?.[0] ?? null)}
               required
             />

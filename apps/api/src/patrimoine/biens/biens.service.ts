@@ -1204,7 +1204,13 @@ export class BiensService {
       }
     }
     if (!incorporel) {
-      if (avant.statut_etiquetage === 'NON_IMPRIMEE') {
+      // Code propre au client (code du bien = son ancien code) : l'étiquette déjà posée sur le bien
+      // vaut étiquette SIGP, il suffit de la scanner — pas besoin d'en réimprimer une.
+      const etiquetteDuClient =
+        !!avant.ancien_code &&
+        normaliserScan(avant.ancien_code) === normaliserScan(avant.code_bien) &&
+        normaliserScan(corps.identifiantEtiquetteScanne) === normaliserScan(avant.code_bien);
+      if (avant.statut_etiquetage === 'NON_IMPRIMEE' && !etiquetteDuClient) {
         throw new ErreurMetier('TRANSITION_INTERDITE', 'Imprimez l’étiquette avant de confirmer.');
       }
       const attendu = avant.identifiant_etiquette ?? avant.code_bien;

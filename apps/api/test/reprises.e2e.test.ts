@@ -50,6 +50,7 @@ describe('US-031 : reprise patrimoniale', () => {
     const csv = [
       'libelle;code_categorie;code_localisation;date_acquisition;valeur_origine;ancien_code;statut_cible',
       `Bureau reprise ${suffixe};M10651;B2-104;2024-01-15;250000;ANC-${suffixe};EN_SERVICE`,
+      `Bureau doublon ${suffixe};M10651;B2-104;2024-01-15;250000;anc-${suffixe};EN_SERVICE`,
     ].join('\n');
     const corps = new FormData();
     corps.append('fichier', new Blob([csv], { type: 'text/csv' }), `reprise-${suffixe}.csv`);
@@ -75,7 +76,7 @@ describe('US-031 : reprise patrimoniale', () => {
     expect(lecture.status).toBe(200);
     const reprise = (await lecture.json()) as Reprise;
     expect(reprise.statut).toBe('DEPOSEE');
-    expect(reprise.nombreLignes).toBe(1);
+    expect(reprise.nombreLignes).toBe(2);
 
     const controle = await fetch(`${base}/api/v1/reprises/${repriseId}/controle-a-blanc`, {
       method: 'POST',
@@ -133,5 +134,18 @@ describe('US-031 : reprise patrimoniale', () => {
       })
     ).json()) as Reprise;
     expect(finale.statut).toBe('CHARGEE');
+
+    // Le code du client devient le code du bien ; le doublon reçoit un code SIGP et garde le sien en ancien code.
+    const biens = (await (
+      await fetch(`${base}/api/v1/biens?q=${encodeURIComponent(`ANC-${suffixe}`)}&taille=10`, {
+        headers: { authorization: `Bearer ${jetonGest}`, 'x-entite-id': ENTITE_PILOTE },
+      })
+    ).json()) as { donnees: { codeBien: string; libelle: string }[] };
+    const repris = biens.donnees.find((b) => b.libelle === `Bureau reprise ${suffixe}`);
+    const doublon = biens.donnees.find((b) => b.libelle === `Bureau doublon ${suffixe}`);
+    expect(repris?.codeBien).toBe(`ANC-${suffixe}`);
+    expect(doublon?.codeBien).toBeTruthy();
+    expect(doublon?.codeBien.toUpperCase()).not.toBe(`ANC-${suffixe}`.toUpperCase());
+    // Trouvé par la recherche sur ANC-… : son code d’origine reste cherchable.
   });
 });
