@@ -2443,7 +2443,16 @@ export function Biens({
                                   headers: { 'x-entite-id': entiteId, accept: d.typeMime },
                                 })
                                   .then(async (r) => {
-                                    if (!r.ok) throw new Error('Téléchargement refusé.');
+                                    if (!r.ok) {
+                                      const probleme = (await r.json().catch(() => null)) as {
+                                        detail?: string;
+                                      } | null;
+                                      throw new Error(
+                                        r.status === 404
+                                          ? 'Le fichier n’est plus disponible sur le serveur. Déposez-le à nouveau.'
+                                          : (probleme?.detail ?? 'Téléchargement refusé.'),
+                                      );
+                                    }
                                     const blob = await r.blob();
                                     const url = URL.createObjectURL(blob);
                                     const a = document.createElement('a');

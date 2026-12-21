@@ -349,7 +349,12 @@ export class DocumentsService {
         [id],
       );
       if (!v.rows[0]) throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Contenu introuvable.');
-      if (v.rows[0]!.analyse_antivirus !== 'SAIN') {
+      const analyse = v.rows[0]!.analyse_antivirus;
+      // Sans scanner déployé (SIGP_ANTIVIRUS_ACTIF absent), personne ne fera passer un fichier
+      // « EN_ATTENTE » à « SAIN » : on ne le bloque donc pas (le dépôt a déjà filtré type et
+      // signature du fichier). Un fichier déclaré infecté ou en erreur reste toujours bloqué.
+      const scannerActif = process.env['SIGP_ANTIVIRUS_ACTIF'] === '1';
+      if (analyse === 'INFECTE' || analyse === 'ERREUR' || (scannerActif && analyse !== 'SAIN')) {
         throw new ErreurMetier('ACCES_REFUSE', 'Téléchargement bloqué : analyse antivirus non validée.');
       }
       try {
