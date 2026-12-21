@@ -706,6 +706,18 @@ button:disabled {
   background: linear-gradient(90deg, #eceff1, #f5f6f7, #eceff1);
 }
 
+.vignette-photo-perdue {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 110px;
+  padding: 0.5rem;
+  text-align: center;
+  font-size: 0.8rem;
+  color: #8a4b08;
+  background: #fff7e6;
+}
+
 .vignette-photo figcaption {
   padding: 0.35rem 0.5rem;
   font-size: 0.8rem;

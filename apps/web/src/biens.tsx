@@ -2450,7 +2450,8 @@ export function Biens({
                                       throw new Error(
                                         r.status === 404
                                           ? 'Le fichier n’est plus disponible sur le serveur. Déposez-le à nouveau.'
-                                          : (probleme?.detail ?? 'Téléchargement refusé.'),
+                                          : (probleme?.detail ??
+                                              `Téléchargement refusé (erreur ${r.status}).`),
                                       );
                                     }
                                     const blob = await r.blob();

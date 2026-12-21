@@ -8,6 +8,7 @@ const MIMES_IMAGE = new Set(['image/jpeg', 'image/png', 'image/webp']);
 /** Vignette d'une photo : récupère le fichier (en-tête d'entité requis, donc pas de <img src> direct). */
 function Vignette({ entiteId, document: d }: { entiteId: string; document: Document }) {
   const [url, setUrl] = useState<string | null>(null);
+  const [perdue, setPerdue] = useState(false);
 
   useEffect(() => {
     let objetUrl: string | null = null;
@@ -16,11 +17,17 @@ function Vignette({ entiteId, document: d }: { entiteId: string; document: Docum
       headers: { 'x-entite-id': entiteId, accept: d.typeMime },
     })
       .then(async (r) => {
-        if (!r.ok || annule) return;
+        if (annule) return;
+        if (!r.ok) {
+          setPerdue(true);
+          return;
+        }
         objetUrl = URL.createObjectURL(await r.blob());
         setUrl(objetUrl);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!annule) setPerdue(true);
+      });
     return () => {
       annule = true;
       if (objetUrl) URL.revokeObjectURL(objetUrl);
@@ -33,6 +40,10 @@ function Vignette({ entiteId, document: d }: { entiteId: string; document: Docum
         <a href={url} target="_blank" rel="noreferrer">
           <img src={url} alt={d.titre ?? d.nomFichier} loading="lazy" />
         </a>
+      ) : perdue ? (
+        <div className="vignette-photo-perdue" role="img" aria-label="Photo indisponible">
+          Photo indisponible : déposez-la à nouveau.
+        </div>
       ) : (
         <div className="vignette-photo-chargement" aria-hidden="true" />
       )}
