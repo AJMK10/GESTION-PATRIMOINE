@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { appeler, ErreurApi, type BienResume, type PageBienResume } from './api.js';
+import {
+  appeler,
+  ErreurApi,
+  type BienResume,
+  type EtatDemarrage,
+  type Moi,
+  type PageBienResume,
+} from './api.js';
 import { BoutonIcone, dateEffetAujourdhui } from './icones.js';
 import { Modal } from './modal.js';
 import { AlerteFlash } from './flash.js';
@@ -22,8 +29,12 @@ type OrdreTravail = {
   typeOt: string;
   statut: string;
   priorite: string;
+  initiePar?: string | null;
+  valideurDesigneNom?: string | null;
   version: number;
 };
+
+type ValideurPossible = { id: string; nom: string };
 
 type PlanMaintenance = {
   id: string;
@@ -55,7 +66,7 @@ function prochaineEtapeOt(ot: OrdreTravail): string {
     case 'BROUILLON':
       return '1. Soumettre / valider';
     case 'SOUMIS':
-      return '2. Valider l’OT';
+      return ot.valideurDesigneNom ? `2. Validation par ${ot.valideurDesigneNom}` : '2. Valider l’OT';
     case 'VALIDE':
       return '3. Démarrer puis clôturer';
     case 'EN_COURS':
@@ -109,6 +120,11 @@ export function Gmao({ entiteId, peutGererOt, peutGererPlans, onglet = 'ot', fil
   const [modalCr, setModalCr] = useState<{ id: string; version: number } | null>(null);
   const [resumeCr, setResumeCr] = useState('');
   const [otCibleId, setOtCibleId] = useState<string | null>(filtresInitiaux?.otId ?? null);
+  const [validationSimple, setValidationSimple] = useState(false);
+  const [moiId, setMoiId] = useState<string | null>(null);
+  const [modalEnvoi, setModalEnvoi] = useState<{ id: string; version: number; libelle: string } | null>(null);
+  const [valideurs, setValideurs] = useState<ValideurPossible[] | null>(null);
+  const [valideurId, setValideurId] = useState('');
   const bienCible = filtresInitiaux?.bienId;
 
   const charger = useCallback(() => {
@@ -165,9 +181,30 @@ export function Gmao({ entiteId, peutGererOt, peutGererPlans, onglet = 'ot', fil
 
   useActualisation(charger);
 
+  useEffect(() => {
+    void appeler<EtatDemarrage>('/api/v1/demarrage', { entiteId })
+      .then((d) => setValidationSimple(d.validationSimple === true))
+      .catch(() => undefined);
+    void appeler<Moi>('/api/v1/moi')
+      .then((m) => setMoiId(m.utilisateurId))
+      .catch(() => undefined);
+  }, [entiteId]);
+
+  function ouvrirEnvoi(ot: OrdreTravail) {
+    setValideurs(null);
+    setValideurId('');
+    setModalEnvoi({ id: ot.id, version: ot.version, libelle: ot.libelle });
+    void appeler<ValideurPossible[]>('/api/v1/ordres-travail/valideurs', { entiteId })
+      .then((l) => {
+        setValideurs(l);
+        setValideurId(l[0]?.id ?? '');
+      })
+      .catch(() => setValideurs([]));
+  }
+
   async function actionOt(id: string, version: number, chemin: string, corps?: unknown) {
     try {
-      await appeler(`/api/v1/ordres-travail/${id}/${chemin}`, {
+      const resultat = await appeler<OrdreTravail>(`/api/v1/ordres-travail/${id}/${chemin}`, {
         method: 'POST',
         entiteId,
         ifMatch: `"${version}"`,
@@ -176,7 +213,9 @@ export function Gmao({ entiteId, peutGererOt, peutGererPlans, onglet = 'ot', fil
       setOtCibleId(id);
       const suite =
         chemin === 'soumission'
-          ? 'Étape suivante : Valider.'
+          ? resultat.valideurDesigneNom
+            ? `Intervention envoyée à ${resultat.valideurDesigneNom}, qui a reçu une notification pour la valider.`
+            : 'Intervention envoyée pour validation.'
           : chemin === 'validation'
             ? 'Étape suivante : Démarrer.'
             : chemin === 'demarrage'
@@ -363,20 +402,22 @@ export function Gmao({ entiteId, peutGererOt, peutGererPlans, onglet = 'ot', fil
                               role="group"
                               aria-label={`Actions ${ot.numero ?? ot.id}`}
                             >
-                              {peutGererOt && ot.statut === 'BROUILLON' && (
+                              {peutGererOt && ot.statut === 'BROUILLON' && !validationSimple && (
                                 <BoutonIcone
                                   action="ouvrir"
-                                  title="Soumettre"
-                                  onClick={() => void actionOt(ot.id, ot.version, 'soumission')}
+                                  title="Envoyer pour validation"
+                                  onClick={() => ouvrirEnvoi(ot)}
                                 />
                               )}
-                              {peutGererOt && (ot.statut === 'SOUMIS' || ot.statut === 'BROUILLON') && (
-                                <BoutonIcone
-                                  action="valider"
-                                  title="Valider"
-                                  onClick={() => void actionOt(ot.id, ot.version, 'validation')}
-                                />
-                              )}
+                              {peutGererOt &&
+                                (ot.statut === 'SOUMIS' || ot.statut === 'BROUILLON') &&
+                                (validationSimple || !ot.initiePar || ot.initiePar !== moiId) && (
+                                  <BoutonIcone
+                                    action="valider"
+                                    title="Valider"
+                                    onClick={() => void actionOt(ot.id, ot.version, 'validation')}
+                                  />
+                                )}
                               {peutGererOt && ot.statut === 'VALIDE' && (
                                 <BoutonIcone
                                   action="ouvrir"
@@ -700,6 +741,46 @@ export function Gmao({ entiteId, peutGererOt, peutGererPlans, onglet = 'ot', fil
             }}
           />
         </div>
+      </Modal>
+
+      <Modal ouvert={modalEnvoi != null} onFermer={() => setModalEnvoi(null)} titre="Envoyer pour validation">
+        {modalEnvoi && (
+          <div className="formulaire">
+            <p>
+              Choisissez la personne qui validera « {modalEnvoi.libelle} ». Elle recevra une notification.
+            </p>
+            {valideurs === null ? (
+              <p>Chargement…</p>
+            ) : valideurs.length === 0 ? (
+              <p>
+                Personne d’autre ne peut valider les interventions. Donnez ce droit à un collègue, ou passez
+                la validation en « Simple » dans Réglages → Validation des mouvements.
+              </p>
+            ) : (
+              <label>
+                Valideur
+                <select value={valideurId} onChange={(e) => setValideurId(e.target.value)}>
+                  {valideurs.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.nom}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <BoutonIcone
+              action="valider"
+              avecLibelle
+              libelle="Envoyer"
+              disabled={!valideurId}
+              onClick={() => {
+                void actionOt(modalEnvoi.id, modalEnvoi.version, 'soumission', { valideurId }).then(() =>
+                  setModalEnvoi(null),
+                );
+              }}
+            />
+          </div>
+        )}
       </Modal>
 
       <Modal ouvert={modalCr != null} onFermer={() => setModalCr(null)} titre="Terminer l’intervention">

@@ -57,8 +57,14 @@ export type OrdreTravail = {
   coutMainOeuvre: string;
   coutPieces: string;
   coutExterne: string;
+  initiePar?: string | null;
+  /** Personne choisie pour valider (validation contrôlée). */
+  valideurDesigneId?: string | null;
+  valideurDesigneNom?: string | null;
   version: number;
 };
+
+export type ValideurPossible = { id: string; nom: string };
 
 export type CreationOrdreTravail = {
   bienId: string;

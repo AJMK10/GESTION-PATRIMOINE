@@ -10,6 +10,7 @@ import type {
   IndicateursGmao,
   OrdreTravail,
   PageDemandeIntervention,
+  ValideurPossible,
   PageOrdreTravail,
 } from '@sigp/contracts';
 import { ErreurMetier } from '@sigp/shared-kernel';
@@ -20,6 +21,7 @@ import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { NotificationsService } from '../socle/notifications/notifications.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
 import { jour } from '../socle/jour.js';
+import { estEnValidationSimple } from '../socle/validation-simple.js';
 
 type LigneOt = Record<string, unknown>;
 type LigneDi = Record<string, unknown>;
@@ -61,7 +63,11 @@ export class OrdresTravailService {
       );
       vals.push(taille, (page - 1) * taille);
       const rows = await client.query(
-        `SELECT * FROM maintenance.ordre_travail WHERE ${where}
+        `SELECT o.*,
+                (SELECT nullif(trim(coalesce(a.prenoms, '') || ' ' || coalesce(a.nom, '')), '')
+                   FROM identite.utilisateur u LEFT JOIN referentiel.agent a ON a.id = u.agent_id
+                  WHERE u.id = o.valideur_designe_id) AS valideur_designe_nom
+           FROM maintenance.ordre_travail o WHERE ${where}
          ORDER BY cree_le DESC LIMIT $${vals.length - 1} OFFSET $${vals.length}`,
         vals,
       );
@@ -138,18 +144,52 @@ export class OrdresTravailService {
     versionAttendue: number,
     utilisateurId: string,
     contexte: ContexteTrace,
+    valideurId?: string,
   ): Promise<OrdreTravail> {
     return this.base.avecEntites([entiteId], async (client) => {
       const avant = await this.verrouillerOt(client, entiteId, id, versionAttendue);
       if (avant.statut !== 'BROUILLON') {
         throw new ErreurMetier('STATUT_INVALIDE', 'Seul un OT brouillon peut être soumis.');
       }
+      const simple = await estEnValidationSimple(client, entiteId);
+      if (!simple && !valideurId) {
+        throw new ErreurMetier('REQUETE_INVALIDE', 'Choisissez la personne qui validera l’intervention.');
+      }
+      if (valideurId) {
+        const possibles = await this.notifications.destinatairesPermission(
+          client,
+          entiteId,
+          'ordre-travail:valider',
+          [String(avant.initie_par)],
+        );
+        if (!possibles.includes(valideurId)) {
+          throw new ErreurMetier(
+            'REQUETE_INVALIDE',
+            'Cette personne ne peut pas valider l’intervention : choisissez-en une autre.',
+          );
+        }
+      }
       await client.query(
         `UPDATE maintenance.ordre_travail
-         SET statut = 'SOUMIS', modifie_par = $1, modifie_le = now(), version = version + 1
+         SET statut = 'SOUMIS', valideur_designe_id = $3, modifie_par = $1, modifie_le = now(),
+             version = version + 1
          WHERE id = $2`,
-        [utilisateurId, id],
+        [utilisateurId, id, valideurId ?? null],
       );
+      if (valideurId) {
+        await this.notifications.emettreInApp(client, {
+          entiteId,
+          destinataireId: valideurId,
+          typeEvenement: 'TACHE_A_TRAITER',
+          titre: 'Intervention à valider',
+          message: `L’intervention « ${String(avant.libelle)} » attend votre validation (Réparations et entretien).`,
+          objetType: 'ordre_travail',
+          objetId: id,
+          priorite: avant.priorite === 'CRITIQUE' || avant.priorite === 'HAUTE' ? 'HAUTE' : 'NORMALE',
+          creePar: utilisateurId,
+          evenementId: randomUUID(),
+        });
+      }
       const apres = await this.vueOt(client, entiteId, id);
       await this.journal.insererModification(
         client,
@@ -177,8 +217,17 @@ export class OrdresTravailService {
       if (!['BROUILLON', 'SOUMIS'].includes(String(avant.statut))) {
         throw new ErreurMetier('STATUT_INVALIDE', 'OT non validable.');
       }
-      if (String(avant.initie_par) === utilisateurId) {
-        throw new ErreurMetier('SEPARATION_DES_TACHES', 'Le valideur doit être distinct de l’initiateur.');
+      const autoValide = String(avant.initie_par) === utilisateurId;
+      if (autoValide && !(await estEnValidationSimple(client, entiteId))) {
+        const designe = avant.valideur_designe_id
+          ? (await this.vueOt(client, entiteId, id)).valideurDesigneNom
+          : null;
+        throw new ErreurMetier(
+          'SEPARATION_DES_TACHES',
+          designe
+            ? `Vous avez créé cette intervention : c’est ${designe} qui doit la valider.`
+            : 'Vous avez créé cette intervention : une autre personne doit la valider. Envoyez-la pour validation en choisissant le valideur.',
+        );
       }
       const annee = new Date().getFullYear().toString();
       const entite = await client.query<{ code: string }>(
@@ -198,11 +247,11 @@ export class OrdresTravailService {
 
       await client.query(
         `UPDATE maintenance.ordre_travail
-         SET statut = 'VALIDE', numero = $1, valide_par = $2, valide_le = now(),
-             heures_sla = $4, date_limite_sla = now() + ($4 || ' hours')::interval,
+         SET statut = 'VALIDE', numero = $1, valide_par = $2, valide_le = now(), auto_valide = $5,
+             heures_sla = $4::int, date_limite_sla = now() + make_interval(hours => $4::int),
              modifie_par = $2, modifie_le = now(), version = version + 1
          WHERE id = $3`,
-        [numero, utilisateurId, id, heuresSla],
+        [numero, utilisateurId, id, heuresSla, autoValide],
       );
 
       await this.appliquerTransitionBien(client, entiteId, String(avant.bien_id), 'T09', utilisateurId);
@@ -637,7 +686,11 @@ export class OrdresTravailService {
 
   private async vueOt(client: PoolClient, entiteId: string, id: string): Promise<OrdreTravail> {
     const row = await client.query(
-      `SELECT * FROM maintenance.ordre_travail WHERE entite_id = $1 AND id = $2`,
+      `SELECT o.*,
+                (SELECT nullif(trim(coalesce(a.prenoms, '') || ' ' || coalesce(a.nom, '')), '')
+                   FROM identite.utilisateur u LEFT JOIN referentiel.agent a ON a.id = u.agent_id
+                  WHERE u.id = o.valideur_designe_id) AS valideur_designe_nom
+           FROM maintenance.ordre_travail o WHERE o.entite_id = $1 AND o.id = $2`,
       [entiteId, id],
     );
     return this.mapOt(row.rows[0]!);
@@ -674,8 +727,33 @@ export class OrdresTravailService {
       coutMainOeuvre: String(r.cout_main_oeuvre ?? '0'),
       coutPieces: String(r.cout_pieces ?? '0'),
       coutExterne: String(r.cout_externe ?? '0'),
+      initiePar: r.initie_par == null ? null : String(r.initie_par),
+      valideurDesigneId: r.valideur_designe_id == null ? null : String(r.valideur_designe_id),
+      valideurDesigneNom: r.valideur_designe_nom == null ? null : String(r.valideur_designe_nom),
       version: Number(r.version),
     };
+  }
+
+  /** Personnes actives pouvant valider une intervention, sauf l'utilisateur courant. */
+  async valideursPossibles(entiteId: string, utilisateurId: string): Promise<ValideurPossible[]> {
+    return this.base.avecEntites([entiteId], async (client) => {
+      const ids = await this.notifications.destinatairesPermission(
+        client,
+        entiteId,
+        'ordre-travail:valider',
+        [utilisateurId],
+      );
+      if (ids.length === 0) return [];
+      const r = await client.query<{ id: string; nom: string }>(
+        `SELECT u.id,
+                coalesce(nullif(trim(coalesce(a.prenoms, '') || ' ' || coalesce(a.nom, '')), ''), u.email) AS nom
+           FROM identite.utilisateur u LEFT JOIN referentiel.agent a ON a.id = u.agent_id
+          WHERE u.id = ANY($1::uuid[])
+          ORDER BY 2`,
+        [ids],
+      );
+      return r.rows.map((l) => ({ id: l.id, nom: l.nom }));
+    });
   }
 
   private mapDi(r: LigneDi): DemandeIntervention {

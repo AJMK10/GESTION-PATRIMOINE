@@ -31,7 +31,7 @@ const DUREE_ERREUR_MS = 8000;
 function infererType(message: string): TypeFlash {
   const m = message.toLowerCase();
   if (
-    /refus|impossible|erreur|interdit|échec|echec|invalide|obligatoire|conflit|manquant|échoué|echoue|déjà utilisé|déjà pris|déjà un compte|existe déjà|plafond|pas pu/.test(
+    /refus|impossible|erreur|interdit|échec|echec|invalide|obligatoire|conflit|manquant|échoué|echoue|déjà utilisé|déjà pris|déjà un compte|existe déjà|plafond|pas pu|doit être|doit la|bloqué|introuvable|indisponible|n’est plus|choisissez/.test(
       m,
     )
   ) {

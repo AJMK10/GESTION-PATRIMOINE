@@ -22,6 +22,7 @@ import type {
   OrdreTravail,
   PageDemandeIntervention,
   PageOrdreTravail,
+  ValideurPossible,
 } from '@sigp/contracts';
 import { ErreurMetier } from '@sigp/shared-kernel';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -58,6 +59,15 @@ export class OrdresTravailController {
   @PermissionExigee('ordre-travail:lire')
   async indicateurs(@EntiteDeTravail(false) contexte: ContexteEntite): Promise<IndicateursGmao> {
     return this.service.indicateurs(contexte.entiteIds[0]!);
+  }
+
+  @Get('api/v1/ordres-travail/valideurs')
+  @PermissionExigee('ordre-travail:creer')
+  async valideurs(
+    @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Req() requete: FastifyRequest,
+  ): Promise<ValideurPossible[]> {
+    return this.service.valideursPossibles(contexte.entiteIds[0]!, requete.acteur!.utilisateurId);
   }
 
   @Get('api/v1/ordres-travail')
@@ -120,13 +130,17 @@ export class OrdresTravailController {
     @Param('id') id: string,
     @Req() requete: FastifyRequest,
     @Headers('if-match') ifMatch: string | undefined,
+    @Body() corps: unknown,
   ): Promise<OrdreTravail> {
+    const valideurId =
+      estObjet(corps) && corps['valideurId'] != null ? uuid(corps['valideurId'], 'valideurId') : undefined;
     return this.service.soumettreOt(
       contexte.entiteIds[0]!,
       uuid(id, 'id'),
       versionLue(ifMatch),
       requete.acteur!.utilisateurId,
       contexteTrace(requete),
+      valideurId,
     );
   }
 

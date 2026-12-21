@@ -20575,6 +20575,18 @@ paths:
       responses:
         '201':
           description: Créé
+  /api/v1/ordres-travail/valideurs:
+    get:
+      tags: [reporting]
+      operationId: listerValideursOrdreTravail
+      summary: Personnes pouvant valider une intervention (hors utilisateur courant)
+      x-lot: L2
+      x-permission: ordre-travail:creer
+      parameters:
+        - $ref: "#/components/parameters/XEntiteId"
+      responses:
+        '200':
+          description: Liste des valideurs possibles (id, nom)
   /api/v1/ordres-travail/{id}:
     get:
       tags: [reporting]
@@ -20608,6 +20620,17 @@ paths:
           schema:
             type: string
             format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                valideurId:
+                  type: string
+                  format: uuid
+                  description: Personne qui validera (obligatoire en validation contrôlée), notifiée
       responses:
         '200':
           description: OT

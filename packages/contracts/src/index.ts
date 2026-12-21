@@ -305,6 +305,7 @@ export type {
   TypeEvenementVehicule,
   TypeOrdreTravail,
   UrgenceIntervention,
+  ValideurPossible,
 } from './l2.js';
 
 /** Préfixe de toutes les ressources métier (guide-api.md §1). */

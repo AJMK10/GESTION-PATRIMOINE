@@ -7937,6 +7937,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ordres-travail/valideurs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Personnes pouvant valider une intervention (hors utilisateur courant) */
+        get: operations["listerValideursOrdreTravail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ordres-travail/{id}": {
         parameters: {
             query?: never;
@@ -33707,6 +33724,27 @@ export interface operations {
             };
         };
     };
+    listerValideursOrdreTravail: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entité de travail, transmise explicitement à chaque requête (US-007). Jamais déduite de la session ; hors périmètre → 403 ENTITE_DE_TRAVAIL_NON_AUTORISEE. */
+                "X-Entite-Id": components["parameters"]["XEntiteId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Liste des valideurs possibles (id, nom) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     lireOrdreTravail: {
         parameters: {
             query?: never;
@@ -33742,7 +33780,17 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description Personne qui validera (obligatoire en validation contrôlée), notifiée
+                     */
+                    valideurId?: string;
+                };
+            };
+        };
         responses: {
             /** @description OT */
             200: {

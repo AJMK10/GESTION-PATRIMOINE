@@ -9,13 +9,13 @@ const CHOIX = [
     simple: true,
     titre: 'Simple',
     picto: 'rapide',
-    sous: 'Affecter, déplacer ou reprendre un bien est enregistré tout de suite. Une seule personne suffit, aussi pour un inventaire.',
+    sous: 'Affecter, déplacer ou reprendre un bien est enregistré tout de suite. Une seule personne suffit, aussi pour un inventaire ou une réparation.',
   },
   {
     simple: false,
     titre: 'Contrôlée',
     picto: 'circuits',
-    sous: 'Une personne prépare, une autre valide, et celui qui reçoit le bien signe.',
+    sous: 'Une personne prépare, une autre valide (choisie par son nom et prévenue), et celui qui reçoit le bien signe.',
   },
 ] as const;
 
