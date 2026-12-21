@@ -22788,6 +22788,10 @@ components:
       description: Ligne de la liste des biens (US-027, US-023)
       required: [id, codeBien, libelle, statut, nature]
       properties:
+        photoDocumentId:
+          type: string
+          format: uuid
+          description: Dernière photo du bien (fichier via /documents/{id}/fichier)
         id:
           type: string
           format: uuid

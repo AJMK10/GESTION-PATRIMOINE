@@ -199,11 +199,18 @@ export class BiensService {
         date_acquisition: string;
         valeur_origine: string;
         numero_serie: string | null;
+        photo_document_id: string | null;
       }>(
         `SELECT b.id, b.code_bien, b.libelle, b.statut, b.statut_etiquetage, b.nature, c.type_etiquette,
                 b.categorie_id, c.code AS categorie_code, c.libelle AS categorie_libelle,
                 b.localisation_id, loc.code AS localisation_code, loc.libelle AS localisation_libelle,
-                b.date_acquisition::text, b.valeur_origine::text, b.numero_serie
+                b.date_acquisition::text, b.valeur_origine::text, b.numero_serie,
+                (SELECT d.id FROM document.document d
+                   WHERE d.entite_id = b.entite_id AND d.objet_type = 'BIEN' AND d.objet_id = b.id
+                     AND d.supprime_le IS NULL
+                     AND EXISTS (SELECT 1 FROM document.version_document v
+                                  WHERE v.document_id = d.id AND v.type_mime LIKE 'image/%')
+                   ORDER BY d.cree_le DESC LIMIT 1) AS photo_document_id
          FROM patrimoine.bien b
          LEFT JOIN referentiel.categorie c ON c.id = b.categorie_id
          LEFT JOIN referentiel.localisation loc ON loc.id = b.localisation_id
@@ -1326,9 +1333,11 @@ export class BiensService {
     date_acquisition: string;
     valeur_origine: string;
     numero_serie: string | null;
+    photo_document_id?: string | null;
   }): BienResume {
     return {
       id: r.id,
+      ...(r.photo_document_id ? { photoDocumentId: r.photo_document_id } : {}),
       codeBien: r.code_bien,
       libelle: r.libelle,
       statut: r.statut as Bien['statut'],

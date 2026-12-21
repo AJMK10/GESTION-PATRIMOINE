@@ -9054,6 +9054,11 @@ export interface components {
         };
         /** @description Ligne de la liste des biens (US-027, US-023) */
         BienResume: {
+            /**
+             * Format: uuid
+             * @description Dernière photo du bien (fichier via /documents/{id}/fichier)
+             */
+            photoDocumentId?: string;
             /** Format: uuid */
             id: string;
             codeBien: string;

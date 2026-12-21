@@ -53,6 +53,56 @@ function Vignette({ entiteId, document: d }: { entiteId: string; document: Docum
 }
 
 /** Galerie photos d'un bien : dépôt et consultation (stockées comme document de type PHOTO). */
+/** Petite photo d'un bien dans un tableau (rien si le bien n'a pas de photo ou si elle est perdue). */
+export function MiniaturePhoto({
+  entiteId,
+  documentId,
+  alt,
+}: {
+  entiteId: string;
+  documentId?: string | null;
+  alt: string;
+}) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [echec, setEchec] = useState(false);
+
+  useEffect(() => {
+    setUrl(null);
+    setEchec(false);
+    if (!documentId) return;
+    let objetUrl: string | null = null;
+    let annule = false;
+    void fetch(`/api/v1/documents/${documentId}/fichier`, { headers: { 'x-entite-id': entiteId } })
+      .then(async (r) => {
+        if (annule) return;
+        if (!r.ok) {
+          setEchec(true);
+          return;
+        }
+        objetUrl = URL.createObjectURL(await r.blob());
+        if (annule) URL.revokeObjectURL(objetUrl);
+        else setUrl(objetUrl);
+      })
+      .catch(() => {
+        if (!annule) setEchec(true);
+      });
+    return () => {
+      annule = true;
+      if (objetUrl) URL.revokeObjectURL(objetUrl);
+    };
+  }, [entiteId, documentId]);
+
+  if (url) return <img className="miniature-bien" src={url} alt={alt} />;
+  return (
+    <span
+      className={`miniature-bien miniature-bien-vide${documentId && !echec ? ' miniature-bien-chargement' : ''}`}
+      aria-hidden="true"
+    >
+      {!documentId || echec ? '📷' : ''}
+    </span>
+  );
+}
+
 export function PhotosBien({
   entiteId,
   bienId,

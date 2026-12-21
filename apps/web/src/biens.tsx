@@ -32,7 +32,7 @@ import { ImprimerExporter } from './imprimer-exporter.js';
 import { AlerteFlash } from './flash.js';
 import { Modal } from './modal.js';
 import { DetteLocativeBien } from './dette-locative-bien.js';
-import { PhotosBien } from './photos-bien.js';
+import { MiniaturePhoto, PhotosBien } from './photos-bien.js';
 import { Picto } from './picto.js';
 import { SubventionsBien } from './subventions-bien.js';
 
@@ -1213,6 +1213,7 @@ export function Biens({
               <table className="tableau tableau-hover etiquetage-table">
                 <thead>
                   <tr>
+                    <th className="col-miniature">Photo</th>
                     <th>{modeAvance ? 'Code / étiquette' : 'Code'}</th>
                     {modeAvance && (
                       <>
@@ -1232,6 +1233,13 @@ export function Biens({
                     const code = codePourEtiquette(b);
                     return (
                       <tr key={b.id} style={{ cursor: 'pointer' }} onClick={() => void ouvrirFiche(b.id)}>
+                        <td className="col-miniature">
+                          <MiniaturePhoto
+                            entiteId={entiteId}
+                            documentId={(b as { photoDocumentId?: string | null }).photoDocumentId}
+                            alt={b.libelle}
+                          />
+                        </td>
                         <td>
                           <code>{code}</code>
                         </td>
