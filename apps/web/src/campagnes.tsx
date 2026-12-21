@@ -10,6 +10,7 @@ import {
   type PageCampagneInventaire,
   type PageLocalisation,
   type PageZoneInventaire,
+  type PropositionZone,
   type TacheAsynchrone,
   type ZoneInventaire,
 } from './api.js';
@@ -28,18 +29,18 @@ function datePlusJours(jours: number): string {
 function prochaineEtapeDemo(c: CampagneInventaire): string {
   switch (c.statut) {
     case 'PREPARATION':
-      return (c.nombreZones ?? 0) === 0 ? '1. Découper en zones' : '2. Ouvrir la campagne';
+      return 'À démarrer';
     case 'OUVERTE':
     case 'EN_COURS':
-      return '3. Scanner / valider les zones';
+      return 'Comptage en cours : scannez les biens';
     case 'COMPTAGE_TERMINE':
-      return '4. Lancer le rapprochement';
+      return 'Comptage fini : comparez avec le registre';
     case 'RAPPROCHEMENT':
-      return '5. Justifier écarts → clôturer';
+      return 'Vérifiez les écarts puis clôturez';
     case 'VALIDEE':
-      return '6. Signatures commission → clôture';
+      return 'À signer';
     case 'CLOTUREE':
-      return 'Terminé — enchaîner Sortie si besoin';
+      return 'Terminé';
     default:
       return c.statut;
   }
@@ -148,7 +149,11 @@ export function Campagnes({
   const [rapprochementNotif, setRapprochementNotif] = useState<ResumeRapprochement | null>(null);
   const [ecartNotif, setEcartNotif] = useState<ResumeEcart | null>(null);
   const [sites, setSites] = useState<Localisation[]>([]);
-  const [siteId, setSiteId] = useState('');
+  const [siteId, setSiteId] = useState('TOUS');
+  /** Personne qui compte (inventoriste) : chef d'équipe et inventoriste de chaque lieu. */
+  const [compteurId, setCompteurId] = useState('');
+  /** Étape en cours pendant la préparation automatique (affichée avec un indicateur). */
+  const [preparation, setPreparation] = useState<string | null>(null);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [libelle, setLibelle] = useState('');
   const [debut, setDebut] = useState(dateEffetAujourdhui());
@@ -168,17 +173,17 @@ export function Campagnes({
     void charger().catch((e: unknown) => {
       setMessage(e instanceof ErreurApi ? e.message : 'Chargement impossible.');
     });
-    void appeler<PageLocalisation>('/api/v1/referentiels/localisations?taille=50&niveau=SITE&statut=ACTIF', {
+    void appeler<PageLocalisation>('/api/v1/referentiels/localisations?taille=200&niveau=SITE&statut=ACTIF', {
       entiteId,
     })
-      .then((page) => {
-        const liste = (page.donnees as Localisation[] | undefined) ?? [];
-        setSites(liste);
-        if (liste[0]) setSiteId(liste[0].id);
-      })
+      .then((page) => setSites((page.donnees as Localisation[] | undefined) ?? []))
       .catch(() => undefined);
-    void appeler<PageAgent>('/api/v1/referentiels/agents?taille=50&statut=ACTIF', { entiteId })
-      .then((page) => setAgents((page.donnees as Agent[] | undefined) ?? []))
+    void appeler<PageAgent>('/api/v1/referentiels/agents?taille=100&statut=ACTIF', { entiteId })
+      .then((page) => {
+        const liste = (page.donnees as Agent[] | undefined) ?? [];
+        setAgents(liste);
+        setCompteurId((id) => id || liste[0]?.id || '');
+      })
       .catch(() => undefined);
   }, [charger, entiteId]);
 
@@ -205,17 +210,63 @@ export function Campagnes({
     setModalOuvert(true);
   }
 
+  /**
+   * Prépare un inventaire sans rien demander : un lieu à compter par site qui a des biens, confié à la
+   * personne qui compte, puis ouverture. Le responsable n'a plus de découpage à faire.
+   */
+  async function preparerEtOuvrir(c: CampagneInventaire, compteur: string) {
+    setPreparation('Préparation des lieux à compter…');
+    try {
+      const propositions = await appeler<PropositionZone[]>(
+        `/api/v1/campagnes-inventaire/${c.id}/zones:generer`,
+        { entiteId, method: 'POST', corps: { critere: 'SITE' } },
+      );
+      const utiles = propositions.filter((p) => (p.nombreBiensAttendus ?? 0) > 0);
+      if (utiles.length === 0 && (c.nombreZones ?? 0) === 0) {
+        setMessage('Aucun bien à compter dans ces sites : ajoutez d’abord des biens.');
+        return;
+      }
+      let n = 0;
+      for (const p of utiles) {
+        n += 1;
+        setPreparation(`Préparation des lieux à compter… ${n}/${utiles.length}`);
+        await appeler(`/api/v1/campagnes-inventaire/${c.id}/zones`, {
+          entiteId,
+          method: 'POST',
+          corps: {
+            code: p.code,
+            libelle: p.libelle,
+            localisationIds: p.localisationIds,
+            equipe: { chefEquipeAgentId: compteur, inventoristeAgentIds: [compteur] },
+          },
+        });
+      }
+      setPreparation('Ouverture de l’inventaire…');
+      const maj = await appeler<CampagneInventaire>(`/api/v1/campagnes-inventaire/${c.id}`, { entiteId });
+      await ouvrir(maj);
+    } catch (erreur: unknown) {
+      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Préparation impossible.');
+      await charger();
+    } finally {
+      setPreparation(null);
+    }
+  }
+
   async function creer() {
     setMessage(null);
-    if (!siteId) {
-      setMessage('Aucun site disponible pour le périmètre.');
+    const perimetre = siteId === 'TOUS' ? sites.map((x) => x.id) : [siteId];
+    if (perimetre.length === 0) {
+      setMessage('Aucun site : créez d’abord vos lieux.');
       return;
     }
-    const commission = agents.slice(0, 2);
-    if (commission.length === 0) {
-      setMessage('Aucun agent actif pour constituer la commission.');
+    if (!compteurId) {
+      setMessage('Choisissez la personne qui compte.');
       return;
     }
+    const compteur = agents.find((a) => a.id === compteurId);
+    const commission = [compteur, ...agents.filter((a) => a.id !== compteurId)]
+      .filter(Boolean)
+      .slice(0, 2) as Agent[];
     const suffixe = Date.now().toString().slice(-6);
     try {
       const campagne = await appeler<CampagneInventaire>('/api/v1/campagnes-inventaire', {
@@ -225,7 +276,7 @@ export function Campagnes({
           code: `INV-${suffixe}`,
           libelle,
           typeCampagne: 'PARTIEL',
-          perimetre: { siteIds: [siteId] },
+          perimetre: { siteIds: perimetre },
           modeComptage: 'SIMPLE',
           politiqueMouvements: 'AVERTIR',
           dateDebutPrevue: debut,
@@ -239,10 +290,7 @@ export function Campagnes({
       await charger();
       setModalOuvert(false);
       setCampagneCibleId(campagne.id);
-      setCampagneZones(campagne);
-      setMessage(
-        `Campagne ${campagne.code} créée. Étape suivante : découpez le terrain (génération auto recommandée).`,
-      );
+      await preparerEtOuvrir(campagne, compteurId);
     } catch (erreur: unknown) {
       setMessage(erreur instanceof ErreurApi ? erreur.message : 'Création refusée.');
     }
@@ -251,14 +299,14 @@ export function Campagnes({
   async function ouvrir(c: CampagneInventaire) {
     setMessage(null);
     try {
-      const tache = await appeler<TacheAsynchrone>(`/api/v1/campagnes-inventaire/${c.id}/ouverture`, {
+      await appeler<TacheAsynchrone>(`/api/v1/campagnes-inventaire/${c.id}/ouverture`, {
         entiteId,
         method: 'POST',
         ifMatch: `"${c.version}"`,
         corps: {},
       });
       setCampagneCibleId(c.id);
-      setMessage(`Ouverture lancée${tache.message ? ` — ${tache.message}` : ''}. Actualisation automatique…`);
+      setPreparation('Ouverture de l’inventaire…');
       // L’ouverture est asynchrone : on attend le passage OUVERTE puis on propose le scan.
       for (let i = 0; i < 8; i += 1) {
         await new Promise((r) => setTimeout(r, 800));
@@ -270,15 +318,16 @@ export function Campagnes({
         setCampagnes(liste);
         const maj = liste.find((x) => x.id === c.id);
         if (maj && ['OUVERTE', 'EN_COURS'].includes(maj.statut)) {
-          setMessage(`Campagne ${maj.code} ouverte. Étape suivante : scanner les étiquettes.`);
+          setPreparation(null);
+          setMessage(`Inventaire « ${maj.libelle} » prêt : cliquez sur « Scanner » pour compter les biens.`);
           if (peutSaisirConstats) void ouvrirScan(maj);
           return;
         }
       }
-      setMessage(
-        `Ouverture en cours pour ${c.code}. Rafraîchissez si le statut n’est pas encore « Ouverte ».`,
-      );
+      setPreparation(null);
+      setMessage('L’inventaire s’ouvre encore : patientez quelques secondes puis cliquez sur « Scanner ».');
     } catch (erreur: unknown) {
+      setPreparation(null);
       setMessage(erreur instanceof ErreurApi ? erreur.message : 'Ouverture refusée.');
     }
   }
@@ -487,7 +536,14 @@ export function Campagnes({
       const zones = (page.donnees as ZoneInventaire[] | undefined) ?? [];
       setScan((s) => (s ? { ...s, zones } : s));
       await charger();
-      setMessage(`Zone ${zone.code} validée.`);
+      const suivante = zones.find((z) => z.statut !== 'VALIDEE' && z.statut !== 'RETIREE');
+      if (suivante) {
+        setMessage(`« ${zone.libelle} » terminé. Lieu suivant : « ${suivante.libelle} ».`);
+        await changerZoneScan(suivante.id);
+      } else {
+        setScan(null);
+        setMessage('Tous les lieux sont comptés. Il reste à comparer avec le registre puis à clôturer.');
+      }
     } catch (erreur: unknown) {
       setMessage(erreur instanceof ErreurApi ? erreur.message : 'Validation de zone refusée.');
     }
@@ -727,61 +783,69 @@ export function Campagnes({
     }
   }
 
+  /** Un seul gros bouton par inventaire : la prochaine chose à faire, en clair. */
+  function actionPrincipale(c: CampagneInventaire) {
+    const bouton = (libelle: string, onClick: () => void, secondaire = false) => (
+      <button
+        type="button"
+        className={secondaire ? 'bouton bouton-secondaire' : 'bouton bouton-primaire'}
+        disabled={!!preparation}
+        onClick={onClick}
+      >
+        {libelle}
+      </button>
+    );
+    switch (c.statut) {
+      case 'PREPARATION':
+        if (!peutOuvrir && !peutCreer) return null;
+        return (c.nombreZones ?? 0) > 0
+          ? bouton('Démarrer', () => void ouvrir(c))
+          : bouton('Démarrer', () => void preparerEtOuvrir(c, compteurId || agents[0]?.id || ''));
+      case 'OUVERTE':
+      case 'EN_COURS':
+        return peutSaisirConstats ? bouton('Scanner', () => void ouvrirScan(c)) : null;
+      case 'COMPTAGE_TERMINE':
+        return peutRapprocher ? bouton('Comparer avec le registre', () => void rapprocher(c)) : null;
+      case 'RAPPROCHEMENT':
+        return peutValider ? bouton('Clôturer', () => void valider(c)) : null;
+      case 'VALIDEE':
+        return peutValider ? bouton('Signer', () => void signerCommission(c)) : null;
+      case 'CLOTUREE':
+        return onNaviguer
+          ? bouton('Voir les écarts', () => onNaviguer('rapports', { code: 'E09' }), true)
+          : null;
+      default:
+        return null;
+    }
+  }
+
   return (
     <div className="contenu">
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
             <h1>Inventaire</h1>
-            <p>Créez un inventaire, scannez les biens dans les bureaux, puis terminez-le.</p>
+            <p>1. Créez l’inventaire · 2. Scannez les biens · 3. Comparez avec le registre et clôturez.</p>
           </div>
           {peutCreer ? (
             <BoutonIcone
               action="ajouter"
               avecLibelle
-              libelle="Nouvelle campagne"
+              libelle="Nouvel inventaire"
               onClick={ouvrirModalCreation}
             />
           ) : (
             <p className="etat" style={{ margin: 0, maxWidth: '16rem', textAlign: 'right' }}>
-              Votre profil n’a pas la permission <code>campagne:creer</code>.
+              Les inventaires qui vous sont confiés sont ci-dessous : cliquez sur « Scanner ».
             </p>
           )}
         </div>
         <div className="ak-card-body">
           <AlerteFlash message={message} />
-          {onNaviguer && (
-            <p className="etat" style={{ marginBottom: '1rem' }}>
-              Aval :{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('declarations-perte')}
-              >
-                Perte / vol
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('dossiers-sortie')}
-              >
-                Réforme
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('sorties')}
-              >
-                Sorties
-              </button>{' '}
-              <button
-                type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('rapports', { code: 'E09' })}
-              >
-                État E09 écarts
-              </button>
-            </p>
+          {preparation && (
+            <div className="inventaire-preparation" role="status">
+              <span className="spinner" aria-hidden /> {preparation}
+            </div>
           )}
           {campagnes.length === 0 ? (
             <div className="empty-state">
@@ -801,14 +865,11 @@ export function Campagnes({
               <table className="tableau tableau-hover org-table">
                 <thead>
                   <tr>
-                    <th>Code</th>
-                    <th>Libellé</th>
-                    <th>Type</th>
-                    <th>Statut</th>
-                    <th>Prochaine étape</th>
-                    <th>Début</th>
-                    <th>Fin</th>
-                    <th>Zones</th>
+                    <th>Inventaire</th>
+                    <th>État</th>
+                    <th>À faire</th>
+                    <th>Du</th>
+                    <th>Au</th>
                     <th className="col-actions">Actions</th>
                   </tr>
                 </thead>
@@ -823,82 +884,42 @@ export function Campagnes({
                       onClick={() => setCampagneCibleId(c.id)}
                     >
                       <td>
-                        <code>{c.code}</code>
-                      </td>
-                      <td>
                         <strong className="org-libelle">{c.libelle}</strong>
                       </td>
-                      <td>{c.typeCampagne}</td>
                       <td>
                         <span className={`badge ${badgeStatut(c.statut)}`}>{libelleStatut(c.statut)}</span>
                       </td>
                       <td>
                         <span className="etat">{prochaineEtapeDemo(c)}</span>
                       </td>
-                      <td>{c.dateDebutPrevue}</td>
-                      <td>{c.dateFinPrevue}</td>
-                      <td>{c.nombreZones ?? 0}</td>
+                      <td>
+                        {c.dateDebutPrevue ? new Date(c.dateDebutPrevue).toLocaleDateString('fr-FR') : '—'}
+                      </td>
+                      <td>{c.dateFinPrevue ? new Date(c.dateFinPrevue).toLocaleDateString('fr-FR') : '—'}</td>
                       <td className="col-actions" onClick={(e) => e.stopPropagation()}>
                         <div className="org-actions" role="group" aria-label={`Actions ${c.code}`}>
-                          <BoutonIcone
-                            action="modifier"
-                            title="Zones / découpage"
-                            onClick={() => setCampagneZones(c)}
-                          />
-                          {peutOuvrir && c.statut === 'PREPARATION' && (c.nombreZones ?? 0) > 0 && (
-                            <BoutonIcone action="ouvrir" title="Ouvrir" onClick={() => void ouvrir(c)} />
-                          )}
-                          {peutSaisirConstats && ['OUVERTE', 'EN_COURS'].includes(c.statut) && (
-                            <BoutonIcone
-                              action="scanner"
-                              title="Scanner / saisir étiquettes"
-                              onClick={() => void ouvrirScan(c)}
-                            />
-                          )}
+                          {actionPrincipale(c)}
                           {['OUVERTE', 'EN_COURS', 'COMPTAGE_TERMINE', 'RAPPROCHEMENT'].includes(
                             c.statut,
                           ) && (
                             <BoutonIcone
                               action="voir"
-                              title="Avancement"
+                              title="Où en est le comptage ?"
                               onClick={() => void voirAvancement(c)}
-                            />
-                          )}
-                          {peutRapprocher && c.statut === 'COMPTAGE_TERMINE' && (
-                            <BoutonIcone
-                              action="rapprocher"
-                              title="Lancer le rapprochement"
-                              onClick={() => void rapprocher(c)}
-                            />
-                          )}
-                          {peutRapprocher && c.statut === 'RAPPROCHEMENT' && (
-                            <BoutonIcone
-                              action="rapprocher"
-                              title="Relancer le rapprochement"
-                              onClick={() => void rapprocher(c)}
                             />
                           )}
                           {peutTraiterEcarts && c.statut === 'RAPPROCHEMENT' && (
                             <BoutonIcone
                               action="modifier"
-                              title="Justifier un écart"
+                              title="Expliquer un écart (bien manquant ou en trop)"
                               onClick={() => void justifierEcarts(c)}
                             />
                           )}
-                          {peutValider && c.statut === 'RAPPROCHEMENT' && (
+                          {peutCreer && c.statut === 'PREPARATION' && (
                             <BoutonIcone
-                              action="valider"
-                              title="Valider / clôturer"
-                              onClick={() => void valider(c)}
-                            />
-                          )}
-                          {peutValider && c.statut === 'VALIDEE' && (
-                            <BoutonIcone
-                              action="valider"
-                              title="Signer la commission"
-                              avecLibelle
-                              libelle="Signer"
-                              onClick={() => void signerCommission(c)}
+                              action="modifier"
+                              title="Réglage avancé : découper soi-même les lieux à compter"
+                              onClick={() => setCampagneZones(c)}
                             />
                           )}
                         </div>
@@ -915,8 +936,8 @@ export function Campagnes({
       <Modal
         ouvert={modalOuvert}
         onFermer={() => setModalOuvert(false)}
-        titre="Nouvelle campagne"
-        sousTitre="Site du périmètre · commission auto · puis découpage zones"
+        titre="Nouvel inventaire"
+        sousTitre="Tout se prépare tout seul : il ne restera qu’à scanner les biens."
       >
         <form
           className="formulaire"
@@ -926,33 +947,48 @@ export function Campagnes({
           }}
         >
           <label>
-            Libellé
+            Nom de l’inventaire
             <input value={libelle} onChange={(e) => setLibelle(e.target.value)} required />
           </label>
           <label>
-            Site (périmètre)
+            Où compter ?
             <select value={siteId} onChange={(e) => setSiteId(e.target.value)} required>
-              {sites.length === 0 ? (
-                <option value="">Aucun site</option>
-              ) : (
-                sites.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.code} — {s.libelle}
-                  </option>
-                ))
-              )}
+              <option value="TOUS">Tous les sites{sites.length ? ` (${sites.length})` : ''}</option>
+              {sites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  Seulement : {s.libelle}
+                </option>
+              ))}
             </select>
           </label>
           <label>
-            Début prévu
-            <input type="date" value={debut} onChange={(e) => setDebut(e.target.value)} required />
+            Qui compte ?
+            <select value={compteurId} onChange={(e) => setCompteurId(e.target.value)} required>
+              {agents.length === 0 && <option value="">Aucune personne</option>}
+              {agents.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {[a.prenoms, a.nom].filter(Boolean).join(' ') || a.matricule}
+                </option>
+              ))}
+            </select>
           </label>
-          <label>
-            Fin prévue
-            <input type="date" value={fin} onChange={(e) => setFin(e.target.value)} required />
-          </label>
-          <button type="submit" className="bouton" disabled={!siteId}>
-            Créer la campagne
+          <details className="inventaire-avance">
+            <summary>Dates (facultatif)</summary>
+            <label>
+              Début
+              <input type="date" value={debut} onChange={(e) => setDebut(e.target.value)} required />
+            </label>
+            <label>
+              Fin
+              <input type="date" value={fin} onChange={(e) => setFin(e.target.value)} required />
+            </label>
+          </details>
+          <button
+            type="submit"
+            className="bouton"
+            disabled={sites.length === 0 || !compteurId || !!preparation}
+          >
+            Créer et démarrer l’inventaire
           </button>
         </form>
       </Modal>
@@ -1072,29 +1108,48 @@ export function Campagnes({
       <Modal
         ouvert={scan != null}
         onFermer={() => setScan(null)}
-        titre="Scan des étiquettes"
-        sousTitre={scan ? `${scan.campagne.code} — ${scan.campagne.libelle}` : undefined}
+        titre="Compter les biens"
+        sousTitre={scan ? scan.campagne.libelle : undefined}
         largeur="lg"
       >
         {scan && (
           <div className="avancement-panel">
             <p className="aide">
-              Liste issue du <strong>fichier d’inventaire</strong> de la zone (paquet de synchronisation).
-              Saisissez le code étiquette lu sur le bien, ou cliquez une ligne non encore constatée.
+              Scannez l’étiquette de chaque bien (ou tapez son code puis Entrée). Vous pouvez aussi toucher un
+              bien de la liste.
             </p>
+            {!scan.chargementPaquet && scan.biensAttendus.length > 0 && (
+              <div className="inventaire-progres" aria-label="Progression du lieu">
+                <div
+                  className="inventaire-progres-barre"
+                  style={{
+                    width: `${Math.round(
+                      (scan.biensAttendus.filter((b) => bienDejaConstate(b, scan.codesDejaConstates)).length /
+                        scan.biensAttendus.length) *
+                        100,
+                    )}%`,
+                  }}
+                />
+                <span>
+                  {scan.biensAttendus.filter((b) => bienDejaConstate(b, scan.codesDejaConstates)).length} sur{' '}
+                  {scan.biensAttendus.length} biens comptés
+                </span>
+              </div>
+            )}
             <div className="formulaire">
               <label>
-                Zone
+                Lieu à compter
                 <select value={scan.zoneId} onChange={(e) => void changerZoneScan(e.target.value)}>
                   {scan.zones.map((z) => (
                     <option key={z.id} value={z.id}>
-                      {z.code} — {z.libelle} ({z.statut})
+                      {z.libelle}
+                      {z.statut === 'VALIDEE' ? ' ✓ terminé' : ''}
                     </option>
                   ))}
                 </select>
               </label>
               <label>
-                Code étiquette scanné
+                Code de l’étiquette
                 <input
                   value={scan.codeScanne}
                   onChange={(e) => setScan((s) => (s ? { ...s, codeScanne: e.target.value } : s))}
@@ -1115,7 +1170,7 @@ export function Campagnes({
                   disabled={scan.envoi || !scan.codeScanne.trim()}
                   onClick={() => void envoyerConstat()}
                 >
-                  {scan.envoi ? 'Envoi…' : 'Enregistrer le constat'}
+                  {scan.envoi ? 'Envoi…' : 'Compter ce bien'}
                 </button>
                 {peutValiderZones && (
                   <button
@@ -1128,39 +1183,47 @@ export function Campagnes({
                     }
                     onClick={() => void validerZoneScan()}
                   >
-                    Valider la zone
+                    J’ai fini ce lieu
                   </button>
                 )}
-                <button type="button" className="bouton secondaire" onClick={() => setScan(null)}>
-                  Fermer
-                </button>
               </div>
             </div>
 
-            <h3 className="avancement-zones-titre">
-              Biens attendus
-              {!scan.chargementPaquet && (
-                <span className="etat">
-                  {' '}
-                  · {scan.biensAttendus.filter((b) => bienDejaConstate(b, scan.codesDejaConstates)).length}/
-                  {scan.biensAttendus.length} constaté(s)
-                </span>
-              )}
-            </h3>
+            {scan.dernier && scan.historique[0] && (
+              <div
+                className={scan.historique[0].statut === 'REJETE' ? 'notif-info' : 'notif-succes'}
+                style={{ marginTop: '0.5rem' }}
+              >
+                <strong>
+                  {scan.historique[0].statut === 'REJETE'
+                    ? `Code ${scan.historique[0].code} refusé`
+                    : `✓ ${
+                        scan.biensAttendus.find(
+                          (b) =>
+                            b.codeBien.toLowerCase() === scan.historique[0]!.code.toLowerCase() ||
+                            b.identifiantEtiquette?.toLowerCase() === scan.historique[0]!.code.toLowerCase(),
+                        )?.libelle ?? `Bien ${scan.historique[0].code} noté (pas dans la liste de ce lieu)`
+                      }`}
+                </strong>
+                {scan.historique[0].statut === 'REJETE' && <span>{scan.historique[0].message}</span>}
+              </div>
+            )}
+
+            <h3 className="avancement-zones-titre">Biens de ce lieu</h3>
             {scan.chargementPaquet ? (
-              <p className="etat">Chargement du fichier de zone…</p>
+              <p className="etat">
+                <span className="spinner" aria-hidden /> Chargement des biens…
+              </p>
             ) : scan.biensAttendus.length === 0 ? (
-              <p className="etat">Aucun bien attendu dans cette zone.</p>
+              <p className="etat">Aucun bien attendu dans ce lieu.</p>
             ) : (
               <div className="table-wrap">
                 <table className="tableau tableau-hover">
                   <thead>
                     <tr>
-                      <th>Étiquette</th>
-                      <th>Code bien</th>
-                      <th>Libellé</th>
-                      <th>Statut</th>
-                      <th>Comptage</th>
+                      <th>Bien</th>
+                      <th>Code</th>
+                      <th>Compté ?</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1178,17 +1241,13 @@ export function Campagnes({
                           }}
                           title={fait ? 'Déjà constaté' : 'Sélectionner pour constater'}
                         >
+                          <td>{b.libelle}</td>
                           <td>
                             <code>{code}</code>
                           </td>
                           <td>
-                            <code>{b.codeBien}</code>
-                          </td>
-                          <td>{b.libelle}</td>
-                          <td>{b.statut}</td>
-                          <td>
                             <span className={`badge ${fait ? 'badge-ok' : 'badge-warn'}`}>
-                              {fait ? 'Constaté' : 'À compter'}
+                              {fait ? 'Oui' : 'À compter'}
                             </span>
                           </td>
                         </tr>
@@ -1197,60 +1256,6 @@ export function Campagnes({
                   </tbody>
                 </table>
               </div>
-            )}
-
-            {scan.dernier && (
-              <div
-                className={scan.dernier.rejoue ? 'notif-info' : 'notif-succes'}
-                style={{ marginTop: '1rem' }}
-              >
-                <strong>{scan.dernier.rejoue ? 'Lot déjà synchronisé' : 'Constat enregistré'}</strong>
-                <span>
-                  {scan.dernier.resultats
-                    .map((r) => `${r.type} · ${r.statut}${r.message ? ` — ${r.message}` : ''}`)
-                    .join(' · ') || 'Aucun résultat'}
-                </span>
-              </div>
-            )}
-
-            {scan.historique.length > 0 && (
-              <>
-                <h3 className="avancement-zones-titre">Constats de la session</h3>
-                <div className="table-wrap">
-                  <table className="tableau">
-                    <thead>
-                      <tr>
-                        <th>Code</th>
-                        <th>Statut sync</th>
-                        <th>Détail</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {scan.historique.map((h, i) => (
-                        <tr key={`${h.code}-${i}`}>
-                          <td>
-                            <code>{h.code}</code>
-                          </td>
-                          <td>
-                            <span
-                              className={`badge ${
-                                h.statut === 'ACCEPTE'
-                                  ? 'badge-ok'
-                                  : h.statut === 'REJETE'
-                                    ? 'badge-danger'
-                                    : 'badge-warn'
-                              }`}
-                            >
-                              {h.statut}
-                            </span>
-                          </td>
-                          <td>{h.message}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
             )}
           </div>
         )}

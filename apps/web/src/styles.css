@@ -10645,3 +10645,115 @@ td > .bouton svg {
   max-height: 260px;
   overflow: auto;
 }
+
+/* Achat de paquets de biens (page Abonnement) */
+.abo-paquets-alerte {
+  border: 2px solid #f59e0b;
+}
+
+/* Carte « Mon offre » (Mon profil) */
+.profil-offre-infos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.75rem 1.5rem;
+  margin: 0 0 1rem;
+}
+.profil-offre-infos dt {
+  font-size: 0.8rem;
+  color: #64748b;
+}
+.profil-offre-infos dd {
+  margin: 0.15rem 0 0;
+}
+
+/* Spirale de chargement (réutilisable) */
+.spinner {
+  display: inline-block;
+  width: 1.1em;
+  height: 1.1em;
+  border: 3px solid rgba(59, 125, 221, 0.2);
+  border-top-color: #3b7ddd;
+  border-radius: 50%;
+  animation: spinner-tour 0.8s linear infinite;
+  vertical-align: middle;
+}
+@keyframes spinner-tour {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Inventaire simplifié */
+.inventaire-preparation {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.8rem 1rem;
+  margin-bottom: 1rem;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-weight: 600;
+}
+.inventaire-progres {
+  position: relative;
+  height: 2rem;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+  margin: 0.5rem 0 1rem;
+}
+.inventaire-progres-barre {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: linear-gradient(90deg, #22c55e, #16a34a);
+  transition: width 0.3s ease;
+}
+.inventaire-progres span {
+  position: relative;
+  display: block;
+  text-align: center;
+  line-height: 2rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+.inventaire-avance {
+  margin: 0.25rem 0 0.75rem;
+}
+.inventaire-avance summary {
+  cursor: pointer;
+  color: #475569;
+}
+.spinner-grand {
+  width: 3rem;
+  height: 3rem;
+  border-width: 4px;
+  margin: 1rem auto;
+  display: block;
+}
+/* Voile de chargement plein écran (import des biens…) */
+.chargement-voile {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.45);
+}
+.chargement-boite {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 22rem;
+  padding: 1.5rem 2rem;
+  border-radius: 14px;
+  background: #fff;
+  text-align: center;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+}
+.chargement-boite span:last-child {
+  color: #64748b;
+  font-size: 0.9rem;
+}

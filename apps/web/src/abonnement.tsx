@@ -27,7 +27,15 @@ interface EtatAbonnement {
   /** Date d'effet d'une résiliation demandée (YYYY-MM-DD), NULL si aucune en cours. */
   finPrevue: string | null;
   resiliationDemandeeLe: string | null;
-  offre: Offre & { plafondUtilisateurs: number | null };
+  offre: Offre & {
+    plafondUtilisateurs: number | null;
+    plafondBiensOffre: number | null;
+    paquet: { biens: number; prixMensuel: number; prixAnnuel: number } | null;
+  };
+  /** Paquets de biens payés, biens qu'ils ajoutent, biens offerts par Burinfort. */
+  paquets: number;
+  biensAchetes: number;
+  biensOfferts: number;
   periodicite: 'MENSUELLE' | 'ANNUELLE';
   finEssai: string | null;
   prochaineEcheance: string | null;
@@ -93,6 +101,7 @@ const LIBELLES_ETAT: Record<EtatAbonnement['etat'], string> = {
 };
 
 const fcfa = (n: number) => `${new Intl.NumberFormat('fr-FR').format(n)} FCFA`;
+const fr = (n: number) => new Intl.NumberFormat('fr-FR').format(n);
 const dateFr = (iso: string) =>
   new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -136,6 +145,9 @@ export function Abonnement({
   const [offre, setOffre] = useState('');
   const [periodicite, setPeriodicite] = useState<'MENSUELLE' | 'ANNUELLE'>('MENSUELLE');
   const [moyen, setMoyen] = useState('wave');
+  /** Paquets inclus dans le paiement d'abonnement (même offre), et paquets à acheter tout de suite. */
+  const [paquetsAbo, setPaquetsAbo] = useState(0);
+  const [paquetsAchat, setPaquetsAchat] = useState(1);
   const [envoi, setEnvoi] = useState(false);
   const [suivi, setSuivi] = useState<Paiement | null>(null);
   const [historique, setHistorique] = useState<PaiementHistorique[]>([]);
@@ -146,6 +158,7 @@ export function Abonnement({
       setEtat(e);
       setOffre((o) => o || e.offre.code);
       setPeriodicite(e.periodicite);
+      setPaquetsAbo(e.paquets);
       setMoyen((m) => (e.paiementEnLigne.moyens.includes(m) ? m : (e.paiementEnLigne.moyens[0] ?? m)));
       setErreur(null);
     } catch (err) {
@@ -243,14 +256,28 @@ export function Abonnement({
     return () => window.removeEventListener('pageshow', auRetourArriere);
   }, [paiementRetour, verifierEnAttente]);
 
-  async function payer() {
+  async function payer(achatPaquets?: number) {
     setEnvoi(true);
     setErreur(null);
     try {
+      const corps =
+        achatPaquets !== undefined && etat
+          ? {
+              moyen,
+              offre: etat.offre.code,
+              periodicite: etat.periodicite,
+              paquets: etat.paquets + achatPaquets,
+            }
+          : {
+              moyen,
+              offre,
+              periodicite,
+              ...(etat && offre === etat.offre.code && etat.offre.paquet ? { paquets: paquetsAbo } : {}),
+            };
       const p = await appeler<Paiement>('/api/v1/abonnement/paiements', {
         entiteId,
         method: 'POST',
-        corps: { moyen, offre, periodicite },
+        corps,
       });
       if (p.urlPaiement) window.location.href = p.urlPaiement;
     } catch (err) {
@@ -330,11 +357,32 @@ export function Abonnement({
     etat.offre.surDevis || offres.some((o) => o.code === etat.offre.code) ? offres : [etat.offre, ...offres];
   const offreChoisie = offresPayables.find((o) => o.code === offre);
   const cadeau = offreChoisie ? economieAnnuelle(offreChoisie.prixMensuel, offreChoisie.prixAnnuel) : null;
-  const prixHt = offreChoisie
+  const paquet = etat.offre.paquet;
+  const memeOffre = offre === etat.offre.code;
+  const prixPaquet = paquet ? (periodicite === 'ANNUELLE' ? paquet.prixAnnuel : paquet.prixMensuel) : 0;
+  const prixOffre = offreChoisie
     ? periodicite === 'ANNUELLE'
       ? offreChoisie.prixAnnuel
       : offreChoisie.prixMensuel
     : null;
+  const prixHt = prixOffre === null ? null : prixOffre + (memeOffre && paquet ? paquetsAbo * prixPaquet : 0);
+  // Achat de paquets en cours de période : seuls les jours restants jusqu'à l'échéance sont dus.
+  const joursRestants =
+    etat.etat === 'ACTIF' && etat.prochaineEcheance
+      ? Math.max(0, Math.round((Date.parse(etat.prochaineEcheance) - Date.now()) / 86_400_000))
+      : 0;
+  const achatPossible =
+    !!paquet && peutPayer && etat.paiementEnLigne.disponible && !etat.finPrevue && joursRestants > 0;
+  const prixPaquetEnCours = paquet
+    ? etat.periodicite === 'ANNUELLE'
+      ? paquet.prixAnnuel
+      : paquet.prixMensuel
+    : 0;
+  const estimationAchat = Math.round(
+    (paquetsAchat * prixPaquetEnCours * joursRestants) / (etat.periodicite === 'ANNUELLE' ? 365 : 30),
+  );
+  const limiteAtteinte =
+    etat.offre.plafondBiens !== null && etat.utilisation.biens >= etat.offre.plafondBiens;
   const pctBiens = etat.offre.plafondBiens
     ? Math.min(100, (etat.utilisation.biens / etat.offre.plafondBiens) * 100)
     : 0;
@@ -436,6 +484,14 @@ export function Abonnement({
               plafond={etat.offre.plafondBiens}
               pct={pctBiens}
             />
+            {(etat.biensAchetes > 0 || etat.biensOfferts > 0) && etat.offre.plafondBiensOffre !== null && (
+              <p className="etat">
+                {fr(etat.offre.plafondBiensOffre)} biens dans l’offre
+                {etat.biensAchetes > 0 &&
+                  ` + ${fr(etat.biensAchetes)} achetés (${etat.paquets} paquet${etat.paquets > 1 ? 's' : ''})`}
+                {etat.biensOfferts > 0 && ` + ${fr(etat.biensOfferts)} offerts`}
+              </p>
+            )}
             <Jauge
               libelle="Utilisateurs"
               valeur={etat.utilisation.utilisateurs}
@@ -465,6 +521,72 @@ export function Abonnement({
             )}
           </div>
         </section>
+
+        {paquet && peutPayer && (
+          <section className={`ak-card abo-paquets${limiteAtteinte ? ' abo-paquets-alerte' : ''}`}>
+            <div className="ak-card-header">
+              <div>
+                <h2>Ajouter des biens</h2>
+                <p>
+                  {limiteAtteinte
+                    ? 'Vous avez atteint la limite de votre offre : ajoutez des biens sans changer d’offre.'
+                    : `Par paquets de ${fr(paquet.biens)} biens, sans changer d’offre.`}
+                </p>
+              </div>
+            </div>
+            <div className="ak-card-body">
+              <p>
+                Un paquet de <strong>{fr(paquet.biens)} biens</strong> coûte{' '}
+                <strong>
+                  {fcfa(etat.periodicite === 'ANNUELLE' ? paquet.prixAnnuel : paquet.prixMensuel)} HT par{' '}
+                  {etat.periodicite === 'ANNUELLE' ? 'an' : 'mois'}
+                </strong>
+                , ajouté à votre abonnement à chaque échéance.
+              </p>
+              {achatPossible ? (
+                <div className="formulaire abo-paiement">
+                  <label>
+                    Nombre de paquets
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={paquetsAchat}
+                      onChange={(e) =>
+                        setPaquetsAchat(Math.max(1, Math.min(100, Number(e.target.value) || 1)))
+                      }
+                    />
+                  </label>
+                  <p className="abo-total">
+                    +{fr(paquetsAchat * paquet.biens)} biens tout de suite. À payer maintenant : environ{' '}
+                    <strong>{fcfa(estimationAchat)} HT</strong>{' '}
+                    <span>
+                      (jours restants jusqu’au {etat.prochaineEcheance && dateFr(etat.prochaineEcheance)})
+                    </span>
+                  </p>
+                  <button
+                    type="button"
+                    className="bouton bouton-primaire"
+                    disabled={envoi}
+                    onClick={() => {
+                      setMessage(null);
+                      void payer(paquetsAchat);
+                    }}
+                  >
+                    {envoi
+                      ? 'Redirection vers le paiement…'
+                      : `Acheter ${paquetsAchat} paquet${paquetsAchat > 1 ? 's' : ''}`}
+                  </button>
+                </div>
+              ) : (
+                <p className="etat">
+                  Ajoutez vos paquets dans « Payer mon abonnement » ci-contre : ils seront compris dans le
+                  paiement de votre période.
+                </p>
+              )}
+            </div>
+          </section>
+        )}
 
         <section className="ak-card">
           <div className="ak-card-header">
@@ -515,6 +637,26 @@ export function Abonnement({
                     </select>
                   </label>
                 </div>
+                {memeOffre && paquet && (
+                  <label>
+                    Paquets de {fr(paquet.biens)} biens en plus ({fcfa(prixPaquet)} HT chacun)
+                    <input
+                      type="number"
+                      min={0}
+                      max={1000}
+                      value={paquetsAbo}
+                      onChange={(e) =>
+                        setPaquetsAbo(Math.max(0, Math.min(1000, Number(e.target.value) || 0)))
+                      }
+                    />
+                  </label>
+                )}
+                {!memeOffre && etat.paquets > 0 && (
+                  <p className="etat">
+                    En changeant d’offre, vos {etat.paquets} paquet(s) de biens sont remplacés par la limite
+                    de la nouvelle offre.
+                  </p>
+                )}
                 {etat.paiementEnLigne.moyens.length > 1 && (
                   <fieldset className="abo-moyens">
                     <legend>Moyen de paiement</legend>

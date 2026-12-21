@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ecritureAutoriseeEnLectureSeule, etatAbonnement } from '../socle/abonnement-etat.js';
 import {
+  prixPaquetsJusquAEcheance,
   calculerMontants,
   estMoyenPaiement,
   lireTransaction,
@@ -12,6 +13,21 @@ import {
 import { lireConfigurationJeko, SECRET_SIMULATION } from './jeko.client.js';
 
 describe('facturation SaaS', () => {
+  it('facture les paquets achetés en cours de période au prorata des jours restants', () => {
+    // Période du 1er au 31 mars (échéance 1er avril) : achat le 16 mars → 16 jours sur 31.
+    expect(
+      prixPaquetsJusquAEcheance(2, 3100, 'MENSUELLE', '2026-04-01', new Date('2026-03-16T10:00:00Z')),
+    ).toBe(3200);
+    // Le jour de l'échéance : rien à payer (le paquet sera compris dans le prochain paiement).
+    expect(
+      prixPaquetsJusquAEcheance(1, 1000, 'MENSUELLE', '2026-04-01', new Date('2026-04-01T08:00:00Z')),
+    ).toBe(0);
+    // Annuel : moitié d'année environ.
+    expect(
+      prixPaquetsJusquAEcheance(1, 36500, 'ANNUELLE', '2027-01-01', new Date('2026-07-02T00:00:00Z')),
+    ).toBe(18300);
+  });
+
   it('calcule HT / TVA / TTC en FCFA entiers', () => {
     expect(calculerMontants(149000, 18)).toEqual({ ht: 149000, tva: 26820, ttc: 175820 });
     expect(calculerMontants(49000, 19)).toEqual({ ht: 49000, tva: 9310, ttc: 58310 });

@@ -55,6 +55,7 @@ export class AbonnementController {
       moyen: c['moyen'],
       offre: c['offre'],
       periodicite: c['periodicite'],
+      paquets: c['paquets'],
     });
   }
 

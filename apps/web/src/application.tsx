@@ -278,6 +278,12 @@ function ecrireHashNavigation(cible: Vue, filtres?: Record<string, string>) {
 export function Application() {
   const { signaler } = useFlash();
   const [etat, setEtat] = useState<Etat>({ statut: 'chargement' });
+  // À l'ouverture et à chaque actualisation de la page : spirale de chargement visible au moins 3 s.
+  const [ecranChargement, setEcranChargement] = useState(true);
+  useEffect(() => {
+    const t = window.setTimeout(() => setEcranChargement(false), 3000);
+    return () => window.clearTimeout(t);
+  }, []);
   const navigationInitiale = lireNavigationDepuisHash();
   const [vue, setVue] = useState<Vue>(navigationInitiale.vue);
   const [filtresVue, setFiltresVue] = useState<Record<string, string> | undefined>(
@@ -501,7 +507,7 @@ export function Application() {
     }
   }, [etat.statut]);
 
-  if (etat.statut === 'chargement') {
+  if (etat.statut === 'chargement' || (ecranChargement && etat.statut === 'pret')) {
     return (
       <main className="connexion">
         <div className="sidebar-brand-mark" style={{ margin: '0 auto' }} aria-hidden>
@@ -521,6 +527,7 @@ export function Application() {
           </svg>
         </div>
         <h1>SIGP</h1>
+        <span className="spinner spinner-grand" aria-hidden />
         <p>Chargement de votre espace…</p>
         <img
           className="connexion-editeur"

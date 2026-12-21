@@ -20,6 +20,8 @@ export interface ModificationOffre {
   avantages: string[];
   miseEnAvant: boolean;
   publique: boolean;
+  /** Paquets de biens vendus en plus : absent = inchangé ; taille null = pas de paquets. */
+  paquets?: { taille: number | null; prixMensuel: number | null; prixAnnuel: number | null };
 }
 
 const MAX_ENTIER = 1_000_000_000;
@@ -65,7 +67,18 @@ export function lireModificationOffre(c: Record<string, unknown>): ModificationO
   if (avantages.length < 1 || avantages.length > 12 || avantages.some((a) => a.length > 120)) {
     refuser('Points affichés : de 1 à 12 lignes, 120 caractères au plus chacune.');
   }
+  let paquets: ModificationOffre['paquets'];
+  if (c['paquetBiens'] !== undefined) {
+    const taille = entier('paquetBiens', 'Biens par paquet');
+    const pm = taille === null ? null : entier('prixPaquetMensuel', 'Prix du paquet par mois');
+    const pa = taille === null ? null : entier('prixPaquetAnnuel', 'Prix du paquet par an');
+    if (taille !== null && (pm === null || pa === null)) {
+      refuser('Indiquez le prix du paquet par mois et par an.');
+    }
+    paquets = { taille, prixMensuel: pm, prixAnnuel: pa };
+  }
   return {
+    ...(paquets ? { paquets } : {}),
     version: version as number,
     libelle: texte('libelle', 'Nom', 2, 60),
     accroche: texte('accroche', 'Phrase de présentation', 5, 160),

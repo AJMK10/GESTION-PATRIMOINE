@@ -71,6 +71,28 @@ export function calculerRemiseProrata(
   return Math.round((montantHtPaye * restants) / total);
 }
 
+/**
+ * Paquets de biens achetés en cours de période : prix des paquets pour les jours restants jusqu'à
+ * l'échéance (exclue), au prorata de la période en cours. Arrondi au franc, au moins 1 F par paquet.
+ */
+export function prixPaquetsJusquAEcheance(
+  nombre: number,
+  prixPaquetPeriode: number,
+  periodicite: 'MENSUELLE' | 'ANNUELLE',
+  echeance: string,
+  maintenant: Date = new Date(),
+): number {
+  if (nombre <= 0 || prixPaquetPeriode <= 0) return 0;
+  const jour = 24 * 3600 * 1000;
+  const fin = new Date(`${echeance}T00:00:00Z`);
+  const debutPeriode = ajouterMois(fin, periodicite === 'ANNUELLE' ? -12 : -1);
+  const aujourdhui = Date.UTC(maintenant.getUTCFullYear(), maintenant.getUTCMonth(), maintenant.getUTCDate());
+  const total = Math.round((fin.getTime() - debutPeriode.getTime()) / jour);
+  const restants = Math.max(0, Math.min(total, Math.round((fin.getTime() - aujourdhui) / jour)));
+  if (total <= 0 || restants <= 0) return 0;
+  return Math.max(nombre, Math.round((nombre * prixPaquetPeriode * restants) / total));
+}
+
 export interface PeriodePayee {
   /** Valeur de la période au prix catalogue : une remise antérieure correspond à de l'argent déjà versé. */
   montantCatalogueHt: number;

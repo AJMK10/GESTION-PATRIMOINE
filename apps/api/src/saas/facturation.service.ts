@@ -30,6 +30,7 @@ import {
   MOYENS_PAIEMENT,
   periodeFacturee,
   periodeReportee,
+  prixPaquetsJusquAEcheance,
   sensChangement,
   signatureValide,
 } from './facturation.js';
@@ -49,6 +50,11 @@ export interface FactureVue {
   montantCatalogueHt: number;
   remiseProrata: number;
   libelleRemise: string | null;
+  /** ABONNEMENT : période d'abonnement ; PAQUETS : achat de paquets de biens jusqu'à l'échéance. */
+  nature: 'ABONNEMENT' | 'PAQUETS';
+  /** Paquets compris (abonnement) ou ajoutés (achat de paquets). */
+  paquets: number;
+  montantPaquetsHt: number;
   tauxTva: number;
   montantTva: number;
   montantTtc: number;
@@ -66,7 +72,16 @@ export interface EtatAbonnementVue extends EtatAbonnement {
     prixMensuel: number | null;
     prixAnnuel: number | null;
     surDevis: boolean;
+    /** Plafond de l'offre seule (sans biens accordés ni paquets). */
+    plafondBiensOffre: number | null;
+    /** Paquets de biens vendus en plus ; null si l'offre n'en propose pas. */
+    paquet: { biens: number; prixMensuel: number; prixAnnuel: number } | null;
   };
+  /** Paquets payés par le client, et biens qu'ils ajoutent au plafond. */
+  paquets: number;
+  biensAchetes: number;
+  /** Biens accordés par Burinfort (geste commercial). */
+  biensOfferts: number;
   periodicite: string;
   finEssai: string | null;
   prochaineEcheance: string | null;
@@ -164,11 +179,21 @@ export class FacturationService {
         sur_devis: boolean;
         prix_mensuel: number | null;
         prix_annuel: number | null;
+        plafond_offre: number | null;
+        paquets: number;
+        biens_supplementaires: number;
+        paquet_biens: number | null;
+        prix_paquet_mensuel: number | null;
+        prix_paquet_annuel: number | null;
       }>(
         `SELECT a.statut, a.periodicite, a.fin_essai_le, a.prochaine_echeance, a.fin_prevue_le,
-                a.resiliation_demandee_le, o.code, o.libelle, o.plafond_biens + a.biens_supplementaires AS plafond_biens,
+                a.resiliation_demandee_le, o.code, o.libelle,
+                o.plafond_biens + a.biens_supplementaires + a.paquets * coalesce(o.paquet_biens, 0) AS plafond_biens,
                 o.plafond_utilisateurs, o.modules, o.sur_devis,
-                o.prix_mensuel_xof::float8 AS prix_mensuel, o.prix_annuel_xof::float8 AS prix_annuel
+                o.prix_mensuel_xof::float8 AS prix_mensuel, o.prix_annuel_xof::float8 AS prix_annuel,
+                o.plafond_biens AS plafond_offre, a.paquets, a.biens_supplementaires, o.paquet_biens,
+                o.prix_paquet_mensuel_xof::float8 AS prix_paquet_mensuel,
+                o.prix_paquet_annuel_xof::float8 AS prix_paquet_annuel
          FROM saas.abonnement a JOIN saas.offre o ON o.code = a.offre_code
          WHERE a.groupe_id = $1`,
         [groupeId],
@@ -201,7 +226,19 @@ export class FacturationService {
           prixMensuel: ab.prix_mensuel,
           prixAnnuel: ab.prix_annuel,
           surDevis: ab.sur_devis,
+          plafondBiensOffre: ab.plafond_offre,
+          paquet:
+            ab.paquet_biens && ab.prix_paquet_mensuel && ab.prix_paquet_annuel
+              ? {
+                  biens: ab.paquet_biens,
+                  prixMensuel: ab.prix_paquet_mensuel,
+                  prixAnnuel: ab.prix_paquet_annuel,
+                }
+              : null,
         },
+        paquets: ab.paquets,
+        biensAchetes: ab.paquets * (ab.paquet_biens ?? 0),
+        biensOfferts: ab.biens_supplementaires,
         periodicite: ab.periodicite,
         finEssai: ab.fin_essai_le?.toISOString() ?? null,
         prochaineEcheance: ab.prochaine_echeance ? jour(ab.prochaine_echeance) : null,
@@ -276,7 +313,7 @@ export class FacturationService {
   async initierPaiement(
     entiteIds: string[],
     acteurId: string,
-    corps: { moyen: unknown; offre?: unknown; periodicite?: unknown },
+    corps: { moyen: unknown; offre?: unknown; periodicite?: unknown; paquets?: unknown },
   ): Promise<PaiementVue> {
     const choix = corps.moyen;
     const moyenJeko: MoyenPaiement | null = !this.parPaystack() && estMoyenPaiement(choix) ? choix : null;
@@ -299,8 +336,11 @@ export class FacturationService {
         prochaine_echeance: Date | null;
         fin_prevue_le: Date | null;
         pays: string | null;
+        paquets: number;
+        biens_supplementaires: number;
       }>(
-        `SELECT statut, offre_code, periodicite, fin_essai_le, prochaine_echeance, fin_prevue_le, pays
+        `SELECT statut, offre_code, periodicite, fin_essai_le, prochaine_echeance, fin_prevue_le, pays, paquets,
+                biens_supplementaires
          FROM saas.abonnement WHERE groupe_id = $1 FOR UPDATE`,
         [groupeId],
       );
@@ -331,8 +371,12 @@ export class FacturationService {
         plafond_utilisateurs: number | null;
         plafond_entites: number | null;
         pour_ce_client: boolean;
+        paquet_biens: number | null;
+        prix_paquet_mensuel_xof: string | null;
+        prix_paquet_annuel_xof: string | null;
       }>(
         `SELECT code, libelle, prix_mensuel_xof::text, prix_annuel_xof::text, sur_devis,
+                paquet_biens, prix_paquet_mensuel_xof::text, prix_paquet_annuel_xof::text,
                 plafond_biens + coalesce((SELECT a.biens_supplementaires FROM saas.abonnement a
                                           WHERE a.groupe_id = $2), 0) AS plafond_biens,
                 plafond_utilisateurs, plafond_entites,
@@ -352,10 +396,34 @@ export class FacturationService {
           `L’offre ${o.libelle} ne correspond pas à votre type de compte. Contactez le support pour en changer.`,
         );
       }
-      const prixCatalogue = Number(periodicite === 'ANNUELLE' ? o.prix_annuel_xof : o.prix_mensuel_xof);
+      const memeOffre = offreCode === abonnement.offre_code;
+      // Paquets de biens voulus après ce paiement : par défaut ceux en cours (même offre) ou aucun.
+      let paquets = memeOffre ? abonnement.paquets : 0;
+      if (corps.paquets !== undefined && corps.paquets !== null) {
+        const n = corps.paquets;
+        if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > 1000) {
+          throw new ErreurMetier('REQUETE_INVALIDE', 'Nombre de paquets : entre 0 et 1 000.');
+        }
+        paquets = n;
+      }
+      const prixPaquet = Number(
+        (periodicite === 'ANNUELLE' ? o.prix_paquet_annuel_xof : o.prix_paquet_mensuel_xof) ?? 0,
+      );
+      if (paquets > 0 && (!o.paquet_biens || prixPaquet <= 0)) {
+        throw new ErreurMetier(
+          'REQUETE_INVALIDE',
+          `L’offre ${o.libelle} ne propose pas de paquets de biens : choisissez une offre supérieure.`,
+        );
+      }
+      const prixOffre = Number(periodicite === 'ANNUELLE' ? o.prix_annuel_xof : o.prix_mensuel_xof);
+      const montantPaquets = paquets * prixPaquet;
+      let prixCatalogue = prixOffre + montantPaquets;
+      let nature: 'ABONNEMENT' | 'PAQUETS' = 'ABONNEMENT';
+      let paquetsFactures = paquets;
 
-      // L'utilisation actuelle doit tenir dans les plafonds de l'offre visée.
-      if (offreCode !== abonnement.offre_code) {
+      // L'utilisation actuelle doit tenir dans les plafonds visés (offre changée ou paquets en moins).
+      if (offreCode !== abonnement.offre_code || paquets < abonnement.paquets) {
+        if (o.plafond_biens !== null) o.plafond_biens += paquets * (o.paquet_biens ?? 0);
         const usage = await client.query<{ biens: string; utilisateurs: string; entites: string }>(
           `SELECT (SELECT count(*) FROM patrimoine.bien b JOIN referentiel.entite e ON e.id = b.entite_id
                     WHERE e.groupe_id = $1 AND b.statut <> 'SORTI')::text AS biens,
@@ -384,6 +452,29 @@ export class FacturationService {
         }
       }
 
+      const couvertJusquA =
+        abonnement.statut === 'ACTIF' && abonnement.prochaine_echeance !== null
+          ? jour(abonnement.prochaine_echeance)
+          : null;
+      if (memeOffre && paquets > abonnement.paquets && couvertJusquA && couvertJusquA > jour(new Date())) {
+        // Achat de paquets en cours de période : seuls les jours restants sont dus ; l'échéance ne change pas.
+        if (periodicite !== abonnement.periodicite) {
+          throw new ErreurMetier(
+            'REQUETE_INVALIDE',
+            'Achetez vos paquets sans changer de périodicité ; la périodicité se change à l’échéance.',
+          );
+        }
+        paquetsFactures = paquets - abonnement.paquets;
+        const du = prixPaquetsJusquAEcheance(paquetsFactures, prixPaquet, periodicite, couvertJusquA);
+        if (du <= 0) {
+          throw new ErreurMetier(
+            'REQUETE_INVALIDE',
+            'Votre abonnement arrive à échéance : réglez la nouvelle période en ajoutant vos paquets.',
+          );
+        }
+        nature = 'PAQUETS';
+        prixCatalogue = du;
+      }
       const sens = sensChangement(
         Number(actuelle?.prix_mensuel_xof ?? 0),
         Number(o.prix_mensuel_xof ?? 0),
@@ -463,7 +554,13 @@ export class FacturationService {
           'Montant nul : contactez le support pour ce changement d’offre.',
         );
       }
-      const periode = periodeFacturee(couverture ? new Date(jour(couverture)) : null, periodicite);
+      const periode =
+        nature === 'PAQUETS'
+          ? {
+              debut: jour(new Date()),
+              fin: jour(new Date(Date.parse(`${couvertJusquA!}T00:00:00Z`) - 24 * 3600 * 1000)),
+            }
+          : periodeFacturee(couverture ? new Date(jour(couverture)) : null, periodicite);
 
       // Une seule facture pro forma ouverte à la fois : on annule l'éventuelle précédente non payée.
       await client.query(
@@ -473,8 +570,9 @@ export class FacturationService {
       const facture = await client.query<{ id: string }>(
         `INSERT INTO saas.facture
            (groupe_id, offre_code, periodicite, periode_debut, periode_fin, montant_ht, taux_tva, montant_tva,
-            montant_ttc, client_raison_sociale, client_pays, montant_catalogue_ht, remise_prorata, libelle_remise)
-         SELECT $1, $2, $3, $4::date, $5::date, $6, $7, $8, $9, g.libelle, $10, $11, $12, $13
+            montant_ttc, client_raison_sociale, client_pays, montant_catalogue_ht, remise_prorata, libelle_remise,
+            nature, paquets, montant_paquets_ht)
+         SELECT $1, $2, $3, $4::date, $5::date, $6, $7, $8, $9, g.libelle, $10, $11, $12, $13, $14, $15, $16
          FROM referentiel.groupe g WHERE g.id = $1
          RETURNING id`,
         [
@@ -491,6 +589,9 @@ export class FacturationService {
           prixCatalogue,
           remise,
           libelleRemise,
+          nature,
+          paquetsFactures,
+          nature === 'PAQUETS' ? prixCatalogue : montantPaquets,
         ],
       );
       const factureId = facture.rows[0]!.id;
@@ -522,7 +623,9 @@ export class FacturationService {
         `UPDATE saas.paiement SET demande_externe_id = $2, url_paiement = $3 WHERE id = $1`,
         [paiementId, demande.id, demande.urlPaiement],
       );
-      this.journal.log(`Paiement ${reference} initié (${montants.ttc} XOF, ${moyen}, offre ${offreCode})`);
+      this.journal.log(
+        `Paiement ${reference} initié (${montants.ttc} XOF, ${moyen}, offre ${offreCode}, ${nature}, ${paquetsFactures} paquet(s))`,
+      );
       return {
         id: paiementId,
         statut: 'EN_ATTENTE',
@@ -930,9 +1033,12 @@ export class FacturationService {
         periode_fin: Date;
         montant_ttc: string;
         client_raison_sociale: string;
+        nature: string;
+        paquets: number;
       }>(
         `UPDATE saas.facture SET statut = 'PAYEE', numero = $2, payee_le = now() WHERE id = $1
-         RETURNING offre_code, periodicite, periode_debut, periode_fin, montant_ttc::text, client_raison_sociale`,
+         RETURNING offre_code, periodicite, periode_debut, periode_fin, montant_ttc::text, client_raison_sociale,
+                   nature, paquets`,
         [p.facture_id, numero.rows[0]!.n],
       );
       // Les autres pro forma ouvertes ont été calculées avant ce règlement : elles ne sont plus à jour.
@@ -956,13 +1062,22 @@ export class FacturationService {
         };
       }
       const f = facture.rows[0]!;
-      await client.query(
-        `UPDATE saas.abonnement
-            SET statut = 'ACTIF', offre_code = $2, periodicite = $3,
-                prochaine_echeance = $4::date + 1, modifie_le = now(), version = version + 1
-          WHERE groupe_id = $1`,
-        [p.groupe_id, f.offre_code, f.periodicite, jour(f.periode_fin)],
-      );
+      if (f.nature === 'PAQUETS') {
+        // Achat de paquets : la limite augmente tout de suite, l'échéance ne bouge pas.
+        await client.query(
+          `UPDATE saas.abonnement SET paquets = paquets + $2, modifie_le = now(), version = version + 1
+            WHERE groupe_id = $1`,
+          [p.groupe_id, f.paquets],
+        );
+      } else {
+        await client.query(
+          `UPDATE saas.abonnement
+              SET statut = 'ACTIF', offre_code = $2, periodicite = $3, paquets = $5,
+                  prochaine_echeance = $4::date + 1, modifie_le = now(), version = version + 1
+            WHERE groupe_id = $1`,
+          [p.groupe_id, f.offre_code, f.periodicite, jour(f.periode_fin), f.paquets],
+        );
+      }
       this.journal.log(`Paiement confirmé : facture ${numero.rows[0]!.n}`);
       return 'REUSSI';
     });
@@ -997,7 +1112,7 @@ export class FacturationService {
     );
     const tardive = await client.query<{ montant_ht: string }>(
       `SELECT f.montant_ht::text FROM saas.facture f
-       WHERE f.id = $1 AND EXISTS (
+       WHERE f.id = $1 AND f.nature = 'ABONNEMENT' AND EXISTS (
          SELECT 1 FROM saas.facture g
          WHERE g.groupe_id = f.groupe_id AND g.id <> f.id AND g.statut = 'PAYEE' AND g.payee_le >= f.emise_le)`,
       [factureId],
@@ -1106,6 +1221,9 @@ function versFacture(f: Record<string, unknown>): FactureVue {
     montantCatalogueHt: Number(f['montant_catalogue_ht'] ?? f['montant_ht']),
     remiseProrata: Number(f['remise_prorata'] ?? 0),
     libelleRemise: (f['libelle_remise'] as string | null) ?? null,
+    nature: f['nature'] === 'PAQUETS' ? 'PAQUETS' : 'ABONNEMENT',
+    paquets: Number(f['paquets'] ?? 0),
+    montantPaquetsHt: Number(f['montant_paquets_ht'] ?? 0),
     tauxTva: Number(f['taux_tva']),
     montantTva: Number(f['montant_tva']),
     montantTtc: Number(f['montant_ttc']),
@@ -1120,6 +1238,20 @@ const echapper = (s: string) =>
   s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const dateFr = (iso: string) =>
   new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+
+function lignesFacture(f: FactureVue): string {
+  const periode = `<td>du ${dateFr(f.periodeDebut)} au ${dateFr(f.periodeFin)}</td>`;
+  const paquets = `${f.paquets} paquet${f.paquets > 1 ? 's' : ''} de biens supplémentaires`;
+  if (f.nature === 'PAQUETS') {
+    return `<tr><td>${paquets} — offre ${echapper(f.offre)}<br><span class="produit">Jusqu’à la prochaine échéance de l’abonnement, au prorata des jours restants</span></td>
+${periode}<td class="n">${FCFA.format(f.montantCatalogueHt)} FCFA</td></tr>`;
+  }
+  const abonnement = `<tr><td>Abonnement SIGP — offre ${echapper(f.offre)} (${f.periodicite === 'ANNUELLE' ? 'annuel' : 'mensuel'})<br><span class="produit">Logiciel de gestion du patrimoine et des immobilisations, en ligne</span></td>
+${periode}<td class="n">${FCFA.format(f.montantCatalogueHt - f.montantPaquetsHt)} FCFA</td></tr>`;
+  return f.paquets > 0 && f.montantPaquetsHt > 0
+    ? `${abonnement}<tr><td>${paquets}</td>${periode}<td class="n">${FCFA.format(f.montantPaquetsHt)} FCFA</td></tr>`
+    : abonnement;
+}
 
 export function rendreFacture(
   f: FactureVue,
@@ -1149,8 +1281,7 @@ td.n,th.n{text-align:right;white-space:nowrap}.total td{font-weight:700;font-siz
 <div style="margin-top:8px"><span class="statut">${f.statut === 'PAYEE' ? `Payée le ${dateFr(f.payeeLe ?? f.emiseLe)}` : 'À payer'}</span></div></div></div>
 <p><strong>Client</strong><br>${echapper(client)}<br><span class="muted">Pays : ${echapper(pays)}</span></p>
 <table><thead><tr><th>Désignation</th><th>Période</th><th class="n">Montant HT</th></tr></thead><tbody>
-<tr><td>Abonnement SIGP — offre ${echapper(f.offre)} (${f.periodicite === 'ANNUELLE' ? 'annuel' : 'mensuel'})<br><span class="produit">Logiciel de gestion du patrimoine et des immobilisations, en ligne</span></td>
-<td>du ${dateFr(f.periodeDebut)} au ${dateFr(f.periodeFin)}</td><td class="n">${FCFA.format(f.montantCatalogueHt)} FCFA</td></tr>
+${lignesFacture(f)}
 ${f.remiseProrata > 0 ? `<tr><td colspan="2">${echapper(f.libelleRemise ?? 'Déduction au prorata')}</td><td class="n">− ${FCFA.format(f.remiseProrata)} FCFA</td></tr>` : ''}
 </tbody><tfoot>
 <tr><td colspan="2" class="n">Total HT</td><td class="n">${FCFA.format(f.montantHt)} FCFA</td></tr>

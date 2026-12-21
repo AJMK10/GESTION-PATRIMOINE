@@ -233,6 +233,17 @@ export class ConsoleController {
           o.publique,
         ],
       );
+      if (o.paquets) {
+        // Même transaction : la modification ci-dessus vient d'augmenter la version d'une unité.
+        await client.query(`SELECT saas.console_modifier_paquets($1,$2,$3,$4,$5,$6)`, [
+          code,
+          o.version + 1,
+          admin,
+          o.paquets.taille,
+          o.paquets.prixMensuel,
+          o.paquets.prixAnnuel,
+        ]);
+      }
     });
     this.journal.log(`${admin} : offre ${code} modifiée`);
     return { code };

@@ -16,6 +16,28 @@ import { profilPrincipal } from './profil-badges.js';
 import { AlerteFlash } from './flash.js';
 import { MesDonneesPersonnelles } from './mes-donnees-personnelles.js';
 
+/** Ce que la page « Mon profil » montre de l'abonnement. */
+interface MonOffre {
+  etat: string;
+  offre: { libelle: string; plafondBiens: number | null };
+  periodicite: string;
+  finEssai: string | null;
+  prochaineEcheance: string | null;
+  utilisation: { biens: number };
+  paquets: number;
+  biensAchetes: number;
+}
+
+const LIBELLES_ETAT_OFFRE: Record<string, string> = {
+  ESSAI: 'Essai gratuit',
+  ESSAI_EXPIRE: 'Essai terminé',
+  ACTIF: 'Abonné',
+  A_RENOUVELER: 'À renouveler',
+  IMPAYE: 'Impayé',
+  SUSPENDU: 'Suspendu',
+  RESILIE: 'Résilié',
+};
+
 interface Proprietes {
   entiteId: string;
   moi: Moi;
@@ -35,6 +57,14 @@ export function Profil({ entiteId, moi, particulier, acces, onNaviguer, onPhotoC
   const [recap, setRecap] = useState(false);
   const [inApp, setInApp] = useState(true);
   const [email, setEmail] = useState(true);
+  const [offre, setOffre] = useState<MonOffre | null>(null);
+
+  useEffect(() => {
+    // Réservé aux comptes qui voient l'abonnement ; sans droit (ou instance dédiée), la carte ne s'affiche pas.
+    void appeler<MonOffre>('/api/v1/abonnement', { entiteId })
+      .then(setOffre)
+      .catch(() => setOffre(null));
+  }, [entiteId]);
 
   useEffect(() => {
     setPhotoUrl(moi.photoProfilUrl ?? null);
@@ -183,6 +213,71 @@ export function Profil({ entiteId, moi, particulier, acces, onNaviguer, onPhotoC
           </div>
         </div>
       </div>
+
+      {offre && (
+        <div className="ak-card profil-offre">
+          <div className="ak-card-header">
+            <div>
+              <h2>Mon offre</h2>
+              <p>Votre abonnement SIGP</p>
+            </div>
+            <span className="badge">{LIBELLES_ETAT_OFFRE[offre.etat] ?? offre.etat}</span>
+          </div>
+          <div className="ak-card-body">
+            <dl className="profil-offre-infos">
+              <div>
+                <dt>Offre</dt>
+                <dd>
+                  <strong>{offre.offre.libelle}</strong>{' '}
+                  <span className="etat">
+                    ({offre.periodicite === 'ANNUELLE' ? 'annuelle' : 'mensuelle'})
+                  </span>
+                </dd>
+              </div>
+              <div>
+                <dt>Biens</dt>
+                <dd>
+                  {new Intl.NumberFormat('fr-FR').format(offre.utilisation.biens)} sur{' '}
+                  {offre.offre.plafondBiens === null
+                    ? 'illimité'
+                    : new Intl.NumberFormat('fr-FR').format(offre.offre.plafondBiens)}
+                  {offre.biensAchetes > 0 && (
+                    <span className="etat">
+                      {' '}
+                      (dont {new Intl.NumberFormat('fr-FR').format(offre.biensAchetes)} achetés)
+                    </span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>{offre.etat.startsWith('ESSAI') ? 'Fin de l’essai' : 'Prochaine échéance'}</dt>
+                <dd>
+                  {(() => {
+                    const d = offre.etat.startsWith('ESSAI') ? offre.finEssai : offre.prochaineEcheance;
+                    return d ? new Date(d).toLocaleDateString('fr-FR') : '—';
+                  })()}
+                </dd>
+              </div>
+            </dl>
+            <div className="org-actions">
+              <button
+                type="button"
+                className="bouton bouton-primaire"
+                onClick={() => onNaviguer('abonnement')}
+              >
+                Changer d’offre
+              </button>
+              <button
+                type="button"
+                className="bouton bouton-secondaire"
+                onClick={() => onNaviguer('abonnement')}
+              >
+                Ajouter des biens
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <MesAcces
         particulier={particulier}

@@ -14,6 +14,21 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
   const [reprises, setReprises] = useState<Reprise[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [modalDepot, setModalDepot] = useState(false);
+  /** Travail en cours (lecture, vérification, import) : indicateur de chargement plein écran. */
+  const [travail, setTravail] = useState<string | null>(null);
+
+  /** Affiche l'indicateur pendant l'action, au moins 3 secondes pour qu'on le voie. */
+  async function avecIndicateur(texte: string, action: () => Promise<void>) {
+    setTravail(texte);
+    const debut = Date.now();
+    try {
+      await action();
+    } finally {
+      const reste = 3000 - (Date.now() - debut);
+      if (reste > 0) await new Promise((r) => setTimeout(r, reste));
+      setTravail(null);
+    }
+  }
   const [dateReprise, setDateReprise] = useState(() => new Date().toISOString().slice(0, 10));
   const [fichier, setFichier] = useState<File | null>(null);
   const [notif, setNotif] = useState<{
@@ -218,6 +233,15 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
 
   return (
     <div className="contenu">
+      {travail && (
+        <div className="chargement-voile" role="status" aria-live="polite">
+          <div className="chargement-boite">
+            <span className="spinner spinner-grand" aria-hidden />
+            <strong>{travail}</strong>
+            <span>Ne fermez pas la page, cela peut prendre un moment pour un gros fichier.</span>
+          </div>
+        </div>
+      )}
       <div className="ak-card">
         <div className="ak-card-header">
           <div>
@@ -283,7 +307,7 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
                           type="button"
                           className="bouton bouton-info"
                           title="Relit les lignes avec les catégories et les lieux actuels"
-                          onClick={() => void controler(r)}
+                          onClick={() => void avecIndicateur('Vérification des lignes…', () => controler(r))}
                         >
                           {r.statut === 'DEPOSEE' ? 'Contrôler' : 'Recontrôler'}
                         </button>
@@ -292,7 +316,7 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
                         <button
                           type="button"
                           className="bouton bouton-warning"
-                          onClick={() => void valider(r)}
+                          onClick={() => void avecIndicateur('Validation des totaux…', () => valider(r))}
                         >
                           Valider totaux
                         </button>
@@ -301,7 +325,9 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
                         <button
                           type="button"
                           className="bouton bouton-succes"
-                          onClick={() => void chargerLot(r)}
+                          onClick={() =>
+                            void avecIndicateur('Import de vos biens en cours…', () => chargerLot(r))
+                          }
                         >
                           Charger
                         </button>
@@ -414,7 +440,12 @@ export function Reprises({ entiteId, peutExecuter, peutValiderTotaux }: Propriet
               required
             />
           </label>
-          <button type="button" className="bouton" onClick={() => void deposer()} disabled={!fichier}>
+          <button
+            type="button"
+            className="bouton"
+            onClick={() => void avecIndicateur('Lecture et vérification de votre fichier…', deposer)}
+            disabled={!fichier || !!travail}
+          >
             Déposer
           </button>
         </div>
