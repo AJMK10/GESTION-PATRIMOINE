@@ -1412,6 +1412,20 @@ export class PiecesMouvementService {
           `Statut « ${bien.statut} » incompatible avec un transfert.`,
         );
       }
+      if (bien.statut_etiquetage !== 'CONFIRMEE' && bien.statut_etiquetage !== 'SANS_ETIQUETTE') {
+        throw new ErreurMetier(
+          'ETIQUETTE_NON_CONFIRMEE',
+          'Étiquetez d’abord ce bien : le déplacement vient après l’étiquette et l’affectation.',
+          { regle: 'PARCOURS-ETIQUETAGE' },
+        );
+      }
+      if (bien.statut !== 'EN_SERVICE' || (!bien.detenteur_agent_id && !bien.detenteur_structure_id)) {
+        throw new ErreurMetier(
+          'BIEN_TRANSITION_INTERDITE',
+          'Affectez d’abord ce bien à une personne ou un service : le déplacement vient après.',
+          { regle: 'PARCOURS-AFFECTATION' },
+        );
+      }
       if (bien.engagement_piece_id) {
         throw new ErreurMetier('BIEN_DEJA_ENGAGE', 'Le bien est engagé par une autre pièce.');
       }

@@ -21,6 +21,16 @@ interface Proprietes {
   filtresInitiaux?: Record<string, string>;
 }
 
+/** Panne signalée (« Signaler un problème ») qui attend son intervention. */
+type DemandeIntervention = {
+  id: string;
+  numero?: string | null;
+  bienId: string;
+  libelle: string;
+  description?: string | null;
+  statut: string;
+};
+
 type OrdreTravail = {
   id: string;
   numero?: string | null;
@@ -106,6 +116,7 @@ export function Gmao({ entiteId, peutGererOt, peutGererPlans, onglet = 'ot', fil
   );
   const [message, setMessage] = useState<string | null>(null);
   const [ots, setOts] = useState<OrdreTravail[]>([]);
+  const [demandes, setDemandes] = useState<DemandeIntervention[]>([]);
   const [plans, setPlans] = useState<PlanMaintenance[]>([]);
   const [exigences, setExigences] = useState<Exigence[]>([]);
   const [indicateurs, setIndicateurs] = useState<Record<string, unknown> | null>(null);
@@ -133,6 +144,12 @@ export function Gmao({ entiteId, peutGererOt, peutGererPlans, onglet = 'ot', fil
       void appeler<{ donnees: OrdreTravail[] }>('/api/v1/ordres-travail?taille=100', { entiteId })
         .then((p) => setOts(p.donnees ?? []))
         .catch((e: unknown) => setMessage(e instanceof ErreurApi ? e.message : 'Chargement impossible.'));
+      void appeler<{ donnees: DemandeIntervention[] }>(
+        '/api/v1/demandes-intervention?statut=OUVERTE&taille=50',
+        { entiteId },
+      )
+        .then((p) => setDemandes(p.donnees ?? []))
+        .catch(() => setDemandes([]));
     } else if (vue === 'plans') {
       void appeler<{ donnees: PlanMaintenance[] }>('/api/v1/plans-maintenance?taille=100', { entiteId })
         .then((p) => setPlans(p.donnees ?? []))
@@ -189,6 +206,33 @@ export function Gmao({ entiteId, peutGererOt, peutGererPlans, onglet = 'ot', fil
       .then((m) => setMoiId(m.utilisateurId))
       .catch(() => undefined);
   }, [entiteId]);
+
+  /** Transforme une panne signalée en intervention (la demande passe « convertie »). */
+  async function creerDepuisDemande(d: DemandeIntervention) {
+    try {
+      const ot = await appeler<OrdreTravail>('/api/v1/ordres-travail', {
+        method: 'POST',
+        entiteId,
+        corps: {
+          bienId: d.bienId,
+          libelle: d.libelle,
+          ...(d.description ? { description: d.description } : {}),
+          demandeInterventionId: d.id,
+          typeOt: 'CORRECTIF',
+          priorite: 'NORMALE',
+        },
+      });
+      setOtCibleId(ot.id);
+      setMessage(
+        `Intervention ${ot.numero ?? ''} créée pour la panne signalée. ${
+          validationSimple ? 'Validez-la, puis démarrez-la.' : 'Envoyez-la maintenant pour validation.'
+        }`,
+      );
+      charger();
+    } catch (e: unknown) {
+      setMessage(e instanceof ErreurApi ? e.message : 'Création impossible.');
+    }
+  }
 
   function ouvrirEnvoi(ot: OrdreTravail) {
     setValideurs(null);
@@ -342,6 +386,51 @@ export function Gmao({ entiteId, peutGererOt, peutGererPlans, onglet = 'ot', fil
                     onClick={ouvrirModalOt}
                   />
                 </div>
+              )}
+              {demandes.length > 0 && (
+                <section className="pannes-signalees">
+                  <h3>Pannes signalées ({demandes.length})</h3>
+                  <p className="aide">
+                    Signalées depuis « Signaler un problème ». Créez l’intervention pour lancer la réparation.
+                  </p>
+                  <div className="table-wrap">
+                    <table className="tableau org-table">
+                      <thead>
+                        <tr>
+                          <th>N°</th>
+                          <th>Bien</th>
+                          <th>Problème</th>
+                          <th className="col-actions">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {demandes.map((d) => {
+                          const bien = biens.find((b) => b.id === d.bienId);
+                          return (
+                            <tr key={d.id}>
+                              <td>{d.numero ?? '—'}</td>
+                              <td>{bien ? `${bien.libelle} (${bien.codeBien})` : '—'}</td>
+                              <td>
+                                {d.libelle}
+                                {d.description && d.description !== d.libelle ? ` — ${d.description}` : ''}
+                              </td>
+                              <td className="col-actions">
+                                {peutGererOt && (
+                                  <BoutonIcone
+                                    action="ajouter"
+                                    avecLibelle
+                                    libelle="Créer l’intervention"
+                                    onClick={() => void creerDepuisDemande(d)}
+                                  />
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
               )}
               {ots.length === 0 ? (
                 <div className="empty-state">

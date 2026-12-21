@@ -45,7 +45,6 @@ const CIBLES: { cible: Cible; titre: string; sous: string; picto: string }[] = [
 export function AffecterBien({
   entiteId,
   bienIdInitial,
-  peutConfirmerEtiquette,
   peutInviter,
   peutReglerValidation,
   onNaviguer,
@@ -60,7 +59,6 @@ export function AffecterBien({
   const [serviceId, setServiceId] = useState('');
   const [lieuId, setLieuId] = useState('');
   const [date, setDate] = useState(() => new Date().toLocaleDateString('fr-CA'));
-  const [sansEtiquette, setSansEtiquette] = useState(false);
   const [enCours, setEnCours] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [piece, setPiece] = useState<PieceMouvement | null>(null);
@@ -97,7 +95,6 @@ export function AffecterBien({
   const bienId = bien?.id;
   const lieuActuelId = bien?.localisation?.id;
   useEffect(() => {
-    setSansEtiquette(false);
     // Le bien peut finir de charger après le choix du lieu : ce choix est gardé.
     if (lieuActuelId) setLieuId((choisi) => choisi || lieuActuelId);
   }, [bienId, lieuActuelId]);
@@ -128,13 +125,10 @@ export function AffecterBien({
     setEnCours(true);
     setMessage(null);
     try {
+      // Parcours obligatoire : photo, puis étiquette, puis affectation (pas de raccourci).
       if (etiquetteManquante) {
-        await appeler(`/api/v1/biens/${bien.id}/confirmation-etiquetage`, {
-          entiteId,
-          method: 'POST',
-          corps: { identifiantEtiquetteScanne: '', sansEtiquettePhysique: true },
-        });
-        setBien({ ...bien, statutEtiquetage: 'SANS_ETIQUETTE' });
+        setMessage('Étiquetez d’abord ce bien : l’affectation vient après.');
+        return;
       }
       setPiece(
         await appeler<PieceMouvement>(`/api/v1/biens/${bien.id}/affectations`, {
@@ -296,29 +290,18 @@ export function AffecterBien({
           <span className="simple-libelle">À partir du</span>
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
         </label>
-        {etiquetteManquante && (
+        {etiquetteManquante && bien && (
           <div className="simple-avis large">
             <p>
-              <strong>Ce bien n’a pas encore d’étiquette collée.</strong> Vous pouvez l’imprimer et la
-              confirmer dans Étiquetage, ou continuer sans.
+              <strong>🔒 Ce bien n’est pas encore étiqueté.</strong> Les étapes se suivent : photo du bien,
+              puis étiquette (imprimée, collée et confirmée), puis affectation.
             </p>
-            {peutConfirmerEtiquette && (
-              <label className="simple-case">
-                <input
-                  type="checkbox"
-                  checked={sansEtiquette}
-                  onChange={(e) => setSansEtiquette(e.target.checked)}
-                  required
-                />
-                Continuer sans étiquette
-              </label>
-            )}
             <button
               type="button"
               className="bouton bouton-secondaire"
-              onClick={() => onNaviguer('etiquetage')}
+              onClick={() => onNaviguer('biens', { bienId: bien.id, onglet: 'etiquetage' })}
             >
-              Ouvrir Étiquetage
+              Étiqueter ce bien
             </button>
           </div>
         )}
@@ -326,7 +309,7 @@ export function AffecterBien({
           <button
             type="submit"
             className="bouton"
-            disabled={enCours || !bien || !demarrage || (etiquetteManquante && !peutConfirmerEtiquette)}
+            disabled={enCours || !bien || !demarrage || etiquetteManquante}
           >
             {enCours ? 'Enregistrement…' : simple ? 'Affecter le bien' : 'Envoyer pour validation'}
           </button>

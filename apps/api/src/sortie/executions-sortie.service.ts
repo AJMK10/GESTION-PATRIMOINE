@@ -455,9 +455,11 @@ export class ExecutionsSortieService {
         throw new ErreurMetier('TRANSITION_INTERDITE', 'Seule une exécution soumise peut être validée.');
       }
       if (String(ex['initie_par']) === utilisateurId) {
-        throw new ErreurMetier('SEPARATION_DES_TACHES', 'L’initiateur ne peut pas valider.', {
-          regle: 'RG-DRT-01',
-        });
+        throw new ErreurMetier(
+          'SEPARATION_DES_TACHES',
+          'Vous avez lancé cette sortie : une autre personne (administrateur ou comptable) doit la valider.',
+          { regle: 'RG-DRT-01' },
+        );
       }
       const entite = await client.query<{ code: string }>(
         `SELECT code FROM referentiel.entite WHERE id = $1`,

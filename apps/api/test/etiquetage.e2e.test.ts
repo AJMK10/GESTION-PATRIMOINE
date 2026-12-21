@@ -126,7 +126,32 @@ describe('Patrimoine : étiquetage (US-023)', () => {
     });
   }
 
-  async function bienReceptionne(): Promise<Bien> {
+  /** Image PNG minimale (1 × 1 pixel) : la photo est obligatoire avant l'étiquetage. */
+  const PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  );
+
+  async function ajouterPhoto(bienId: string): Promise<string> {
+    const form = new FormData();
+    form.append('fichier', new Blob([PNG], { type: 'image/png' }), 'photo.png');
+    form.append('objetType', 'BIEN');
+    form.append('objetId', bienId);
+    form.append('typeDocument', 'PHOTO');
+    const r = await fetch(`${base}/api/v1/documents`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${jetonGest}`,
+        'x-entite-id': ENTITE_PILOTE,
+        'idempotency-key': randomUUID(),
+      },
+      body: form,
+    });
+    expect(r.status, await r.clone().text()).toBe(201);
+    return ((await r.json()) as { id: string }).id;
+  }
+
+  async function bienReceptionne(avecPhoto = true): Promise<Bien> {
     const s = Date.now().toString().slice(-6);
     const cmd = await appeler('/api/v1/commandes', {
       method: 'POST',
@@ -189,8 +214,50 @@ describe('Patrimoine : étiquetage (US-023)', () => {
     piece = (await validee.json()) as PieceEntree;
     const bienId = piece.lignes[0]?.biensCreesIds?.[0];
     expect(bienId).toBeTruthy();
+    if (avecPhoto) await ajouterPhoto(bienId!);
     return (await (await appeler(`/api/v1/biens/${bienId}`)).json()) as Bien;
   }
+
+  it('refuse l’étiquetage d’un bien sans photo (parcours obligatoire)', async ({ skip }) => {
+    if (!base) skip();
+    const bien = await bienReceptionne(false);
+    await appeler('/api/v1/biens/etiquettes', {
+      method: 'POST',
+      cle: randomUUID(),
+      corps: { bienIds: [bien.id], motif: 'PREMIERE_IMPRESSION' },
+    });
+    const refus = await appeler(`/api/v1/biens/${bien.id}/confirmation-etiquetage`, {
+      method: 'POST',
+      cle: randomUUID(),
+      corps: { identifiantEtiquetteScanne: bien.codeBien },
+    });
+    expect(refus.status).toBe(422);
+    const probleme = (await refus.json()) as { detail?: string };
+    expect(probleme.detail).toContain('photo');
+
+    // Une photo supprimée ne compte plus : l'étiquetage reste refusé.
+    const photoId = await ajouterPhoto(bien.id);
+    const suppression = await appeler(`/api/v1/documents/${photoId}`, { method: 'DELETE' });
+    expect(suppression.status, await suppression.clone().text()).toBe(204);
+    const liste = (await (await appeler(`/api/v1/biens/${bien.id}/documents`)).json()) as {
+      donnees: { id: string }[];
+    };
+    expect(liste.donnees.some((d) => d.id === photoId)).toBe(false);
+    const encoreRefuse = await appeler(`/api/v1/biens/${bien.id}/confirmation-etiquetage`, {
+      method: 'POST',
+      cle: randomUUID(),
+      corps: { identifiantEtiquetteScanne: bien.codeBien },
+    });
+    expect(encoreRefuse.status).toBe(422);
+
+    await ajouterPhoto(bien.id);
+    const ok = await appeler(`/api/v1/biens/${bien.id}/confirmation-etiquetage`, {
+      method: 'POST',
+      cle: randomUUID(),
+      corps: { identifiantEtiquetteScanne: bien.codeBien },
+    });
+    expect(ok.status, await ok.clone().text()).toBe(200);
+  });
 
   it('imprime, refuse un mauvais scan, confirme et passe en stock', async ({ skip }) => {
     if (!base) skip();

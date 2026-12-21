@@ -1,4 +1,17 @@
-import { Controller, Get, Headers, Inject, Param, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Delete,
+  Get,
+  Headers,
+  HttpCode,
+  Inject,
+  Param,
+  Post,
+  Query,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import type { Document, LienTelechargement, PageDocument } from '@sigp/contracts';
 import { ErreurMetier } from '@sigp/shared-kernel';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -77,6 +90,22 @@ export class DocumentsController {
       .header('ETag', `"${document.version ?? 1}"`);
     if (rejouee) void reponse.header('Idempotency-Replayed', 'true');
     return document;
+  }
+
+  @Delete('documents/:id')
+  @HttpCode(204)
+  @PermissionExigee('document:deposer')
+  async retirer(
+    @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Param('id') id: string,
+    @Req() requete: FastifyRequest,
+  ): Promise<void> {
+    await this.documents.retirer(
+      contexte.entiteIds[0]!,
+      uuid(id, 'id'),
+      requete.acteur!.utilisateurId,
+      contexteTrace(requete),
+    );
   }
 
   @Get('documents/:id')

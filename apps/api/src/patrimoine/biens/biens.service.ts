@@ -947,7 +947,7 @@ export class BiensService {
         return { pdf: Buffer.from((rejouee as { pdfBase64: string }).pdfBase64, 'base64') };
       }
       try {
-        const modele = await this.resoudreModele(client, entiteId, demande.modeleEtiquetteId);
+        const modele = await this.resoudreModele(client, entiteId, demande.modeleEtiquetteId, utilisateurId);
         const etiquettes: { codeBien: string; libelle: string; identifiantEtiquette: string }[] = [];
         for (const bienId of demande.bienIds) {
           const bien = await this.charger(client, entiteId, bienId);
@@ -1185,6 +1185,24 @@ export class BiensService {
   ): Promise<Bien> {
     const avant = await this.charger(client, entiteId, bienId);
     const incorporel = avant.type_etiquette === 'AUCUNE' || corps.sansEtiquettePhysique === true;
+    // Parcours obligatoire : un bien physique doit avoir sa photo avant d'être étiqueté.
+    if (avant.type_etiquette !== 'AUCUNE') {
+      const photo = await client.query(
+        `SELECT 1 FROM document.document d
+          WHERE d.entite_id = $1 AND d.objet_type = 'BIEN' AND d.objet_id = $2 AND d.supprime_le IS NULL
+            AND EXISTS (SELECT 1 FROM document.version_document v
+                         WHERE v.document_id = d.id AND v.type_mime LIKE 'image/%')
+          LIMIT 1`,
+        [entiteId, bienId],
+      );
+      if (!photo.rows[0]) {
+        throw new ErreurMetier(
+          'TRANSITION_INTERDITE',
+          'Ajoutez d’abord une photo du bien (onglet Photos de sa fiche) : l’étiquetage vient après.',
+          { regle: 'PARCOURS-PHOTO' },
+        );
+      }
+    }
     if (!incorporel) {
       if (avant.statut_etiquetage === 'NON_IMPRIMEE') {
         throw new ErreurMetier('TRANSITION_INTERDITE', 'Imprimez l’étiquette avant de confirmer.');
@@ -1267,8 +1285,21 @@ export class BiensService {
   private async resoudreModele(
     client: PoolClient,
     entiteId: string,
-    modeleId?: string,
+    modeleId: string | undefined,
+    utilisateurId: string,
   ): Promise<{ id: string; pdf: ModelePdfEtiquette }> {
+    // Un nouvel espace n'a pas encore de modèle : on lui crée le modèle standard, sinon l'étape
+    // « étiquette » (obligatoire avant l'affectation) serait impossible.
+    if (!modeleId) {
+      await client.query(
+        `INSERT INTO referentiel.modele_etiquette
+           (entite_id, nom, usage, largeur_mm, hauteur_mm, symbologie, champs_imprimes, actif, cree_par)
+         SELECT $1, 'Étiquette bien standard', 'BIEN', 50, 25, 'LES_DEUX', '["codeBien","libelle"]'::jsonb, true, $2
+          WHERE NOT EXISTS (
+            SELECT 1 FROM referentiel.modele_etiquette WHERE entite_id = $1 AND usage = 'BIEN' AND actif)`,
+        [entiteId, utilisateurId],
+      );
+    }
     const row = modeleId
       ? await client.query<{
           id: string;

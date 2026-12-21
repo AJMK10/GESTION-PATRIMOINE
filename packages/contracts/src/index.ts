@@ -310,3 +310,5 @@ export type {
 
 /** Préfixe de toutes les ressources métier (guide-api.md §1). */
 export const PREFIXE_API = '/api/v1';
+
+export type { Parcours } from './parcours.js';

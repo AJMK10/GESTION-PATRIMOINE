@@ -123,6 +123,7 @@ export const RUBRIQUES: Rubriques = {
       pages: [
         ['profil', 'Photo et mot de passe'],
         ['abonnement', 'Offre, paiements et factures'],
+        ['tutoriel', 'Les étapes de A à Z, dans l’ordre'],
         ['assistance', 'Écrire à l’équipe SIGP et lire ses réponses'],
       ],
     },
@@ -212,6 +213,7 @@ export const RUBRIQUES_PARTICULIER: Rubriques = {
       pages: [
         ['profil', 'Ma photo et mes accès'],
         ['abonnement', 'Offre, paiements et factures'],
+        ['tutoriel', 'Les étapes de A à Z, dans l’ordre'],
         ['assistance', 'Écrire à l’équipe SIGP et lire ses réponses'],
       ],
     },

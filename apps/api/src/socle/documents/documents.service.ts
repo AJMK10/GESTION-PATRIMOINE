@@ -412,6 +412,47 @@ export class DocumentsService {
     await this.assurerObjet(client, entiteId, 'BIEN', bienId);
   }
 
+  /**
+   * Retire un document (ex. une photo de bien) : il disparaît des listes, le fichier n'est pas effacé
+   * et le journal garde la trace. Une pièce justificative verrouillée ne se retire jamais (RG-T04).
+   */
+  async retirer(entiteId: string, id: string, utilisateurId: string, contexte: ContexteTrace): Promise<void> {
+    await this.base.avecEntites([entiteId], async (client) => {
+      const r = await client.query<{ verrouille: boolean; supprime_le: Date | null }>(
+        `SELECT verrouille, supprime_le FROM document.document WHERE entite_id = $1 AND id = $2 FOR UPDATE`,
+        [entiteId, id],
+      );
+      const ligne = r.rows[0];
+      if (!ligne || ligne.supprime_le)
+        throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Document introuvable.');
+      if (ligne.verrouille) {
+        throw new ErreurMetier(
+          'TRANSITION_INTERDITE',
+          'Ce document justifie une opération validée : il ne peut pas être supprimé.',
+          { regle: 'RG-T04' },
+        );
+      }
+      const avant = await this.vue(client, entiteId, id);
+      await client.query(
+        `UPDATE document.document
+            SET supprime_le = now(), modifie_par = $3, modifie_le = now(), version = version + 1
+          WHERE entite_id = $1 AND id = $2`,
+        [entiteId, id, utilisateurId],
+      );
+      await this.journal.insererModification(
+        client,
+        entiteId,
+        utilisateurId,
+        'document',
+        id,
+        avant,
+        { ...avant, statut: 'RETIRE' },
+        contexte,
+        'Document supprimé',
+      );
+    });
+  }
+
   private async vue(client: PoolClient, entiteId: string, id: string): Promise<Document> {
     const r = await client.query<{
       id: string;

@@ -6,7 +6,15 @@ import { BoutonIcone } from './icones.js';
 const MIMES_IMAGE = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 /** Vignette d'une photo : récupère le fichier (en-tête d'entité requis, donc pas de <img src> direct). */
-function Vignette({ entiteId, document: d }: { entiteId: string; document: Document }) {
+function Vignette({
+  entiteId,
+  document: d,
+  onSupprimer,
+}: {
+  entiteId: string;
+  document: Document;
+  onSupprimer?: (() => void) | undefined;
+}) {
   const [url, setUrl] = useState<string | null>(null);
   const [perdue, setPerdue] = useState(false);
 
@@ -47,7 +55,18 @@ function Vignette({ entiteId, document: d }: { entiteId: string; document: Docum
       ) : (
         <div className="vignette-photo-chargement" aria-hidden="true" />
       )}
-      <figcaption>{d.titre ?? d.nomFichier}</figcaption>
+      <figcaption>
+        <span>{d.titre ?? d.nomFichier}</span>
+        {onSupprimer && (
+          <BoutonIcone
+            action="supprimer"
+            libelle={`Supprimer la photo ${d.titre ?? d.nomFichier}`}
+            title="Supprimer cette photo"
+            className="vignette-supprimer"
+            onClick={onSupprimer}
+          />
+        )}
+      </figcaption>
     </figure>
   );
 }
@@ -107,10 +126,13 @@ export function PhotosBien({
   entiteId,
   bienId,
   peutGerer,
+  onModifie,
 }: {
   entiteId: string;
   bienId: string;
   peutGerer: boolean;
+  /** Appelé après l'ajout d'une photo (la fiche recalcule son parcours). */
+  onModifie?: () => void;
 }) {
   const [photos, setPhotos] = useState<Document[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -141,10 +163,24 @@ export function PhotosBien({
         champs: { objetType: 'BIEN', objetId: bienId, typeDocument: 'PHOTO', titre: fichier.name },
       });
       await charger();
+      onModifie?.();
     } catch (erreur: unknown) {
       setMessage(erreur instanceof ErreurApi ? erreur.message : 'Dépôt refusé.');
     } finally {
       setEnCours(false);
+    }
+  }
+
+  async function supprimer(photo: Document) {
+    if (!window.confirm(`Supprimer la photo « ${photo.titre ?? photo.nomFichier} » ?`)) return;
+    setMessage(null);
+    try {
+      await appeler(`/api/v1/documents/${photo.id}`, { entiteId, method: 'DELETE' });
+      await charger();
+      onModifie?.();
+      setMessage('Photo supprimée.');
+    } catch (erreur: unknown) {
+      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Suppression impossible.');
     }
   }
 
@@ -157,7 +193,12 @@ export function PhotosBien({
       ) : (
         <div className="galerie-photos">
           {photos.map((p) => (
-            <Vignette key={p.id} entiteId={entiteId} document={p} />
+            <Vignette
+              key={p.id}
+              entiteId={entiteId}
+              document={p}
+              onSupprimer={peutGerer ? () => void supprimer(p) : undefined}
+            />
           ))}
         </div>
       )}

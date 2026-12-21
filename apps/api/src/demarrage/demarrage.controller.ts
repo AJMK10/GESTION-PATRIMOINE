@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Headers, Inject, Post, Put, Req, Res, UseGuards } from '@nestjs/common';
-import type { BienAjoute, DemandeAjoutSimple, EtatDemarrage, Localisation } from '@sigp/contracts';
+import type { BienAjoute, DemandeAjoutSimple, EtatDemarrage, Localisation, Parcours } from '@sigp/contracts';
 import { ErreurMetier } from '@sigp/shared-kernel';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
@@ -30,6 +30,12 @@ export class DemarrageController {
     @Req() requete: FastifyRequest,
   ): Promise<EtatDemarrage> {
     return this.demarrage.etat(contexte.entiteIds[0]!, requete.acteur!.utilisateurId);
+  }
+
+  @Get('demarrage/parcours')
+  @PermissionExigee('bien:lire')
+  async parcours(@EntiteDeTravail(false) contexte: ContexteEntite): Promise<Parcours> {
+    return this.demarrage.parcours(contexte.entiteIds[0]!);
   }
 
   @Put('demarrage/validation')

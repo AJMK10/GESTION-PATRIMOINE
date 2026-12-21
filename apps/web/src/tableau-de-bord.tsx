@@ -628,6 +628,13 @@ export function TableauDeBordPage({
         particulier={particulier}
         onNaviguer={(vue, filtres) => onNaviguer({ vue, filtres })}
       />
+      <button type="button" className="bandeau-tutoriel" onClick={() => onNaviguer({ vue: 'tutoriel' })}>
+        <img src="/pictos/tutoriel.svg" alt="" width={32} height={32} />
+        <span>
+          <strong>Guide pas à pas</strong>
+          <small>Les étapes de A à Z, dans l’ordre, avec ce qui reste à faire.</small>
+        </span>
+      </button>
       <GuideDemarrage
         key={entiteId}
         particulier={particulier}

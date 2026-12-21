@@ -17676,6 +17676,23 @@ paths:
       x-permission: document:retirer
       x-stories: [US-092]
   /api/v1/documents/{id}:
+    delete:
+      tags: [referentiel]
+      operationId: supprimerDocument
+      summary: Supprimer un document non verrouillé (ex. photo d'un bien) ; le journal garde la trace
+      x-lot: L1
+      x-permission: document:deposer
+      parameters:
+        - $ref: "#/components/parameters/XEntiteId"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Document retiré
     get:
       tags: [document]
       operationId: lireDocument
@@ -20931,6 +20948,18 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/EtatDemarrage" }
+  /api/v1/demarrage/parcours:
+    get:
+      tags: [referentiel]
+      operationId: lireParcours
+      summary: Avancement de l'organisation dans le parcours de A à Z (tutoriel guidé)
+      x-lot: L2
+      x-permission: bien:lire
+      parameters:
+        - $ref: "#/components/parameters/XEntiteId"
+      responses:
+        '200':
+          description: Compteurs par étape (lieux, biens sans photo, non étiquetés, inventaires…)
   /api/v1/demarrage/validation:
     put:
       tags: [referentiel]

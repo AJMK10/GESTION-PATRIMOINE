@@ -6727,7 +6727,8 @@ export interface paths {
         get: operations["lireDocument"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Supprimer un document non verrouillé (ex. photo d'un bien) ; le journal garde la trace */
+        delete: operations["supprimerDocument"];
         options?: never;
         head?: never;
         patch?: never;
@@ -8245,6 +8246,23 @@ export interface paths {
          * @description Nombre de lieux, biens, comptes et etiquettes de l'espace, et d'autres personnes pouvant valider.
          */
         get: operations["lireEtatDemarrage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/demarrage/parcours": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Avancement de l'organisation dans le parcours de A à Z (tutoriel guidé) */
+        get: operations["lireParcours"];
         put?: never;
         post?: never;
         delete?: never;
@@ -31127,6 +31145,29 @@ export interface operations {
             429: components["responses"]["TropDeRequetes"];
         };
     };
+    supprimerDocument: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entité de travail, transmise explicitement à chaque requête (US-007). Jamais déduite de la session ; hors périmètre → 403 ENTITE_DE_TRAVAIL_NON_AUTORISEE. */
+                "X-Entite-Id": components["parameters"]["XEntiteId"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Document retiré */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listerVersionsDocument: {
         parameters: {
             query?: never;
@@ -34279,6 +34320,27 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["EtatDemarrage"];
                 };
+            };
+        };
+    };
+    lireParcours: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entité de travail, transmise explicitement à chaque requête (US-007). Jamais déduite de la session ; hors périmètre → 403 ENTITE_DE_TRAVAIL_NON_AUTORISEE. */
+                "X-Entite-Id": components["parameters"]["XEntiteId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Compteurs par étape (lieux, biens sans photo, non étiquetés, inventaires…) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

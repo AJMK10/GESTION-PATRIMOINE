@@ -35,6 +35,38 @@ async function reglerValidation(page: Page, choix: 'Simple' | 'Contrôlée') {
   await capture(page, `07-validation-${choix === 'Simple' ? 'simple' : 'controlee'}`);
 }
 
+/** Photo d'un bien : obligatoire avant l'étiquetage (parcours imposé). */
+async function joindrePhoto(page: Page) {
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'photo.png',
+    mimeType: 'image/png',
+    buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 200, height: 200 } }),
+  });
+}
+
+/** Imprime puis confirme l'étiquette du bien affiché (étape obligatoire avant l'affectation). */
+async function etiqueter(page: Page, nomBien: string) {
+  await page.evaluate(async (nom) => {
+    const moi = (await (await fetch('/api/v1/moi')).json()) as { entites: { id: string }[] };
+    const h = { 'content-type': 'application/json', 'x-entite-id': moi.entites[0]!.id };
+    const liste = (await (
+      await fetch(`/api/v1/biens?taille=5&q=${encodeURIComponent(nom)}`, { headers: h })
+    ).json()) as { donnees: { id: string; codeBien: string }[] };
+    const bien = liste.donnees[0]!;
+    await fetch('/api/v1/biens/etiquettes', {
+      method: 'POST',
+      headers: { ...h, 'idempotency-key': crypto.randomUUID() },
+      body: JSON.stringify({ bienIds: [bien.id], motif: 'PREMIERE_IMPRESSION' }),
+    });
+    const r = await fetch(`/api/v1/biens/${bien.id}/confirmation-etiquetage`, {
+      method: 'POST',
+      headers: { ...h, 'idempotency-key': crypto.randomUUID() },
+      body: JSON.stringify({ identifiantEtiquetteScanne: bien.codeBien }),
+    });
+    if (!r.ok) throw new Error(await r.text());
+  }, nomBien);
+}
+
 const capture = (page: Page, nom: string) =>
   page.screenshot({ path: `test-results/simple-${nom}.png`, fullPage: true });
 
@@ -81,31 +113,33 @@ test('nouveau client : du menu simple au premier bien', async ({ page }) => {
   await page.getByLabel('Catégorie').selectOption({ label: 'Matériel informatique' });
   await page.getByLabel('Valeur d’achat (FCFA)').fill('360 000');
   await page.getByLabel('Date d’achat').fill('2025-01-10');
-  await page.locator('input[type="file"]').setInputFiles({
-    name: 'photo.png',
-    mimeType: 'image/png',
-    buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 200, height: 200 } }),
-  });
+  await joindrePhoto(page);
   await capture(page, '02-ajouter');
   await page.getByRole('button', { name: 'Enregistrer le bien' }).click();
   await expect(page.getByRole('heading', { name: /est enregistré/ })).toBeVisible();
   await expect(page.locator('.alerte')).toHaveCount(0);
   await capture(page, '03-ajoute');
 
+  // Étape suivante imposée : l'étiquette. Tant qu'elle manque, Affecter est verrouillé.
+  await page.getByRole('button', { name: 'Voir sa fiche' }).click();
+  const actions = page.locator('.fiche-actions');
+  await expect(page.locator('.parcours-bien li.courante')).toContainText('Étiquette');
+  await expect(actions.getByRole('button', { name: /^Affecter/ })).toBeDisabled();
+  await etiqueter(page, 'Ordinateur portable HP');
+
   // Affecter ce bien à un service : enregistré tout de suite, sans deuxième personne.
-  await page.getByRole('button', { name: 'L’affecter à quelqu’un' }).click();
+  await page.reload();
+  await actions.getByRole('button', { name: /^Affecter/ }).click();
   await expect(page.locator('.choix-bien-retenu')).toContainText('Ordinateur portable HP');
   await page.getByLabel('Un service').check();
   await page.getByLabel('Quel service ?').selectOption({ index: 1 });
   await expect(page.getByLabel('Où sera-t-il ?')).not.toHaveValue('');
-  await page.getByLabel('Continuer sans étiquette').check();
   await capture(page, '04-affecter');
   await page.getByRole('button', { name: 'Affecter le bien' }).click();
   await expect(page.getByRole('heading', { name: 'C’est enregistré' })).toBeVisible();
 
   // Depuis sa fiche : le confier à une personne, le déplacer, le reprendre.
   await page.getByRole('button', { name: 'Voir le bien' }).click();
-  const actions = page.locator('.fiche-actions');
   await expect(actions.locator('strong')).toHaveText([
     'Affecter',
     'Déplacer',
@@ -136,25 +170,27 @@ test('nouveau client : du menu simple au premier bien', async ({ page }) => {
   await expect(page.getByText(`est maintenant ici : ${nouveauLieu}`)).toBeVisible();
 
   await page.getByRole('button', { name: 'Voir le bien' }).click();
-  await actions.getByRole('button', { name: /^Reprendre/ }).click();
-  await expect(page.getByLabel('Où le rangez-vous ?')).not.toHaveValue('');
-  await page.getByRole('button', { name: 'Reprendre le bien' }).click();
-  await expect(page.getByRole('heading', { name: 'C’est enregistré' })).toBeVisible();
-  await page.getByRole('button', { name: 'Voir le bien' }).click();
-  await expect(actions.locator('strong')).toHaveText(['Affecter', 'Déplacer', 'Signaler', 'Sortir']);
-
   // Sortir : la proposition s'ouvre avec ce bien.
   await actions.getByRole('button', { name: /^Sortir/ }).click();
   await expect(page.getByRole('dialog')).toContainText('Ordinateur portable HP');
   await capture(page, '05-sortir');
   await page.getByRole('dialog').getByRole('button', { name: 'Fermer' }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
+  await actions.getByRole('button', { name: /^Reprendre/ }).click();
+  await expect(page.getByLabel('Où le rangez-vous ?')).not.toHaveValue('');
+  await page.getByRole('button', { name: 'Reprendre le bien' }).click();
+  await expect(page.getByRole('heading', { name: 'C’est enregistré' })).toBeVisible();
+  await page.getByRole('button', { name: 'Voir le bien' }).click();
+  await expect(actions.locator('strong')).toHaveText(['Affecter', 'Déplacer', 'Signaler', 'Sortir']);
+  // Repris en stock : déplacer ou sortir attend une nouvelle affectation.
+  await expect(actions.getByRole('button', { name: /^Déplacer/ })).toBeDisabled();
 
   // Un second bien, puis une panne dessus.
   await page.locator('.nav-simple').getByRole('button', { name: 'Accueil' }).click();
   await page.locator('.accueil-actions').getByRole('button', { name: 'Ajouter un bien' }).click();
   await page.getByLabel('Nom du bien').fill('Climatiseur Samsung');
   await page.getByLabel('Catégorie').selectOption({ label: 'Climatiseurs et groupes électrogènes' });
+  await joindrePhoto(page);
   await page.getByRole('button', { name: 'Enregistrer le bien' }).click();
   await expect(page.getByText('Sa valeur reste à renseigner')).toBeVisible();
   await page.locator('.nav-simple').getByRole('button', { name: 'Biens' }).click();
@@ -296,10 +332,15 @@ test('à trois : l’un prépare, l’administrateur valide, le détenteur signe
   await page.getByLabel('Nom du bien').fill(`Téléphone ${s}`);
   await page.getByLabel('Catégorie').selectOption({ index: 1 });
   await page.getByLabel('Valeur d’achat (FCFA)').fill('150 000');
+  await joindrePhoto(page);
   await page.getByRole('button', { name: 'Enregistrer le bien' }).click();
-  await page.getByRole('button', { name: 'L’affecter à quelqu’un' }).click();
+  await etiqueter(page, `Téléphone ${s}`);
+  await page.getByRole('button', { name: 'Voir sa fiche' }).click();
+  await page
+    .locator('.fiche-actions')
+    .getByRole('button', { name: /^Affecter/ })
+    .click();
   await page.getByLabel('À qui ?').selectOption({ label: `Yao Brou ${s}` });
-  await page.getByLabel('Continuer sans étiquette').check();
   await page.getByRole('button', { name: 'Envoyer pour validation' }).click();
   await expect(page.getByRole('heading', { name: 'Demande envoyée' })).toBeVisible();
 

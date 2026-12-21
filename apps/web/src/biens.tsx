@@ -33,6 +33,7 @@ import { AlerteFlash } from './flash.js';
 import { Modal } from './modal.js';
 import { DetteLocativeBien } from './dette-locative-bien.js';
 import { MiniaturePhoto, PhotosBien } from './photos-bien.js';
+import { ParcoursBien } from './tutoriel.js';
 import { Picto } from './picto.js';
 import { SubventionsBien } from './subventions-bien.js';
 
@@ -247,6 +248,8 @@ export function Biens({
         await ouvrirFiche(bienId);
         if (filtresInitiaux?.onglet === 'localisation') setOnglet('localisation');
         if (filtresInitiaux?.onglet === 'amortissement') setOnglet('amortissement');
+        if (filtresInitiaux?.onglet === 'photos') setOnglet('photos');
+        if (filtresInitiaux?.onglet === 'etiquetage') setOnglet('etiquetage');
       } catch {
         /* ignore */
       }
@@ -1078,12 +1081,36 @@ export function Biens({
     !pieces.some((p) => p.statut === 'BROUILLON' || p.statut === 'SOUMISE' || p.statut === 'EN_VALIDATION');
 
   const deplacable = selection?.statut === 'EN_SERVICE' || selection?.statut === 'EN_STOCK';
-  const actionsFiche: { vue: string; titre: string; sous: string }[] = onNaviguer
+  // Parcours obligatoire du bien : enregistré → photo → étiquette → affecté (voir le tutoriel).
+  const sansPhotoRequise =
+    (selection as (Bien & { typeEtiquette?: string }) | null)?.typeEtiquette === 'AUCUNE';
+  const aPhoto = sansPhotoRequise || documents.some((d) => d.typeMime.startsWith('image/'));
+  const estEtiquete =
+    selection?.statutEtiquetage === 'CONFIRMEE' || selection?.statutEtiquetage === 'SANS_ETIQUETTE';
+  // Affecté = confié à une personne ou un service (un bien ajouté vite est « en service » sans détenteur).
+  const estAffecte = selection?.statut === 'EN_SERVICE' && selection.detenteur != null;
+  const raisonAffecter = !aPhoto
+    ? 'Ajoutez d’abord une photo'
+    : !estEtiquete
+      ? 'Étiquetez d’abord le bien'
+      : undefined;
+  const raisonApresAffectation = raisonAffecter ?? (!estAffecte ? 'Affectez d’abord le bien' : undefined);
+  const actionsFiche: { vue: string; titre: string; sous: string; bloque?: string | undefined }[] = onNaviguer
     ? [
         ...(peutCreerMouvement && deplacable
           ? [
-              { vue: 'affecter-bien', titre: 'Affecter', sous: 'À une personne, un service, un lieu' },
-              { vue: 'deplacer-bien', titre: 'Déplacer', sous: 'Changer de lieu' },
+              {
+                vue: 'affecter-bien',
+                titre: 'Affecter',
+                sous: 'À une personne, un service, un lieu',
+                bloque: raisonAffecter,
+              },
+              {
+                vue: 'deplacer-bien',
+                titre: 'Déplacer',
+                sous: 'Changer de lieu',
+                bloque: raisonApresAffectation,
+              },
             ]
           : []),
         ...(peutCreerMouvement && selection?.statut === 'EN_SERVICE' && selection.detenteur
@@ -1093,7 +1120,14 @@ export function Biens({
           ? [{ vue: 'declarer', titre: 'Signaler', sous: 'Panne, perte ou vol' }]
           : []),
         ...(peutSortir && deplacable
-          ? [{ vue: 'dossiers-sortie', titre: 'Sortir', sous: 'Vendre, donner ou jeter' }]
+          ? [
+              {
+                vue: 'dossiers-sortie',
+                titre: 'Sortir',
+                sous: 'Vendre, donner ou jeter',
+                bloque: raisonApresAffectation,
+              },
+            ]
           : []),
       ]
     : [];
@@ -1304,17 +1338,47 @@ export function Biens({
             </div>
           </div>
           <div className="ak-card-body">
+            {selection.statut !== 'SORTI' && (
+              <ParcoursBien
+                etapes={[
+                  { titre: 'Enregistré', fait: true },
+                  {
+                    titre: 'Photo',
+                    fait: aPhoto,
+                    aide: 'Ajoutez une photo du bien.',
+                    action: () => setOnglet('photos'),
+                  },
+                  {
+                    titre: 'Étiquette',
+                    fait: estEtiquete,
+                    aide: 'Imprimez l’étiquette, collez-la, puis confirmez-la.',
+                    action: () => setOnglet('etiquetage'),
+                  },
+                  {
+                    titre: 'Affecté',
+                    fait: estAffecte || !['RECEPTIONNE', 'EN_STOCK', 'EN_SERVICE'].includes(selection.statut),
+                    aide: 'Confiez le bien à une personne, un service ou un lieu.',
+                    action:
+                      onNaviguer && peutCreerMouvement
+                        ? () => onNaviguer('affecter-bien', { bienId: selection.id })
+                        : undefined,
+                  },
+                ]}
+              />
+            )}
             {actionsFiche.length > 0 && (
               <nav className="fiche-actions" aria-label="Que faire avec ce bien ?">
                 {actionsFiche.map((a) => (
                   <button
                     key={a.vue}
                     type="button"
+                    disabled={a.bloque !== undefined}
+                    title={a.bloque}
                     onClick={() => onNaviguer?.(a.vue, { bienId: selection.id })}
                   >
                     <Picto vue={a.vue} />
                     <strong>{a.titre}</strong>
-                    <small>{a.sous}</small>
+                    <small>{a.bloque ? `🔒 ${a.bloque}` : a.sous}</small>
                   </button>
                 ))}
               </nav>
@@ -2540,7 +2604,12 @@ export function Biens({
             )}
 
             {onglet === 'photos' && selection && (
-              <PhotosBien entiteId={entiteId} bienId={selection.id} peutGerer={peutDeposerDocument} />
+              <PhotosBien
+                entiteId={entiteId}
+                bienId={selection.id}
+                peutGerer={peutDeposerDocument}
+                onModifie={() => void chargerDocuments(selection.id).catch(() => undefined)}
+              />
             )}
 
             {onglet === 'amortissement' && selection && peutLireSubventions && (

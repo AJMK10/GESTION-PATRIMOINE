@@ -24,6 +24,7 @@ import { DeclarationsPerte } from './declarations-perte.js';
 import { Declarer } from './declarer.js';
 import { DeplacerBien } from './deplacer-bien.js';
 import { ReglageValidation } from './reglage-validation.js';
+import { Tutoriel } from './tutoriel.js';
 import { ecrireAffichageDetaille, estSimpleUtilisateur, lireAffichageDetaille } from './mode-affichage.js';
 import {
   entreePourVue,
@@ -139,6 +140,7 @@ type Vue =
   | 'taches'
   | 'abonnement'
   | 'assistance'
+  | 'tutoriel'
   | 'mobile'
   | 'ajouter-bien'
   | 'affecter-bien'
@@ -219,6 +221,7 @@ const TITRES: Record<Vue, string> = {
   taches: 'Mes tâches',
   abonnement: 'Abonnement',
   assistance: 'Aide et problèmes',
+  tutoriel: 'Guide pas à pas',
   mobile: 'Application mobile',
   'ajouter-bien': 'Ajouter un bien',
   'affecter-bien': 'Affecter un bien',
@@ -768,6 +771,7 @@ export function Application() {
     'connecteurs-bi': peutLireUtilisateurs && moduleInclus('API_BI'),
     abonnement: peutVoirAbonnement,
     assistance: true,
+    tutoriel: true,
     'ajouter-bien': actions.has('ajouter-bien'),
     'affecter-bien': actions.has('affecter-bien'),
     'deplacer-bien': actions.has('affecter-bien'),
@@ -1059,6 +1063,11 @@ export function Application() {
                 <button type="button" className="dropdown-item" onClick={() => allerA('profil')}>
                   <span>
                     <Picto vue="profil" /> Mon profil
+                  </span>
+                </button>
+                <button type="button" className="dropdown-item" onClick={() => allerA('tutoriel')}>
+                  <span>
+                    <Picto vue="tutoriel" /> Guide pas à pas
                   </span>
                 </button>
                 <button type="button" className="dropdown-item" onClick={() => allerA('assistance')}>
@@ -1495,6 +1504,12 @@ export function Application() {
             />
           ) : vue === 'assistance' ? (
             <Assistance entiteId={entiteId} />
+          ) : vue === 'tutoriel' ? (
+            <Tutoriel
+              entiteId={entiteId}
+              peutOuvrir={peutOuvrir}
+              onNaviguer={(cible) => allerA(cible as Vue)}
+            />
           ) : vue === 'abonnement' ? (
             <Abonnement
               particulier={particulier}

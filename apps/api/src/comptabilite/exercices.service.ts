@@ -564,6 +564,20 @@ export class ExercicesService {
             regle: 'PERIODE_NON_CLOTUREE',
           });
         }
+        const inventaire = await client.query(
+          `SELECT 1 FROM inventaire.campagne
+            WHERE entite_id = $1 AND statut IN ('VALIDEE', 'CLOTUREE')
+              AND date_reference BETWEEN $2::date AND $3::date
+            LIMIT 1`,
+          [entiteId, exercice['date_debut'], exercice['date_fin']],
+        );
+        if (!inventaire.rows[0]) {
+          throw new ErreurMetier(
+            'TRANSITION_INTERDITE',
+            `Terminez d’abord l’inventaire de l’année ${String(exercice['annee'])} : la clôture vient après.`,
+            { regle: 'PARCOURS-INVENTAIRE' },
+          );
+        }
         const id = randomUUID();
         await client.query(
           `INSERT INTO comptabilite.evenement_cloture

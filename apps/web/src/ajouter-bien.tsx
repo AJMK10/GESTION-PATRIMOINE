@@ -35,7 +35,6 @@ export function AjouterBien({
   peutGererLieux,
   peutDeposerPhoto,
   peutImprimer,
-  peutAffecter,
   peutReceptionner,
   onNaviguer,
 }: Proprietes) {
@@ -165,9 +164,16 @@ export function AjouterBien({
           </p>
           {photoRefusee && (
             <p className="alerte">
-              La photo n’a pas pu être enregistrée : ajoutez-la depuis la fiche du bien, onglet Documents.
+              La photo n’a pas pu être enregistrée : ajoutez-la depuis la fiche du bien, onglet Photos, avant
+              de l’étiqueter.
             </p>
           )}
+          <p>
+            <strong>Étape suivante :</strong>{' '}
+            {photoRefusee
+              ? 'ajouter sa photo, puis imprimer et confirmer son étiquette.'
+              : 'imprimer son étiquette, la coller, puis la confirmer. Vous pourrez ensuite l’affecter.'}
+          </p>
           <div className="simple-suite">
             <button type="button" className="bouton" onClick={ajouterUnAutre}>
               Ajouter un autre bien
@@ -181,13 +187,13 @@ export function AjouterBien({
                 Imprimer son étiquette
               </button>
             )}
-            {peutAffecter && (
+            {photoRefusee && (
               <button
                 type="button"
-                className="bouton bouton-secondaire"
-                onClick={() => onNaviguer('affecter-bien', { bienId: bien.id })}
+                className="bouton"
+                onClick={() => onNaviguer('biens', { bienId: bien.id, onglet: 'photos' })}
               >
-                L’affecter à quelqu’un
+                Ajouter sa photo
               </button>
             )}
             <button
@@ -288,7 +294,7 @@ export function AjouterBien({
           </label>
           {peutDeposerPhoto && (
             <div className="simple-champ large">
-              <span className="simple-libelle">Photo (facultatif)</span>
+              <span className="simple-libelle">Photo (obligatoire)</span>
               <div className="simple-photo">
                 {apercu && <img src={apercu} alt="Aperçu de la photo du bien" />}
                 <label className="bouton bouton-secondaire">
@@ -309,9 +315,16 @@ export function AjouterBien({
             </div>
           )}
           <div className="simple-valider large">
-            <button type="submit" className="bouton" disabled={enCours || !categories || !lieux}>
+            <button
+              type="submit"
+              className="bouton"
+              disabled={enCours || !categories || !lieux || (peutDeposerPhoto && !photo)}
+            >
               {enCours ? 'Enregistrement…' : 'Enregistrer le bien'}
             </button>
+            {peutDeposerPhoto && !photo && (
+              <small>Ajoutez une photo du bien : elle est obligatoire avant l’étiquetage.</small>
+            )}
           </div>
           {peutReceptionner && (
             <p className="simple-note large">

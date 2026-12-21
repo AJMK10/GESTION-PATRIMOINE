@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { EtatDemarrage, Localisation } from '@sigp/contracts';
+import type { EtatDemarrage, Localisation, Parcours } from '@sigp/contracts';
 
 import { LocalisationsService } from '../referentiel/localisations/localisations.service.js';
 import { JournalService, type ContexteTrace } from '../socle/audit/journal.service.js';
@@ -50,6 +50,72 @@ export class DemarrageService {
         nbEtiquettes: l.etiquettes,
         nbAutresValideurs: valideurs.length,
         validationSimple: l.validation_simple,
+      };
+    });
+  }
+
+  /** Avancement dans chaque étape du parcours (tutoriel guidé). */
+  async parcours(entiteId: string): Promise<Parcours> {
+    return this.base.avecEntites([entiteId], async (client) => {
+      const r = await client.query<Record<string, number | boolean>>(
+        `WITH actifs AS (
+           SELECT b.id, b.statut, b.statut_etiquetage, c.type_etiquette,
+                  (b.detenteur_agent_id IS NOT NULL OR b.detenteur_structure_id IS NOT NULL) AS a_detenteur
+             FROM patrimoine.bien b LEFT JOIN referentiel.categorie c ON c.id = b.categorie_id
+            WHERE b.entite_id = $1 AND b.statut NOT IN ('SORTI', 'REFORME')
+         )
+         SELECT
+           (SELECT validation_simple FROM referentiel.entite WHERE id = $1) AS validation_simple,
+           (SELECT count(*)::int FROM referentiel.localisation
+             WHERE entite_id = $1 AND niveau = 'LOCAL' AND statut = 'ACTIF') AS lieux,
+           (SELECT count(*)::int FROM referentiel.structure WHERE entite_id = $1 AND statut = 'ACTIF') AS services,
+           (SELECT count(*)::int FROM referentiel.agent WHERE entite_id = $1 AND statut <> 'PARTI') AS agents,
+           (SELECT count(*)::int FROM identite.utilisateur
+             WHERE entite_rattachement_id = $1 AND statut = 'ACTIF') AS utilisateurs,
+           (SELECT count(*)::int FROM actifs) AS biens,
+           (SELECT count(*)::int FROM actifs a
+             WHERE coalesce(a.type_etiquette, '') <> 'AUCUNE'
+               AND NOT EXISTS (
+                 SELECT 1 FROM document.document d
+                  WHERE d.entite_id = $1 AND d.objet_type = 'BIEN' AND d.objet_id = a.id AND d.supprime_le IS NULL
+                    AND EXISTS (SELECT 1 FROM document.version_document v
+                                 WHERE v.document_id = d.id AND v.type_mime LIKE 'image/%'))) AS sans_photo,
+           (SELECT count(*)::int FROM actifs
+             WHERE statut_etiquetage NOT IN ('CONFIRMEE', 'SANS_ETIQUETTE')) AS non_etiquetes,
+           (SELECT count(*)::int FROM actifs
+             WHERE statut IN ('RECEPTIONNE', 'EN_STOCK', 'EN_SERVICE') AND NOT a_detenteur) AS non_affectes,
+           (SELECT count(*)::int FROM actifs WHERE statut = 'EN_SERVICE' AND a_detenteur) AS en_service,
+           (SELECT count(*)::int FROM maintenance.ordre_travail WHERE entite_id = $1) AS reparations,
+           (SELECT count(*)::int FROM inventaire.campagne
+             WHERE entite_id = $1 AND statut IN ('VALIDEE', 'CLOTUREE')) AS inventaires_termines,
+           (SELECT count(*)::int FROM inventaire.campagne
+             WHERE entite_id = $1 AND statut NOT IN ('VALIDEE', 'CLOTUREE', 'ANNULEE')) AS inventaires_en_cours,
+           (SELECT count(*)::int FROM patrimoine.bien
+             WHERE entite_id = $1 AND statut IN ('PROPOSE_REFORME', 'REFORME')) AS proposes_reforme,
+           (SELECT count(*)::int FROM patrimoine.bien WHERE entite_id = $1 AND statut = 'SORTI') AS sortis,
+           (SELECT count(*)::int FROM comptabilite.exercice
+             WHERE entite_id = $1 AND statut = 'CLOTURE') AS exercices_clotures`,
+        [entiteId],
+      );
+      const l = r.rows[0]!;
+      const n = (cle: string) => Number(l[cle] ?? 0);
+      return {
+        validationSimple: l['validation_simple'] === true,
+        nbLieux: n('lieux'),
+        nbServices: n('services'),
+        nbAgents: n('agents'),
+        nbUtilisateurs: n('utilisateurs'),
+        nbBiens: n('biens'),
+        nbBiensSansPhoto: n('sans_photo'),
+        nbBiensNonEtiquetes: n('non_etiquetes'),
+        nbBiensNonAffectes: n('non_affectes'),
+        nbBiensEnService: n('en_service'),
+        nbReparations: n('reparations'),
+        nbInventairesTermines: n('inventaires_termines'),
+        nbInventairesEnCours: n('inventaires_en_cours'),
+        nbProposesReforme: n('proposes_reforme'),
+        nbSortis: n('sortis'),
+        nbExercicesClotures: n('exercices_clotures'),
       };
     });
   }

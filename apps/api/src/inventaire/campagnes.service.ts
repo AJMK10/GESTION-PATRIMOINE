@@ -553,6 +553,20 @@ export class CampagnesService {
         if (!zones.rows[0]) {
           throw new ErreurMetier('REQUETE_INVALIDE', 'Créez au moins une zone avant l’ouverture.');
         }
+        const nonEtiquetes = await client.query<{ n: string }>(
+          `SELECT count(*)::text AS n FROM patrimoine.bien
+            WHERE entite_id = $1 AND statut NOT IN ('SORTI', 'REFORME')
+              AND statut_etiquetage NOT IN ('CONFIRMEE', 'SANS_ETIQUETTE')`,
+          [entiteId],
+        );
+        const n = Number(nonEtiquetes.rows[0]!.n);
+        if (n > 0) {
+          throw new ErreurMetier(
+            'TRANSITION_INTERDITE',
+            `${n} bien${n > 1 ? 's ne sont pas encore étiquetés' : ' n’est pas encore étiqueté'} : étiquetez tous les biens avant d’ouvrir l’inventaire.`,
+            { regle: 'PARCOURS-ETIQUETAGE' },
+          );
+        }
 
         const tacheId = randomUUID();
         await client.query(
