@@ -7,6 +7,7 @@ import {
   Inject,
   Param,
   Post,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -40,6 +41,16 @@ export class AbonnementController {
   @PermissionExigee('parametre-entite:lire')
   etat(@EntiteDeTravail(false) contexte: ContexteEntite): Promise<EtatAbonnementVue> {
     return this.facturation.etat(contexte.entiteIds);
+  }
+
+  /** Montant exact (HT, TVA, TTC) d'un achat de paquets, tel qu'il sera demandé au paiement. */
+  @Get('paquets/devis')
+  @PermissionExigee('parametre-entite:lire')
+  devisPaquets(
+    @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Query('nombre') nombre: string | undefined,
+  ): ReturnType<FacturationService['devisPaquets']> {
+    return this.facturation.devisPaquets(contexte.entiteIds, Number(nombre));
   }
 
   @Post('paiements')

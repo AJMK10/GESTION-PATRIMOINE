@@ -4,6 +4,15 @@ import { useCallback, useEffect, useState } from 'react';
 import { appeler, ErreurApi } from './api.js';
 import { AlerteFlash } from './flash.js';
 
+interface DevisPaquets {
+  nombre: number;
+  ht: number;
+  tauxTva: number;
+  tva: number;
+  ttc: number;
+  jusquAu: string;
+}
+
 interface Facture {
   id: string;
   numero: string | null;
@@ -36,6 +45,7 @@ interface EtatAbonnement {
   paquets: number;
   biensAchetes: number;
   biensOfferts: number;
+  tauxTva: number | null;
   periodicite: 'MENSUELLE' | 'ANNUELLE';
   finEssai: string | null;
   prochaineEcheance: string | null;
@@ -148,6 +158,8 @@ export function Abonnement({
   /** Paquets inclus dans le paiement d'abonnement (même offre), et paquets à acheter tout de suite. */
   const [paquetsAbo, setPaquetsAbo] = useState(0);
   const [paquetsAchat, setPaquetsAchat] = useState(1);
+  /** Montant exact de l'achat de paquets, calculé par le serveur comme au paiement. */
+  const [devis, setDevis] = useState<DevisPaquets | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const [suivi, setSuivi] = useState<Paiement | null>(null);
   const [historique, setHistorique] = useState<PaiementHistorique[]>([]);
@@ -189,6 +201,25 @@ export function Abonnement({
       )
       .catch(() => undefined);
   }, [charger, particulier]);
+
+  // Le montant affiché vient du serveur : c'est celui qui sera demandé au paiement, TVA comprise.
+  const avecPaquets = !!etat?.offre.paquet && etat.etat === 'ACTIF';
+  useEffect(() => {
+    if (!avecPaquets) return;
+    let actif = true;
+    setDevis(null);
+    const minuterie = setTimeout(() => {
+      appeler<DevisPaquets | null>(`/api/v1/abonnement/paquets/devis?nombre=${paquetsAchat}`, { entiteId })
+        .then((d) => {
+          if (actif) setDevis(d);
+        })
+        .catch(() => undefined);
+    }, 300);
+    return () => {
+      actif = false;
+      clearTimeout(minuterie);
+    };
+  }, [avecPaquets, paquetsAchat, entiteId]);
 
   // Retour depuis la page de paiement : on suit le paiement jusqu'à son issue.
   const paiementRetour = filtresInitiaux?.['paiement'];
@@ -373,14 +404,6 @@ export function Abonnement({
       : 0;
   const achatPossible =
     !!paquet && peutPayer && etat.paiementEnLigne.disponible && !etat.finPrevue && joursRestants > 0;
-  const prixPaquetEnCours = paquet
-    ? etat.periodicite === 'ANNUELLE'
-      ? paquet.prixAnnuel
-      : paquet.prixMensuel
-    : 0;
-  const estimationAchat = Math.round(
-    (paquetsAchat * prixPaquetEnCours * joursRestants) / (etat.periodicite === 'ANNUELLE' ? 365 : 30),
-  );
   const limiteAtteinte =
     etat.offre.plafondBiens !== null && etat.utilisation.biens >= etat.offre.plafondBiens;
   const pctBiens = etat.offre.plafondBiens
@@ -558,16 +581,23 @@ export function Abonnement({
                     />
                   </label>
                   <p className="abo-total">
-                    +{fr(paquetsAchat * paquet.biens)} biens tout de suite. À payer maintenant : environ{' '}
-                    <strong>{fcfa(estimationAchat)} HT</strong>{' '}
-                    <span>
-                      (jours restants jusqu’au {etat.prochaineEcheance && dateFr(etat.prochaineEcheance)})
-                    </span>
+                    +{fr(paquetsAchat * paquet.biens)} biens tout de suite.{' '}
+                    {devis ? (
+                      <>
+                        À payer maintenant : <strong>{fcfa(devis.ttc)} TTC</strong>{' '}
+                        <span>
+                          ({fcfa(devis.ht)} HT + TVA {devis.tauxTva} % {fcfa(devis.tva)}, jusqu’au{' '}
+                          {dateFr(devis.jusquAu)})
+                        </span>
+                      </>
+                    ) : (
+                      <span>Calcul du montant…</span>
+                    )}
                   </p>
                   <button
                     type="button"
                     className="bouton bouton-primaire"
-                    disabled={envoi}
+                    disabled={envoi || !devis}
                     onClick={() => {
                       setMessage(null);
                       void payer(paquetsAchat);
@@ -680,7 +710,15 @@ export function Abonnement({
                 )}
                 {prixHt !== null && (
                   <p className="abo-total">
-                    Montant : <strong>{fcfa(prixHt)} HT</strong> <span>(TVA ajoutée à la facture)</span>
+                    Montant : <strong>{fcfa(prixHt)} HT</strong>
+                    {etat.tauxTva !== null ? (
+                      <>
+                        , soit <strong>{fcfa(prixHt + Math.round((prixHt * etat.tauxTva) / 100))} TTC</strong>{' '}
+                        <span>(TVA {etat.tauxTva} % ; une montée d’offre déduit les jours déjà payés)</span>
+                      </>
+                    ) : (
+                      <span> (TVA ajoutée à la facture)</span>
+                    )}
                   </p>
                 )}
                 {erreur && <p className="abo-erreur">{erreur}</p>}

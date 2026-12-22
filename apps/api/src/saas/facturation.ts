@@ -84,13 +84,26 @@ export function prixPaquetsJusquAEcheance(
 ): number {
   if (nombre <= 0 || prixPaquetPeriode <= 0) return 0;
   const jour = 24 * 3600 * 1000;
-  const fin = new Date(`${echeance}T00:00:00Z`);
-  const debutPeriode = ajouterMois(fin, periodicite === 'ANNUELLE' ? -12 : -1);
+  const mois = periodicite === 'ANNUELLE' ? 12 : 1;
   const aujourdhui = Date.UTC(maintenant.getUTCFullYear(), maintenant.getUTCMonth(), maintenant.getUTCDate());
-  const total = Math.round((fin.getTime() - debutPeriode.getTime()) / jour);
-  const restants = Math.max(0, Math.min(total, Math.round((fin.getTime() - aujourdhui) / jour)));
-  if (total <= 0 || restants <= 0) return 0;
-  return Math.max(nombre, Math.round((nombre * prixPaquetPeriode * restants) / total));
+  // L'échéance peut être à plusieurs périodes (périodes payées d'avance) : chaque période entière
+  // restante est due en entier, puis la période en cours au prorata de ses jours restants.
+  let fin = new Date(`${echeance}T00:00:00Z`);
+  if (fin.getTime() <= aujourdhui) return 0;
+  let periodes = 0;
+  for (let i = 0; i < 1200; i++) {
+    const debut = ajouterMois(fin, -mois);
+    if (debut.getTime() >= aujourdhui) {
+      periodes += 1;
+      fin = debut;
+      continue;
+    }
+    const total = Math.round((fin.getTime() - debut.getTime()) / jour);
+    const restants = Math.round((fin.getTime() - aujourdhui) / jour);
+    if (total > 0) periodes += restants / total;
+    break;
+  }
+  return Math.max(nombre, Math.round(nombre * prixPaquetPeriode * periodes));
 }
 
 export interface PeriodePayee {

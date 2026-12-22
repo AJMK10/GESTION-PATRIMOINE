@@ -26,6 +26,10 @@ describe('facturation SaaS', () => {
     expect(
       prixPaquetsJusquAEcheance(1, 36500, 'ANNUELLE', '2027-01-01', new Date('2026-07-02T00:00:00Z')),
     ).toBe(18300);
+    // Échéance à deux mois (période payée d'avance) : un mois entier + 30 jours sur 31.
+    expect(
+      prixPaquetsJusquAEcheance(100, 25, 'MENSUELLE', '2027-02-21', new Date('2026-12-22T09:00:00Z')),
+    ).toBe(4919);
   });
 
   it('calcule HT / TVA / TTC en FCFA entiers', () => {

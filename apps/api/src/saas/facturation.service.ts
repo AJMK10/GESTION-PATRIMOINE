@@ -82,6 +82,8 @@ export interface EtatAbonnementVue extends EtatAbonnement {
   biensAchetes: number;
   /** Biens accordés par Burinfort (geste commercial). */
   biensOfferts: number;
+  /** Taux de TVA du pays du client (null : non paramétré). */
+  tauxTva: number | null;
   periodicite: string;
   finEssai: string | null;
   prochaineEcheance: string | null;
@@ -185,6 +187,7 @@ export class FacturationService {
         paquet_biens: number | null;
         prix_paquet_mensuel: number | null;
         prix_paquet_annuel: number | null;
+        taux_tva: number | null;
       }>(
         `SELECT a.statut, a.periodicite, a.fin_essai_le, a.prochaine_echeance, a.fin_prevue_le,
                 a.resiliation_demandee_le, o.code, o.libelle,
@@ -193,7 +196,8 @@ export class FacturationService {
                 o.prix_mensuel_xof::float8 AS prix_mensuel, o.prix_annuel_xof::float8 AS prix_annuel,
                 o.plafond_biens AS plafond_offre, a.paquets, a.biens_supplementaires, o.paquet_biens,
                 o.prix_paquet_mensuel_xof::float8 AS prix_paquet_mensuel,
-                o.prix_paquet_annuel_xof::float8 AS prix_paquet_annuel
+                o.prix_paquet_annuel_xof::float8 AS prix_paquet_annuel,
+                (SELECT t.taux::float8 FROM saas.taux_tva t WHERE t.pays = coalesce(a.pays, 'CI')) AS taux_tva
          FROM saas.abonnement a JOIN saas.offre o ON o.code = a.offre_code
          WHERE a.groupe_id = $1`,
         [groupeId],
@@ -239,6 +243,7 @@ export class FacturationService {
         paquets: ab.paquets,
         biensAchetes: ab.paquets * (ab.paquet_biens ?? 0),
         biensOfferts: ab.biens_supplementaires,
+        tauxTva: ab.taux_tva,
         periodicite: ab.periodicite,
         finEssai: ab.fin_essai_le?.toISOString() ?? null,
         prochaineEcheance: ab.prochaine_echeance ? jour(ab.prochaine_echeance) : null,
@@ -303,6 +308,58 @@ export class FacturationService {
         periodeDebut: jour(p.periode_debut),
         periodeFin: jour(p.periode_fin),
       }));
+    });
+  }
+
+  /**
+   * Montant exact d'un achat de paquets en cours de période, calculé comme au paiement :
+   * l'écran l'affiche tel quel, il ne peut pas différer de ce qui sera demandé au client.
+   */
+  async devisPaquets(
+    entiteIds: string[],
+    nombre: number,
+  ): Promise<{
+    nombre: number;
+    ht: number;
+    tauxTva: number;
+    tva: number;
+    ttc: number;
+    jusquAu: string;
+  } | null> {
+    if (!Number.isInteger(nombre) || nombre < 1 || nombre > 1000) {
+      throw new ErreurMetier('REQUETE_INVALIDE', 'Nombre de paquets : entre 1 et 1 000.');
+    }
+    return this.base.avecEntites(entiteIds, async (client) => {
+      const groupeId = await this.groupe(client, entiteIds);
+      const r = await client.query<{
+        statut: string;
+        periodicite: Periodicite;
+        prochaine_echeance: Date | null;
+        pays: string | null;
+        prix_paquet_mensuel_xof: string | null;
+        prix_paquet_annuel_xof: string | null;
+        paquet_biens: number | null;
+        taux: string | null;
+      }>(
+        `SELECT a.statut, a.periodicite, a.prochaine_echeance, a.pays, o.paquet_biens,
+                o.prix_paquet_mensuel_xof::text, o.prix_paquet_annuel_xof::text,
+                (SELECT t.taux::text FROM saas.taux_tva t WHERE t.pays = coalesce(a.pays, 'CI')) AS taux
+         FROM saas.abonnement a JOIN saas.offre o ON o.code = a.offre_code
+         WHERE a.groupe_id = $1`,
+        [groupeId],
+      );
+      const a = r.rows[0];
+      if (!a || a.statut !== 'ACTIF' || !a.prochaine_echeance || !a.paquet_biens || a.taux === null)
+        return null;
+      const prix = Number(
+        (a.periodicite === 'ANNUELLE' ? a.prix_paquet_annuel_xof : a.prix_paquet_mensuel_xof) ?? 0,
+      );
+      const jusquAu = jour(a.prochaine_echeance);
+      const ht = prixPaquetsJusquAEcheance(nombre, prix, a.periodicite, jusquAu);
+      if (ht <= 0) return null;
+      const taux = Number(a.taux);
+      const m = calculerMontants(ht, taux);
+      return { nombre, ht: m.ht, tauxTva: taux, tva: m.tva, ttc: m.ttc, jusquAu };
     });
   }
 
