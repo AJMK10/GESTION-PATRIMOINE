@@ -11071,3 +11071,140 @@ td > .bouton svg {
   margin: 0;
   color: var(--sigp-muted);
 }
+.bandeau-mise-a-jour-bouton {
+  flex-shrink: 0;
+  padding: 0.5rem 0.9rem;
+  border: 0;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--sigp-navy);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* Mise à jour : avancement en pourcentage, puis confirmation de la version atteinte */
+.bandeau-mise-a-jour.en-cours {
+  display: block;
+  min-width: min(26rem, calc(100vw - 1.5rem));
+}
+.maj-progression {
+  display: grid;
+  gap: 0.55rem;
+}
+.maj-progression-texte {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+}
+.maj-progression-texte span {
+  opacity: 0.85;
+}
+.maj-pourcent {
+  margin-left: auto;
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  opacity: 1 !important;
+}
+.maj-barre {
+  height: 0.55rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 22%);
+}
+.maj-barre span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #4ade80, #22c55e);
+  transition: width 0.12s linear;
+}
+.maj-terminee-fond {
+  position: fixed;
+  inset: 0;
+  z-index: 2100;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(11 31 58 / 55%);
+  animation: maj-apparition 0.25s ease-out;
+}
+.maj-terminee {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  width: min(30rem, 100%);
+  max-height: 85vh;
+  overflow: auto;
+  padding: 1.4rem 1.5rem;
+  border-radius: 16px;
+  background: #fff;
+  color: #10213a;
+  box-shadow: 0 20px 50px rgb(0 0 0 / 30%);
+}
+.maj-terminee-coche {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 999px;
+  background: #0f8a65;
+  color: #fff;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.maj-terminee h2 {
+  margin: 0.2rem 0 0;
+  font-size: 1.3rem;
+}
+.maj-terminee p {
+  margin: 0;
+}
+.maj-terminee-version {
+  padding: 0.45rem 0.7rem;
+  border-radius: 8px;
+  background: #ecfdf5;
+  color: #065f46;
+}
+.maj-terminee-version strong {
+  white-space: nowrap;
+}
+.maj-terminee-sous {
+  margin-top: 0.4rem !important;
+  font-weight: 600;
+}
+.maj-terminee section {
+  width: 100%;
+}
+.maj-terminee h3 {
+  margin: 0.3rem 0 0.25rem;
+  font-size: 1rem;
+}
+.maj-terminee ul {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+.maj-terminee li {
+  margin-bottom: 0.35rem;
+  line-height: 1.4;
+}
+.maj-terminee-bouton {
+  justify-self: end;
+  margin-top: 0.6rem;
+  padding: 0.6rem 1.2rem;
+  border: 0;
+  border-radius: 8px;
+  background: #2563eb;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+@keyframes maj-apparition {
+  from {
+    opacity: 0;
+  }
+}

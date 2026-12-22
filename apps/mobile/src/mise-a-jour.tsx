@@ -2,19 +2,29 @@ import { useEffect, useRef, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
 
 import {
+  avancer,
   compteARebours,
   DELAI_OBLIGATOIRE_MS,
+  ETAPES_MISE_A_JOUR,
   type JournalVersions,
   miseAJourObligatoire,
+  type NouveauteVisible,
   nouveautesDepuis,
-  type VersionPubliee,
+  nouveautesPour,
 } from './mise-a-jour-logique.js';
+
+// Fichier identique dans l'application web et l'application mobile : le modifier dans les deux.
 
 const VERSION = __SIGP_VERSION__;
 const CLE_VERSION_VUE = 'sigp-version-vue';
 const CLE_ECHEANCE = 'sigp-maj-obligatoire';
+/** Laissé juste avant le rechargement : la page suivante annonce « mise à jour terminée ». */
+const CLE_MAJ_FAITE = 'sigp-maj-faite';
 /** Fréquence à laquelle on demande au serveur s'il existe une nouvelle version. */
 const INTERVALLE_VERIFICATION_MS = 15 * 60 * 1000;
+
+/** Droits de la personne connectée (null : pas connectée ou droits illisibles). */
+export type ChargeurPermissions = () => Promise<string[] | null>;
 
 async function lireJournal(): Promise<JournalVersions | null> {
   try {
@@ -26,27 +36,37 @@ async function lireJournal(): Promise<JournalVersions | null> {
   }
 }
 
+const attendre = (ms: number) => new Promise<void>((ok) => window.setTimeout(ok, ms));
+
 /**
  * Mise à jour au choix du client : le navigateur garde une copie de la version utilisée ; quand
  * une nouvelle version est prête, un bandeau le signale et rien ne change tant que la personne
- * n'a pas cliqué « Mettre à jour ». Seul un correctif déclaré obligatoire s'installe de lui-même,
- * dix minutes après avoir été annoncé.
+ * n'a pas cliqué « Mettre à jour ». Le clic montre l'avancement en pourcentage, puis la page
+ * suivante confirme la version atteinte et ce qui change pour cette personne. Seul un correctif
+ * déclaré obligatoire s'installe de lui-même, dix minutes après avoir été annoncé.
  */
-export function MiseAJour() {
+export function MiseAJour({ chargerPermissions }: { chargerPermissions: ChargeurPermissions }) {
   const [disponible, setDisponible] = useState(false);
   const [echeance, setEcheance] = useState<number | null>(null);
   const [maintenant, setMaintenant] = useState(() => Date.now());
-  const [enCours, setEnCours] = useState(false);
-  const appliquer = useRef<(() => void) | null>(null);
+  const [progression, setProgression] = useState<{ pourcent: number; etape: number } | null>(null);
+  const enCours = useRef(false);
+  const cible = useRef(0);
+  const finChangement = useRef<(() => void) | null>(null);
 
   // Service worker : détection d'une version en attente, vérifications régulières.
   useEffect(() => {
     if (!('serviceWorker' in navigator) || import.meta.env.DEV) return;
     const avaitControleur = Boolean(navigator.serviceWorker.controller);
     let rechargement = false;
-    // Un autre onglet a mis à jour : celui-ci recharge aussi, sinon il garderait des fichiers
-    // supprimés de la copie locale.
     const surChangement = () => {
+      // Notre propre mise à jour : la barre de progression se charge du rechargement.
+      if (enCours.current) {
+        finChangement.current?.();
+        return;
+      }
+      // Un autre onglet a mis à jour : celui-ci recharge aussi, sinon il garderait des fichiers
+      // supprimés de la copie locale.
       if (!avaitControleur || rechargement) return;
       rechargement = true;
       window.location.reload();
@@ -67,17 +87,6 @@ export function MiseAJour() {
         document.addEventListener('visibilitychange', verifier);
       },
     });
-    // Activer la version en attente puis recharger (le rechargement suit le changement de
-    // service worker ; filet de sécurité au bout de 4 s si l'événement n'arrive pas).
-    appliquer.current = () => {
-      void navigator.serviceWorker.getRegistration().then((reg) => {
-        reg?.waiting?.postMessage({ type: 'SKIP_WAITING' });
-        window.setTimeout(() => {
-          rechargement = true;
-          window.location.reload();
-        }, 4000);
-      });
-    };
     return () => {
       navigator.serviceWorker.removeEventListener('controllerchange', surChangement);
       if (minuterie) window.clearInterval(minuterie);
@@ -91,15 +100,15 @@ export function MiseAJour() {
     void lireJournal().then((journal) => {
       if (annule || !journal || !miseAJourObligatoire(journal, VERSION)) return;
       // L'échéance est gardée : fermer et rouvrir la page ne relance pas les dix minutes.
-      const cible = journal.versions[0]?.version ?? '';
+      const version = journal.versions[0]?.version ?? '';
       let fin = Date.now() + DELAI_OBLIGATOIRE_MS;
       try {
         const garde = JSON.parse(window.localStorage.getItem(CLE_ECHEANCE) ?? 'null') as {
           version: string;
           echeance: number;
         } | null;
-        if (garde?.version === cible) fin = garde.echeance;
-        else window.localStorage.setItem(CLE_ECHEANCE, JSON.stringify({ version: cible, echeance: fin }));
+        if (garde?.version === version) fin = garde.echeance;
+        else window.localStorage.setItem(CLE_ECHEANCE, JSON.stringify({ version, echeance: fin }));
       } catch {
         // stockage indisponible : échéance de cette page seulement
       }
@@ -116,82 +125,170 @@ export function MiseAJour() {
     return () => window.clearInterval(t);
   }, [echeance]);
 
-  const lancer = () => {
-    if (enCours) return;
-    setEnCours(true);
-    if (appliquer.current) appliquer.current();
-    else window.location.reload();
-  };
+  async function lancer() {
+    if (enCours.current) return;
+    enCours.current = true;
+    cible.current = ETAPES_MISE_A_JOUR[0].jusqua;
+    setProgression({ pourcent: 0, etape: 0 });
+    const animation = window.setInterval(
+      () => setProgression((p) => p && { ...p, pourcent: avancer(p.pourcent, cible.current) }),
+      60,
+    );
+    // 1. Préparation : quelle version va-t-on atteindre ?
+    const [journal] = await Promise.all([lireJournal(), attendre(900)]);
+    const versionCible = journal?.versions[0]?.version ?? '';
+    // 2. Installation : la nouvelle version, déjà téléchargée, est vérifiée.
+    cible.current = ETAPES_MISE_A_JOUR[1].jusqua;
+    setProgression((p) => p && { ...p, etape: 1 });
+    const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
+    await attendre(1600);
+    // 3. Redémarrage : la barre atteint 100 %, puis la nouvelle version prend la main. Elle le fait
+    // en dernier, car son activation recharge la page.
+    cible.current = ETAPES_MISE_A_JOUR[2].jusqua;
+    setProgression((p) => p && { ...p, etape: 2 });
+    await attendre(1500);
+    window.clearInterval(animation);
+    setProgression({ pourcent: 100, etape: 2 });
+    try {
+      window.localStorage.setItem(CLE_MAJ_FAITE, JSON.stringify({ de: VERSION, a: versionCible }));
+    } catch {
+      // stockage indisponible : la nouvelle page annoncera la mise à jour sans l'ancienne version
+    }
+    await attendre(400);
+    const recharger = () => window.location.reload();
+    finChangement.current = recharger;
+    if (reg?.waiting) {
+      reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+      // Filet de sécurité si le changement de version n'est pas signalé.
+      window.setTimeout(recharger, 4000);
+    } else {
+      recharger();
+    }
+  }
 
   useEffect(() => {
-    if (echeance !== null && maintenant >= echeance) lancer();
+    if (echeance !== null && maintenant >= echeance) void lancer();
   }, [echeance, maintenant]);
 
   return (
     <>
       {disponible && (
-        <div className={`bandeau-mise-a-jour${echeance !== null ? ' obligatoire' : ''}`} role="status">
-          <span className="bandeau-mise-a-jour-icone" aria-hidden="true">
-            ⟳
-          </span>
-          <span>
-            <strong>Une mise à jour de SIGP est disponible.</strong>{' '}
-            {echeance !== null
-              ? `Correctif important : la mise à jour se fera automatiquement dans ${compteARebours(echeance - maintenant)}.`
-              : 'Vous gardez votre version actuelle tant que vous ne cliquez pas.'}
-          </span>
-          <button type="button" className="bandeau-mise-a-jour-bouton" onClick={lancer} disabled={enCours}>
-            {enCours ? 'Mise à jour…' : 'Mettre à jour maintenant'}
-          </button>
+        <div
+          className={`bandeau-mise-a-jour${echeance !== null && !progression ? ' obligatoire' : ''}${progression ? ' en-cours' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
+          {progression ? (
+            <div className="maj-progression">
+              <div className="maj-progression-texte">
+                <strong>Mise à jour de SIGP en cours</strong>
+                <span>{ETAPES_MISE_A_JOUR[progression.etape]?.libelle}</span>
+                <span className="maj-pourcent">{Math.floor(progression.pourcent)} %</span>
+              </div>
+              <div
+                className="maj-barre"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.floor(progression.pourcent)}
+              >
+                <span style={{ width: `${progression.pourcent}%` }} />
+              </div>
+            </div>
+          ) : (
+            <>
+              <span className="bandeau-mise-a-jour-icone" aria-hidden="true">
+                ⟳
+              </span>
+              <span>
+                <strong>Une mise à jour de SIGP est disponible.</strong>{' '}
+                {echeance !== null
+                  ? `Correctif important : la mise à jour se fera automatiquement dans ${compteARebours(echeance - maintenant)}.`
+                  : 'Vous gardez votre version actuelle tant que vous ne cliquez pas.'}
+              </span>
+              <button type="button" className="bandeau-mise-a-jour-bouton" onClick={() => void lancer()}>
+                Mettre à jour maintenant
+              </button>
+            </>
+          )}
         </div>
       )}
-      <NouveautesVersion />
+      <MiseAJourTerminee chargerPermissions={chargerPermissions} />
     </>
   );
 }
 
-/** Après une mise à jour, résume une seule fois ce qui a changé. */
-function NouveautesVersion() {
-  const [versions, setVersions] = useState<VersionPubliee[]>([]);
+/**
+ * Après une mise à jour, une seule fois : confirme la version atteinte et explique ce qui change,
+ * en ne gardant que ce qui concerne la personne (selon ses droits).
+ */
+function MiseAJourTerminee({ chargerPermissions }: { chargerPermissions: ChargeurPermissions }) {
+  const [annonce, setAnnonce] = useState<{ nouveautes: NouveauteVisible[] } | null>(null);
 
   useEffect(() => {
     let vue: string | null = null;
+    let faite: { de?: string } | null = null;
     try {
       vue = window.localStorage.getItem(CLE_VERSION_VUE);
+      faite = JSON.parse(window.localStorage.getItem(CLE_MAJ_FAITE) ?? 'null') as { de?: string } | null;
       window.localStorage.setItem(CLE_VERSION_VUE, VERSION);
+      window.localStorage.removeItem(CLE_MAJ_FAITE);
     } catch {
       return;
     }
-    // Première visite sur ce navigateur : rien à annoncer.
-    if (!vue || vue === VERSION) return;
-    const derniere = vue;
-    void lireJournal().then((journal) => {
-      if (journal) setVersions(nouveautesDepuis(journal, derniere, VERSION));
+    const depuis = faite?.de ?? vue;
+    // Première visite sur ce navigateur, ou rien de nouveau : rien à annoncer.
+    if (!depuis || depuis === VERSION) return;
+    let annule = false;
+    void Promise.all([lireJournal(), chargerPermissions().catch(() => null)]).then(([journal, droits]) => {
+      if (annule) return;
+      const versions = journal ? nouveautesDepuis(journal, depuis, VERSION) : [];
+      setAnnonce({ nouveautes: nouveautesPour(versions, droits) });
     });
-  }, []);
+    return () => {
+      annule = true;
+    };
+  }, [chargerPermissions]);
 
-  if (versions.length === 0) return null;
+  if (!annonce) return null;
+  const fermer = () => setAnnonce(null);
   return (
-    <div className="nouveautes-fond" role="presentation" onClick={() => setVersions([])}>
+    <div className="maj-terminee-fond" role="presentation" onClick={fermer}>
       <div
-        className="nouveautes-fenetre"
+        className="maj-terminee"
         role="dialog"
         aria-modal="true"
+        aria-labelledby="maj-terminee-titre"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2>SIGP a été mis à jour</h2>
-        {versions.map((v) => (
-          <section key={v.version}>
-            {v.titre && <h3>{v.titre}</h3>}
-            <ul>
-              {(v.points ?? []).map((p) => (
-                <li key={p}>{p}</li>
-              ))}
-            </ul>
-          </section>
-        ))}
-        <button type="button" onClick={() => setVersions([])}>
-          J'ai compris
+        <span className="maj-terminee-coche" aria-hidden="true">
+          ✓
+        </span>
+        <h2 id="maj-terminee-titre">Mise à jour terminée</h2>
+        <p className="maj-terminee-version">
+          Vous êtes maintenant à la version <strong>{VERSION}</strong>.
+        </p>
+        {annonce.nouveautes.length > 0 ? (
+          <>
+            <p className="maj-terminee-sous">Ce qui change pour vous :</p>
+            {annonce.nouveautes.map((v) => (
+              <section key={v.version}>
+                {v.titre && <h3>{v.titre}</h3>}
+                <ul>
+                  {v.points.map((p) => (
+                    <li key={p}>{p}</li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </>
+        ) : (
+          <p className="maj-terminee-sous">
+            Améliorations de fiabilité et corrections : rien ne change dans votre façon de travailler.
+          </p>
+        )}
+        <button type="button" className="maj-terminee-bouton" onClick={fermer}>
+          J’ai compris
         </button>
       </div>
     </div>

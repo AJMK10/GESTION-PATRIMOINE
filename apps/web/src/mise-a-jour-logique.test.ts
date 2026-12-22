@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  avancer,
   compteARebours,
+  nouveautesPour,
   miseAJourObligatoire,
   nouveautesDepuis,
   versionsApres,
@@ -40,5 +42,35 @@ describe('mise à jour', () => {
     expect(compteARebours(600_000)).toBe('10:00');
     expect(compteARebours(61_500)).toBe('1:02');
     expect(compteARebours(-5)).toBe('0:00');
+  });
+
+  it('n’annonce à chacun que ce qui le concerne', () => {
+    const versions = [
+      {
+        version: 'v2',
+        titre: 'Remise',
+        points: ['Pour tous', { texte: 'Pour les gestionnaires', permissions: ['piece-mouvement:creer'] }],
+      },
+      {
+        version: 'v1',
+        titre: 'Réservé',
+        points: [{ texte: 'Maintenance', permissions: ['ordre-travail:lire'] }],
+      },
+    ];
+    expect(nouveautesPour(versions, ['piece-mouvement:creer'])).toEqual([
+      { version: 'v2', titre: 'Remise', points: ['Pour tous', 'Pour les gestionnaires'] },
+    ]);
+    expect(nouveautesPour(versions, null)).toEqual([
+      { version: 'v2', titre: 'Remise', points: ['Pour tous'] },
+    ]);
+    expect(nouveautesPour(versions, ['ordre-travail:lire']).map((v) => v.version)).toEqual(['v2', 'v1']);
+  });
+
+  it('fait progresser le pourcentage sans dépasser la cible', () => {
+    let p = 0;
+    for (let i = 0; i < 200; i++) p = avancer(p, 35);
+    expect(p).toBe(35);
+    expect(avancer(10, 35)).toBeGreaterThan(10);
+    expect(avancer(50, 35)).toBe(35);
   });
 });

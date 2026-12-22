@@ -1,10 +1,19 @@
+/**
+ * Point d'une nouveauté : un texte pour tout le monde, ou un texte réservé aux personnes qui ont au
+ * moins une des permissions indiquées (une fonction qui ne les concerne pas ne leur est pas annoncée).
+ */
+export type PointNouveaute = string | { texte: string; permissions?: string[] };
+
 /** Journal des mises en ligne (/version.json), la plus récente en premier. */
 export type VersionPubliee = {
   version: string;
   obligatoire?: boolean;
   titre?: string;
-  points?: string[];
+  points?: PointNouveaute[];
 };
+
+/** Nouveauté prête à afficher pour une personne donnée. */
+export type NouveauteVisible = { version: string; titre?: string; points: string[] };
 
 export type JournalVersions = { versions: VersionPubliee[] };
 
@@ -39,4 +48,39 @@ export function compteARebours(ms: number): string {
   const s = Math.max(0, Math.ceil(ms / 1000));
   const m = Math.floor(s / 60);
   return `${m}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/**
+ * Ne garde que ce qui concerne la personne : `permissions` null = droits inconnus (pas connectée),
+ * seuls les points pour tout le monde restent. Une version sans point visible disparaît.
+ */
+export function nouveautesPour(
+  versions: VersionPubliee[],
+  permissions: readonly string[] | null,
+): NouveauteVisible[] {
+  const droits = new Set(permissions ?? []);
+  return versions
+    .map((v) => ({
+      version: v.version,
+      ...(v.titre ? { titre: v.titre } : {}),
+      points: (v.points ?? []).flatMap((p) => {
+        if (typeof p === 'string') return [p];
+        if (!p.permissions?.length) return [p.texte];
+        return p.permissions.some((d) => droits.has(d)) ? [p.texte] : [];
+      }),
+    }))
+    .filter((v) => v.points.length > 0);
+}
+
+/** Étapes affichées pendant la mise à jour, avec le pourcentage atteint à la fin de chacune. */
+export const ETAPES_MISE_A_JOUR = [
+  { libelle: 'Préparation de la nouvelle version…', jusqua: 35 },
+  { libelle: 'Installation…', jusqua: 85 },
+  { libelle: 'Redémarrage de SIGP…', jusqua: 100 },
+] as const;
+
+/** Avance d'un pas vers la cible : rapide au début, ralentit en approchant (jamais au-delà). */
+export function avancer(actuel: number, cible: number): number {
+  if (actuel >= cible) return cible;
+  return Math.min(cible, actuel + Math.max(0.6, (cible - actuel) * 0.12));
 }
