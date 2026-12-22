@@ -76,6 +76,7 @@ export const RUBRIQUES: Rubriques = {
       titre: 'Entretenir et assurer',
       pages: [
         ['gmao', 'Pannes, interventions et contrôles'],
+        ['signalements-agents', 'Pannes et idées envoyées par les agents'],
         ['mro', 'Le stock pour les réparations'],
         ['assurances', 'Vos polices et leurs échéances'],
         ['sinistres', 'Accidents et dégâts déclarés'],

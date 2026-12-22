@@ -219,6 +219,7 @@ export class DocumentsService {
       'DOSSIER_SORTIE',
       'UTILISATEUR',
       'AGENT',
+      'SIGNALEMENT',
     ]);
     if (!objetsAutorises.has(depot.objetType)) {
       throw new ErreurMetier('REQUETE_INVALIDE', 'Type d’objet document non autorisé.');
@@ -401,6 +402,7 @@ export class DocumentsService {
       DOSSIER_SORTIE: `SELECT 1 FROM sortie.dossier_sortie WHERE entite_id = $1 AND id = $2`,
       UTILISATEUR: `SELECT 1 FROM identite.utilisateur WHERE entite_rattachement_id = $1 AND id = $2`,
       AGENT: `SELECT 1 FROM referentiel.agent WHERE entite_id = $1 AND id = $2`,
+      SIGNALEMENT: `SELECT 1 FROM maintenance.signalement_agent WHERE entite_id = $1 AND id = $2`,
     };
     const sql = sqlParType[objetType];
     if (!sql) throw new ErreurMetier('REQUETE_INVALIDE', 'Type d’objet document non autorisé.');

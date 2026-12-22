@@ -51,6 +51,7 @@ import { SchemaComptable } from './schema-comptable.js';
 import { Exploitation } from './exploitation.js';
 import { Fournisseurs } from './fournisseurs.js';
 import { Gmao } from './gmao.js';
+import { SignalementsAgents } from './signalements-agents.js';
 import { Imports } from './imports.js';
 import { Listes } from './listes.js';
 import { Localisations } from './localisations.js';
@@ -119,6 +120,7 @@ type Vue =
   | 'declarations-perte'
   | 'iec'
   | 'gmao'
+  | 'signalements-agents'
   | 'assurances'
   | 'flotte'
   | 'sinistres'
@@ -200,6 +202,7 @@ const TITRES: Record<Vue, string> = {
   'declarations-perte': 'Pertes et vols',
   iec: 'Achats en cours',
   gmao: 'Réparations et entretien',
+  'signalements-agents': 'Signalements des agents',
   assurances: 'Assurances',
   flotte: 'Véhicules',
   sinistres: 'Sinistres',
@@ -616,6 +619,8 @@ export function Application() {
   const peutLireContrats = permissions.includes('contrat:lire');
   const peutGererContrats = permissions.includes('contrat:gerer');
   const peutLireOt = permissions.includes('ordre-travail:lire');
+  const peutLireSignalementsAgents = permissions.includes('signalement-agent:lire');
+  const peutTraiterSignalementsAgents = permissions.includes('signalement-agent:traiter');
   const peutCreerOt = permissions.includes('ordre-travail:creer');
   const peutGererPlans = permissions.includes('plan-maintenance:gerer');
   const peutLireImmobilier = permissions.includes('immobilier:lire');
@@ -745,6 +750,7 @@ export function Application() {
     rapprochements: peutRapprochement,
     'schema-comptable': peutLireSchema,
     gmao: peutLireOt || peutGererPlans,
+    'signalements-agents': peutLireSignalementsAgents,
     mro: peutLireOt,
     assurances: peutLireAssurance,
     sinistres: peutLireAssurance,
@@ -1199,6 +1205,12 @@ export function Application() {
             />
           ) : vue === 'contrats' ? (
             <Contrats entiteId={entiteId} peutGerer={peutGererContrats} />
+          ) : vue === 'signalements-agents' ? (
+            <SignalementsAgents
+              entiteId={entiteId}
+              peutTraiter={peutTraiterSignalementsAgents}
+              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
+            />
           ) : vue === 'gmao' ? (
             <Gmao
               entiteId={entiteId}

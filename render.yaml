@@ -88,6 +88,8 @@ services:
         sync: false
       - key: SAAS_URL_APPLICATION
         value: https://sigp-web.onrender.com
+      - key: SAAS_URL_MOBILE
+        value: https://sigp-mobile.onrender.com
       - key: SAAS_URL_SITE
         value: https://sigp-site.onrender.com
       - key: SAAS_PAIEMENT_MODE

@@ -1,3 +1,4 @@
+import { codeDepuisScan } from './lien-signalement.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -222,7 +223,8 @@ export function Etiquetage({ entiteId, peutImprimer, peutConfirmer }: Proprietes
   }
 
   async function traiterScanLot(codeBrut: string) {
-    const code = codeBrut.trim();
+    // Nouvelle étiquette : le QR est un lien de signalement qui contient le code (paramètre c).
+    const code = codeDepuisScan(codeBrut);
     if (!code || fileConfirm.length === 0) return;
     setFeedbackScan(null);
     let idCible = fileBiens.find(

@@ -1,3 +1,4 @@
+import { urlMobile } from '../socle/plateforme.js';
 import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
@@ -291,9 +292,7 @@ export class SaasService {
 }
 
 /** URL publique de l'application mobile d'inventaire (lien de l'e-mail de bienvenue). */
-export function urlMobile(env: NodeJS.ProcessEnv = process.env): string {
-  return (env['SAAS_URL_MOBILE'] ?? 'http://localhost:5175').replace(/\/$/, '');
-}
+export { urlMobile } from '../socle/plateforme.js';
 
 /** URL publique de l'application (liens des e-mails). */
 export function urlApplication(env: NodeJS.ProcessEnv = process.env): string {

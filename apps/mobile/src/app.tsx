@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { BandeauAbonnement } from './bandeau-abonnement.js';
 import { bipScanDoublon, bipScanOk } from './bip-scan.js';
 import { CameraScan } from './camera-scan.js';
+import { codeDepuisScan } from './lien-signalement.js';
 import {
   ajouterConstat,
   chercherBien,
@@ -198,7 +199,7 @@ function messageEstErreur(texte: string): boolean {
   );
 }
 
-export function App() {
+export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
   const [vue, setVue] = useState<Vue>(vueInitiale);
 
   const [campagnes, setCampagnes] = useState<CampagneOption[]>([]);
@@ -649,7 +650,8 @@ export function App() {
       setVue('accueil');
       return;
     }
-    const code = (codeForce ?? scan).trim();
+    // Nouvelle étiquette : le QR est un lien de signalement qui contient le code (paramètre c).
+    const code = codeDepuisScan(codeForce ?? scan);
     if (!code) return;
     let bien = chercherBien(paquet.biens, code);
     // Si absent du paquet zone mais connu au serveur : rattache en ligne
@@ -1135,6 +1137,14 @@ export function App() {
                   {chargement ? 'Enregistrement…' : 'Créer mon mot de passe'}
                 </button>
               </>
+            )}
+            {onSignaler && (
+              <p className="aide signalement-retour">
+                Pas de compte ?{' '}
+                <button type="button" className="lien" onClick={onSignaler}>
+                  Signaler un problème sur un équipement
+                </button>
+              </p>
             )}
             <p className="signature-editeur">
               Une solution <strong>Burinfort SA</strong>

@@ -10836,3 +10836,96 @@ td > .bouton svg {
 .nouveautes-version li {
   margin-bottom: 0.35rem;
 }
+
+/* Signalements des agents (sans compte) */
+.signalement-reglage {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--sigp-radius);
+  border: 1px solid #b7e4d3;
+  background: #effaf5;
+}
+.signalement-reglage.inactif {
+  border-color: var(--sigp-border);
+  background: var(--sigp-bg);
+}
+.signalement-reglage strong,
+.signalement-reglage span {
+  display: block;
+}
+.signalement-reglage span {
+  color: var(--sigp-muted);
+  font-size: 0.88rem;
+}
+.liste-signalements {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.liste-signalements li {
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--sigp-border);
+  border-radius: var(--sigp-radius);
+  margin-bottom: 0.6rem;
+  background: var(--sigp-card);
+}
+.liste-signalements li.urgent {
+  border-left: 4px solid var(--sigp-danger);
+}
+.liste-signalements-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.liste-signalements-date {
+  margin-left: auto;
+  color: var(--sigp-muted);
+  font-size: 0.82rem;
+}
+.liste-signalements-bien {
+  margin: 0.45rem 0 0;
+  font-weight: 600;
+  color: var(--sigp-heading);
+}
+.liste-signalements-bien span {
+  color: var(--sigp-muted);
+  font-weight: 400;
+}
+.liste-signalements-texte {
+  margin: 0.35rem 0 0.6rem;
+  white-space: pre-wrap;
+}
+.liste-signalements-pied {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--sigp-muted);
+  font-size: 0.85rem;
+}
+.sig-etat.sig-info {
+  background: #e7f0fc;
+  color: #1f5fbf;
+}
+.sig-etat.sig-neutre {
+  background: #eef0f3;
+  color: #5c6670;
+}
+.sig-etat.sig-succes {
+  background: #e3f7ef;
+  color: #11795a;
+}
+.sig-etat.sig-attention {
+  background: #fff4dc;
+  color: #8a5a00;
+}
+.sig-etat.sig-danger {
+  background: #fde8ea;
+  color: #b42332;
+}

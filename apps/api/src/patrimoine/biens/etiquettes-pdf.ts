@@ -19,6 +19,8 @@ type EtiquetteBien = {
   codeBien: string;
   libelle: string;
   identifiantEtiquette: string;
+  /** Contenu du QR quand il diffère du code (lien de signalement sans compte). */
+  contenuQr?: string;
 };
 
 const MM_TO_PT = 72 / 25.4;
@@ -117,11 +119,12 @@ export async function pdfEtiquettesBiens(
     const reserveDroite = logo && avecQr && !avecBarre ? logoSize + pad : 0;
 
     if (avecQr) {
-      const qrPng = await QRCode.toBuffer(code, {
+      const qrPng = await QRCode.toBuffer(bien.contenuQr ?? code, {
         type: 'png',
         width: 160,
         margin: 1,
-        errorCorrectionLevel: 'M',
+        // Un lien est plus long qu'un code : correction réduite pour garder des modules lisibles.
+        errorCorrectionLevel: bien.contenuQr ? 'L' : 'M',
         color: { dark: '#0f2a24', light: '#ffffff' },
       });
       const qr = await doc.embedPng(qrPng);

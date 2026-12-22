@@ -17,6 +17,8 @@ import type { PoolClient } from 'pg';
 import { type ContexteTrace, JournalService } from '../../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../../socle/base-de-donnees.service.js';
 import { MoteurEcritures } from '../../socle/comptabilite/moteur-ecritures.service.js';
+import { codeDepuisScan, lienSignalementBien } from '../../maintenance/lien-signalement.js';
+import { urlMobile } from '../../socle/plateforme.js';
 import { pdfEtiquettesBiens, type ModelePdfEtiquette } from './etiquettes-pdf.js';
 
 interface BienDb {
@@ -898,7 +900,8 @@ export class BiensService {
 
   async parEtiquette(entiteId: string, identifiant: string): Promise<Bien> {
     return this.base.avecEntites([entiteId], async (client) => {
-      const scan = identifiant.trim();
+      // Nouvelle étiquette : le QR est un lien de signalement qui contient le code (paramètre c).
+      const scan = codeDepuisScan(identifiant);
       const r = await client.query<{ id: string }>(
         `SELECT id FROM patrimoine.bien
          WHERE entite_id = $1
@@ -948,7 +951,12 @@ export class BiensService {
       }
       try {
         const modele = await this.resoudreModele(client, entiteId, demande.modeleEtiquetteId, utilisateurId);
-        const etiquettes: { codeBien: string; libelle: string; identifiantEtiquette: string }[] = [];
+        const etiquettes: {
+          codeBien: string;
+          libelle: string;
+          identifiantEtiquette: string;
+          contenuQr: string;
+        }[] = [];
         for (const bienId of demande.bienIds) {
           const bien = await this.charger(client, entiteId, bienId);
           if (bien.type_etiquette === 'AUCUNE') {
@@ -1010,10 +1018,16 @@ export class BiensService {
             contexte,
             demande.motif === 'REIMPRESSION' ? demande.commentaire : 'Première impression',
           );
+          const jeton = await client.query<{ jeton_public: string }>(
+            `SELECT jeton_public FROM patrimoine.bien WHERE id = $1`,
+            [bienId],
+          );
           etiquettes.push({
             codeBien: bien.code_bien,
             libelle: bien.libelle,
             identifiantEtiquette: identifiant,
+            // QR = lien de signalement sans compte (le code reste dans le lien pour l'inventaire).
+            contenuQr: lienSignalementBien(urlMobile(), jeton.rows[0]!.jeton_public, identifiant),
           });
         }
         etiquettes.sort((a, b) => a.codeBien.localeCompare(b.codeBien));

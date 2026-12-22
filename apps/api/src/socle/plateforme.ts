@@ -51,3 +51,8 @@ export function routeDeLaPlateforme(url: string): boolean {
   const chemin = url.split('?')[0] ?? '';
   return chemin === '/api/v1/moi' || chemin.startsWith('/api/v1/plateforme/');
 }
+
+/** Adresse publique de l'application mobile (lien d'installation, QR de signalement des étiquettes). */
+export function urlMobile(env: NodeJS.ProcessEnv = process.env): string {
+  return (env['SAAS_URL_MOBILE'] ?? 'http://localhost:5175').replace(/\/$/, '');
+}

@@ -26,11 +26,15 @@ const PREFIXE_WEBHOOKS = '/api/v1/public/webhooks/';
 /** Simple relecture d'un compte déjà prouvé (POST pour garder le jeton hors des journaux). */
 const ROUTE_COMPTE_PROUVE = '/api/v1/public/inscriptions/compte';
 
+/** Suivi des signalements sans compte : simple lecture (POST pour garder les codes hors des journaux). */
+const ROUTE_SUIVI_SIGNALEMENTS = '/api/v1/public/signalements/suivi';
+
 function estEcriturePublique(chemin: string, methode: string): boolean {
   return (
     chemin.startsWith(PREFIXE_PUBLIC) &&
     !chemin.startsWith(PREFIXE_WEBHOOKS) &&
     chemin !== ROUTE_COMPTE_PROUVE &&
+    chemin !== ROUTE_SUIVI_SIGNALEMENTS &&
     methode !== 'GET' &&
     methode !== 'HEAD'
   );

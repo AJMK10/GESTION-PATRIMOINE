@@ -1,3 +1,4 @@
+import { codeDepuisScan } from './lien-signalement.js';
 import { useCallback, useEffect, useState } from 'react';
 
 import {
@@ -441,7 +442,8 @@ export function Campagnes({
 
   async function envoyerConstat() {
     if (!scan) return;
-    const code = scan.codeScanne.trim();
+    // Nouvelle étiquette : le QR est un lien de signalement qui contient le code (paramètre c).
+    const code = codeDepuisScan(scan.codeScanne);
     if (!code) {
       setMessage('Saisissez le code lu sur l’étiquette du bien.');
       return;

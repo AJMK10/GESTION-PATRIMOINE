@@ -29,6 +29,7 @@ import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
 import { estEnValidationSimple } from '../socle/validation-simple.js';
 import { jour } from '../socle/jour.js';
+import { codeDepuisScan } from '../maintenance/lien-signalement.js';
 
 /** Campagnes d'inventaire (US-070 T1). */
 @Injectable()
@@ -1368,7 +1369,10 @@ export class CampagnesService {
           continue;
         }
         const horodatage = c.horodatage ?? new Date().toISOString();
-        const codeScanne = c.identifiantEtiquetteScanne?.trim() || null;
+        // Nouvelle étiquette : le QR est un lien de signalement qui contient le code (paramètre c).
+        const codeScanne = c.identifiantEtiquetteScanne
+          ? codeDepuisScan(c.identifiantEtiquetteScanne) || null
+          : null;
         let bienId = c.bienId ?? null;
         let ficheProvisoireId: string | null = null;
         let observation = c.observation ?? null;
