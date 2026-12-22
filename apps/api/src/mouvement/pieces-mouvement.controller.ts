@@ -31,13 +31,17 @@ import {
   PermissionExigee,
   type ContexteEntite,
 } from '../socle/identite/entite-de-travail.js';
+import { DocumentsService } from '../socle/documents/documents.service.js';
 import { PiecesMouvementService } from './pieces-mouvement.service.js';
 
 /** Mouvements — PV prise en charge (US-040) + transfert local (US-041 T1). */
 @Controller('api/v1')
 @UseGuards(GardeAuthentification)
 export class PiecesMouvementController {
-  constructor(@Inject(PiecesMouvementService) private readonly pieces: PiecesMouvementService) {}
+  constructor(
+    @Inject(PiecesMouvementService) private readonly pieces: PiecesMouvementService,
+    @Inject(DocumentsService) private readonly documents: DocumentsService,
+  ) {}
 
   @Get('biens/:id/affectations')
   @PermissionExigee('bien:lire')
@@ -322,6 +326,104 @@ export class PiecesMouvementController {
     return piece;
   }
 
+  /**
+   * Remise en main propre signée à l'écran : le détenteur relit le PV, le signe du doigt et une à
+   * trois photos montrent l'état du bien. Le PV est clos aussitôt, signature et photos dedans.
+   */
+  @Post('pieces-mouvement/:id/remise-signee')
+  @HttpCode(200)
+  @PermissionExigee('piece-mouvement:signer')
+  async remiseSignee(
+    @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Param('id') id: string,
+    @Req() requete: FastifyRequest,
+    @Headers('idempotency-key') cle: string | undefined,
+    @Res({ passthrough: true }) reponse: FastifyReply,
+  ): Promise<PieceMouvement> {
+    if (!cle?.trim()) {
+      throw new ErreurMetier('IDEMPOTENCY_KEY_OBLIGATOIRE', 'L’en-tête Idempotency-Key est obligatoire.');
+    }
+    const pieceId = uuid(id, 'id');
+    if (!requete.isMultipart()) {
+      throw new ErreurMetier('REQUETE_INVALIDE', 'Envoi attendu au format multipart/form-data.');
+    }
+    const champs: Record<string, string> = {};
+    let signature: Buffer | null = null;
+    const photos: { fichier: Buffer; typeMime: string; nomFichier: string }[] = [];
+    for await (const partie of requete.parts({
+      limits: { files: MAX_PHOTOS_REMISE + 1, fileSize: 8 * 1024 * 1024, fields: 10 },
+    })) {
+      if (partie.type === 'file') {
+        const fichier = await partie.toBuffer();
+        if (fichier.length === 0) continue;
+        if (partie.fieldname === 'signature') {
+          signature = fichier;
+        } else if (photos.length < MAX_PHOTOS_REMISE) {
+          photos.push({ fichier, typeMime: partie.mimetype, nomFichier: partie.filename || 'photo.jpg' });
+        }
+      } else {
+        champs[partie.fieldname] = String(partie.value ?? '').trim();
+      }
+    }
+    if (!signature || !estPng(signature) || signature.length > 400 * 1024) {
+      throw new ErreurMetier('REQUETE_INVALIDE', 'La signature dessinée est absente ou illisible.');
+    }
+    if (photos.length === 0) {
+      throw new ErreurMetier('REQUETE_INVALIDE', 'Prenez au moins une photo du bien remis.');
+    }
+    if (photos.some((p) => !['image/jpeg', 'image/png', 'image/webp'].includes(p.typeMime))) {
+      throw new ErreurMetier('REQUETE_INVALIDE', 'Les photos doivent être des images (JPEG, PNG ou WebP).');
+    }
+    const empreinte = texte(champs['empreinteDocument'], 64, true);
+    if (!/^[0-9a-f]{64}$/i.test(empreinte)) {
+      throw new ErreurMetier('REQUETE_INVALIDE', 'empreinteDocument SHA-256 attendue.');
+    }
+    const entiteId = contexte.entiteIds[0]!;
+    const utilisateurId = requete.acteur!.utilisateurId;
+    const trace = contexteTrace(requete);
+    const avant = await this.pieces.lire(entiteId, pieceId);
+    if (avant.statut !== 'VALIDEE' && !(avant.statut === 'CLOTUREE' && avant.modeSignature === 'TABLETTE')) {
+      throw new ErreurMetier('TRANSITION_INTERDITE', 'Ce PV n’est pas prêt à être signé.');
+    }
+    // Les photos sont rangées avec la pièce (clés dérivées : un nouvel essai ne les duplique pas).
+    const photosIds: string[] = [];
+    for (const [rang, photo] of photos.entries()) {
+      const { document } = await this.documents.deposer(
+        entiteId,
+        utilisateurId,
+        {
+          objetType: 'PIECE_MOUVEMENT',
+          objetId: pieceId,
+          typeDocument: 'PHOTO',
+          titre: `Photo à la remise ${rang + 1}`,
+          fichier: photo.fichier,
+          nomFichier: photo.nomFichier,
+          typeMime: photo.typeMime,
+        },
+        `${cle.trim()}:photo:${rang}`,
+        trace,
+      );
+      photosIds.push(document.id);
+    }
+    const { piece, rejouee } = await this.pieces.signer(
+      entiteId,
+      pieceId,
+      utilisateurId,
+      {
+        decision: 'SIGNER',
+        empreinteDocument: empreinte,
+        mode: 'TABLETTE',
+        attestationVerification: champs['attestationVerification'] === 'true',
+      },
+      cle.trim(),
+      trace,
+      { signaturePng: `data:image/png;base64,${signature.toString('base64')}`, photosDocumentIds: photosIds },
+    );
+    void reponse.header('ETag', `"${piece.version}"`);
+    if (rejouee) void reponse.header('Idempotency-Replayed', 'true');
+    return piece;
+  }
+
   @Post('pieces-mouvement/:id/signatures')
   @HttpCode(200)
   @PermissionExigee('piece-mouvement:signer')
@@ -348,6 +450,12 @@ export class PiecesMouvementController {
     if (rejouee) void reponse.header('Idempotency-Replayed', 'true');
     return piece;
   }
+}
+
+const MAX_PHOTOS_REMISE = 3;
+
+function estPng(buf: Buffer): boolean {
+  return buf.length > 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
 }
 
 function demandeAffectation(corps: unknown): DemandeAffectation {

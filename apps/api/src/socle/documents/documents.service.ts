@@ -65,7 +65,7 @@ const MIMES = new Set([
 const MAX_OCTETS = 20 * 1024 * 1024;
 const MAX_PHOTOS_BIEN = 10;
 
-function repertoireStockage(): string {
+export function repertoireStockage(): string {
   return process.env['SIGP_STOCKAGE_LOCAL'] ?? join(process.cwd(), '.data', 'stockage');
 }
 
@@ -220,6 +220,7 @@ export class DocumentsService {
       'UTILISATEUR',
       'AGENT',
       'SIGNALEMENT',
+      'PIECE_MOUVEMENT',
     ]);
     if (!objetsAutorises.has(depot.objetType)) {
       throw new ErreurMetier('REQUETE_INVALIDE', 'Type d’objet document non autorisé.');
@@ -403,6 +404,7 @@ export class DocumentsService {
       UTILISATEUR: `SELECT 1 FROM identite.utilisateur WHERE entite_rattachement_id = $1 AND id = $2`,
       AGENT: `SELECT 1 FROM referentiel.agent WHERE entite_id = $1 AND id = $2`,
       SIGNALEMENT: `SELECT 1 FROM maintenance.signalement_agent WHERE entite_id = $1 AND id = $2`,
+      PIECE_MOUVEMENT: `SELECT 1 FROM mouvement.piece_mouvement WHERE entite_id = $1 AND id = $2`,
     };
     const sql = sqlParType[objetType];
     if (!sql) throw new ErreurMetier('REQUETE_INVALIDE', 'Type d’objet document non autorisé.');

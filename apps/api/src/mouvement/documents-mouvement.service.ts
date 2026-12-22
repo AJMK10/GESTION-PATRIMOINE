@@ -1,9 +1,19 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { Inject, Injectable } from '@nestjs/common';
 import { ErreurMetier } from '@sigp/shared-kernel';
 import type { PoolClient } from 'pg';
 
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
-import { type Donnees, empreinteContenu, envelopper, rendreGabarit } from '../socle/documents/gabarits.js';
+import { repertoireStockage } from '../socle/documents/documents.service.js';
+import {
+  type Donnees,
+  echapperHtml,
+  empreinteContenu,
+  envelopper,
+  rendreGabarit,
+} from '../socle/documents/gabarits.js';
 import { ModelesDocumentsService } from '../socle/documents/modeles-documents.service.js';
 import { LIBELLES_TYPES, type TypeDocument } from '../socle/documents/types-documents.js';
 
@@ -72,7 +82,7 @@ const LIBELLES_TRANSFERT: Record<string, string> = {
 const LIBELLES_MODE: Record<string, string> = {
   SIMPLE_PORTAIL: 'signature électronique simple (portail)',
   PORTAIL: 'signature électronique simple (portail)',
-  TABLETTE: 'signature sur tablette',
+  TABLETTE: 'signature à l’écran, sur place',
   PAPIER_SCANNE: 'signature manuscrite (papier numérisé)',
   AVANCEE: 'signature électronique avancée',
 };
@@ -140,7 +150,7 @@ export class DocumentsMouvementService {
       mode_signature: string;
       signe_le: Date;
       empreinte_signee: string;
-      preuve: { contenu?: ContenuSigne } | null;
+      preuve: { contenu?: ContenuSigne; signatureManuscrite?: string; photosRemise?: string[] } | null;
       nom: string | null;
     }>(
       `SELECT s.qualite, s.mode_signature, s.signe_le, s.empreinte_signee, s.preuve,
@@ -168,7 +178,9 @@ export class DocumentsMouvementService {
     const base = fige ? fige.donnees : donnees;
     const contenu = rendreGabarit(gabarit, { ...base, signatures: [] });
     const empreinte = fige ? signatures.rows[0]!.empreinte_signee : empreinteContenu(contenu);
-    const corps = liste.length > 0 ? rendreGabarit(gabarit, { ...base, signatures: liste }) : contenu;
+    const corps =
+      (liste.length > 0 ? rendreGabarit(gabarit, { ...base, signatures: liste }) : contenu) +
+      (await this.annexeRemise(client, entiteId, signatures.rows));
     const numero =
       typeof donnees['piece'] === 'object' ? String((donnees['piece'] as Donnees)['numero'] ?? '') : '';
     const titre = `${LIBELLES_TYPES[type]}${numero ? ` ${numero}` : ''}`;
@@ -180,6 +192,59 @@ export class DocumentsMouvementService {
       signe: liste.length > 0,
       html: envelopper({ titre, corps, empreinte, modele: reference, genereLe: new Date() }),
     };
+  }
+
+  /**
+   * Remise signée à l'écran : signature dessinée et photos du bien, ajoutées après le modèle (elles ne
+   * font pas partie du contenu signé, dont l'empreinte reste celle du texte relu).
+   */
+  private async annexeRemise(
+    client: PoolClient,
+    entiteId: string,
+    signatures: {
+      preuve: { signatureManuscrite?: string; photosRemise?: string[] } | null;
+      nom: string | null;
+    }[],
+  ): Promise<string> {
+    const s = signatures.find((x) => x.preuve?.signatureManuscrite);
+    if (!s?.preuve?.signatureManuscrite) return '';
+    const image = s.preuve.signatureManuscrite;
+    if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(image)) return '';
+    const photos: string[] = [];
+    const ids = (s.preuve.photosRemise ?? []).slice(0, 3);
+    if (ids.length > 0) {
+      const v = await client.query<{ cle_stockage: string; type_mime: string }>(
+        `SELECT DISTINCT ON (v.document_id) v.cle_stockage, v.type_mime
+         FROM document.version_document v JOIN document.document d ON d.id = v.document_id
+         WHERE d.entite_id = $1 AND d.id = ANY($2::uuid[]) AND d.supprime_le IS NULL
+         ORDER BY v.document_id, v.numero_version DESC`,
+        [entiteId, ids],
+      );
+      for (const r of v.rows) {
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(r.type_mime)) continue;
+        try {
+          const contenu = await readFile(join(repertoireStockage(), r.cle_stockage));
+          photos.push(`data:${r.type_mime};base64,${contenu.toString('base64')}`);
+        } catch {
+          // Fichier absent du stockage : le PV reste valable sans la photo.
+        }
+      }
+    }
+    const nom = echapperHtml(s.nom ?? 'le détenteur');
+    return `<section class="remise-signee" style="margin-top:18px;page-break-inside:avoid">
+<h3>Signature de ${nom}, recueillie à l’écran</h3>
+<img src="${image}" alt="Signature" style="max-width:260px;max-height:110px;border-bottom:1px solid #999">
+${
+  photos.length > 0
+    ? `<h3>État du bien à la remise</h3><div>${photos
+        .map(
+          (src) =>
+            `<img src="${src}" alt="Photo du bien" style="width:31%;max-height:170px;object-fit:cover;margin:0 1% 6px 0;border:1px solid #ccc">`,
+        )
+        .join('')}</div>`
+    : ''
+}
+</section>`;
   }
 
   private async donnees(

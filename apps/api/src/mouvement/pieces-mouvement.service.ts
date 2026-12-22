@@ -39,6 +39,12 @@ function libelleTypePiece(type: string): string {
   return 'PV de prise en charge';
 }
 
+/** Remise en main propre signée à l'écran : signature dessinée (PNG en data URL) et photos du bien. */
+export interface RemiseSurPlace {
+  signaturePng: string;
+  photosDocumentIds: string[];
+}
+
 interface PieceDb {
   id: string;
   entite_id: string;
@@ -605,7 +611,10 @@ export class PiecesMouvementService {
          WHERE id = $1`,
         [id, numero, utilisateurId, sansControle],
       );
-      if (simple) await this.cloreSansSignature(client, entiteId, avant, utilisateurId, contexte);
+      // Remise signée à l'écran : même en validation simple, la pièce attend la signature du détenteur.
+      if (simple && avant.mode_signature !== 'TABLETTE') {
+        await this.cloreSansSignature(client, entiteId, avant, utilisateurId, contexte);
+      }
     }
     const apres = await this.vue(client, entiteId, id);
     await this.journal.insererModification(
@@ -995,6 +1004,7 @@ export class PiecesMouvementService {
     utilisateurId: string,
     demande: DemandeSignature,
     contexte: ContexteTrace,
+    remise?: RemiseSurPlace,
   ): Promise<string | null> {
     const contenu = await this.documents.contenuASigner(client, entiteId, pieceId);
     if (demande.mode !== 'PAPIER_SCANNE' && demande.empreinteDocument.toLowerCase() !== contenu.empreinte) {
@@ -1051,6 +1061,9 @@ export class PiecesMouvementService {
           empreintePresentee: demande.empreinteDocument.toLowerCase(),
           attestationLecture: demande.attestationVerification === true,
           documentSignatureManuscriteId: demande.documentSignatureManuscriteId ?? null,
+          ...(remise
+            ? { signatureManuscrite: remise.signaturePng, photosRemise: remise.photosDocumentIds }
+            : {}),
           contenu: { gabarit: contenu.gabarit, modele: contenu.modele, donnees: contenu.donnees },
         }),
         utilisateurId,
@@ -1066,9 +1079,10 @@ export class PiecesMouvementService {
     demande: DemandeSignature,
     cleIdempotence: string,
     contexte: ContexteTrace,
+    remise?: RemiseSurPlace,
   ): Promise<{ piece: PieceMouvement; rejouee: boolean }> {
     const empreinte = createHash('sha256')
-      .update(JSON.stringify({ id, ...demande }))
+      .update(JSON.stringify({ id, ...demande, remise: remise?.photosDocumentIds ?? null }))
       .digest('hex');
     return this.base.avecEntites([entiteId], async (client) => {
       const rejouee = await this.debutIdempotence(
@@ -1095,6 +1109,7 @@ export class PiecesMouvementService {
                 utilisateurId,
                 demande,
                 contexte,
+                remise,
               )
             : null;
         if (demande.decision === 'REFUSER') {

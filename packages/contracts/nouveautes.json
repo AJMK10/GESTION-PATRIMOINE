@@ -2,6 +2,16 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris.",
   "versions": [
     {
+      "version": "2026.12.22-3",
+      "obligatoire": false,
+      "titre": "Remise d’un bien signée à l’écran",
+      "points": [
+        "En affectant un bien à une personne présente, cochez « La personne est là et signe sur cet écran ».",
+        "Prenez une photo du bien, la personne relit le procès-verbal et signe du doigt sur le téléphone ou la tablette.",
+        "Le procès-verbal est clos aussitôt, avec la signature et les photos dedans."
+      ]
+    },
+    {
       "version": "2026.12.22-2",
       "obligatoire": false,
       "titre": "Les agents signalent sans compte",

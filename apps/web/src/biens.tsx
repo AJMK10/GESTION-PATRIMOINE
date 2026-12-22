@@ -35,6 +35,7 @@ import { DetteLocativeBien } from './dette-locative-bien.js';
 import { MiniaturePhoto, PhotosBien } from './photos-bien.js';
 import { ParcoursBien } from './tutoriel.js';
 import { Picto } from './picto.js';
+import { RemiseSignee } from './remise-signee.js';
 import { SubventionsBien } from './subventions-bien.js';
 
 type BienFiche = Bien & {
@@ -219,6 +220,7 @@ export function Biens({
   const [plansAmortissement, setPlansAmortissement] = useState<PlanAmortissement[]>([]);
   const [pvActif, setPvActif] = useState<PieceMouvement | null>(null);
   const [documentPv, setDocumentPv] = useState<DocumentGenere | null>(null);
+  const [remiseEcran, setRemiseEcran] = useState(false);
   const [dateAffectation, setDateAffectation] = useState(() => new Date().toISOString().slice(0, 10));
   const [agentAffectation, setAgentAffectation] = useState('');
   const [localAffectation, setLocalAffectation] = useState('');
@@ -2180,6 +2182,14 @@ export function Biens({
                               Valider
                             </button>
                           )}
+                        {peutSignerMouvement &&
+                          pvActif.statut === 'VALIDEE' &&
+                          pvActif.typePiece === 'PV_PRISE_EN_CHARGE' &&
+                          pvActif.destination?.detenteur?.type === 'AGENT' && (
+                            <button type="button" className="bouton" onClick={() => setRemiseEcran(true)}>
+                              Faire signer à l’écran
+                            </button>
+                          )}
                         {peutSignerMouvement && pvActif.statut === 'VALIDEE' && (
                           <button
                             type="button"
@@ -3001,6 +3011,33 @@ export function Biens({
               disabled={enCours}
             />
           </form>
+        )}
+      </Modal>
+
+      <Modal
+        ouvert={remiseEcran && pvActif != null && selection != null}
+        onFermer={() => setRemiseEcran(false)}
+        titre="Remise signée à l’écran"
+        largeur="lg"
+      >
+        {remiseEcran && pvActif && selection && (
+          <RemiseSignee
+            entiteId={entiteId}
+            piece={pvActif}
+            libelleBien={selection.libelle}
+            nomDetenteur={(() => {
+              const a = agents.find((x) => x.id === pvActif.destination?.detenteur?.id);
+              return a ? libelleAgent(a) : 'le détenteur';
+            })()}
+            onTerminee={(p) => {
+              setRemiseEcran(false);
+              setPvActif(p);
+              setMessage(`PV clôturé (${p.numero ?? ''}) — remise signée à l’écran.`);
+              void rafraichirFiche(selection.id);
+              void chargerListe();
+            }}
+            onPlusTard={() => setRemiseEcran(false)}
+          />
         )}
       </Modal>
 

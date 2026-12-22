@@ -18,6 +18,7 @@ import { ChoixBien } from './choix-bien.js';
 import { AlerteFlash } from './flash.js';
 import { Picto } from './picto.js';
 import { structureRacine, SuccesMouvement } from './mouvement-simple.js';
+import { RemiseSignee } from './remise-signee.js';
 
 interface Proprietes {
   entiteId: string;
@@ -62,6 +63,9 @@ export function AffecterBien({
   const [enCours, setEnCours] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [piece, setPiece] = useState<PieceMouvement | null>(null);
+  // Remise en main propre : la personne signe tout de suite à l'écran, avec photos du bien.
+  const [signerMaintenant, setSignerMaintenant] = useState(true);
+  const [plusTard, setPlusTard] = useState(false);
 
   useEffect(() => {
     void Promise.all([
@@ -140,7 +144,7 @@ export function AffecterBien({
             localisationId: lieuId,
             dateEffet: date,
             etatConstate: 'BON',
-            modeSignature: 'PAPIER_SCANNE',
+            modeSignature: cible === 'PERSONNE' && signerMaintenant ? 'TABLETTE' : 'PAPIER_SCANNE',
             motif: cible === 'LIEU' ? 'Affectation à un lieu' : 'Affectation',
             soumettreDirectement: true,
           },
@@ -151,6 +155,19 @@ export function AffecterBien({
     } finally {
       setEnCours(false);
     }
+  }
+
+  if (piece && bien && piece.statut === 'VALIDEE' && piece.modeSignature === 'TABLETTE' && !plusTard) {
+    return (
+      <RemiseSignee
+        entiteId={entiteId}
+        piece={piece}
+        libelleBien={bien.libelle}
+        nomDetenteur={personne ? `${personne.prenoms ?? ''} ${personne.nom}`.trim() : 'le détenteur'}
+        onTerminee={setPiece}
+        onPlusTard={() => setPlusTard(true)}
+      />
+    );
   }
 
   if (piece && bien) {
@@ -171,6 +188,7 @@ export function AffecterBien({
         libelleAutre="Affecter un autre bien"
         onAutre={() => {
           setPiece(null);
+          setPlusTard(false);
           setBien(null);
           setAgentId('');
           setServiceId('');
@@ -199,7 +217,9 @@ export function AffecterBien({
             ) : (
               <>placé ici : {lieu}</>
             )}{' '}
-            dès qu’un responsable aura validé et que la remise aura été signée.
+            {piece.statut === 'VALIDEE'
+              ? 'dès que la remise aura été signée : ouvrez le bien pour la faire signer.'
+              : 'dès qu’un responsable aura validé et que la remise aura été signée.'}
           </>
         )}
       </SuccesMouvement>
@@ -273,6 +293,21 @@ export function AffecterBien({
                 </option>
               ))}
             </select>
+          </label>
+        )}
+        {cible === 'PERSONNE' && (
+          <label className="simple-case large">
+            <input
+              type="checkbox"
+              checked={signerMaintenant}
+              onChange={(e) => setSignerMaintenant(e.target.checked)}
+            />
+            <span>
+              <strong>La personne est là et signe sur cet écran</strong>
+              <small>
+                Photo du bien, relecture et signature au doigt : le procès-verbal est prêt aussitôt.
+              </small>
+            </span>
           </label>
         )}
         <label className="simple-champ">
