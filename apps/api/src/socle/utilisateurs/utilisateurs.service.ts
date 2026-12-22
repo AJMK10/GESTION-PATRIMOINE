@@ -1,6 +1,4 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type {
@@ -19,6 +17,7 @@ import { KeycloakAdminService } from '../authentification/keycloak-admin.service
 import { type ContexteTrace, JournalService } from '../audit/journal.service.js';
 import { BaseDeDonnees } from '../base-de-donnees.service.js';
 import { CourrielService } from '../courriel.service.js';
+import { ecrireFichier, lireFichier } from '../stockage/stockage-fichiers.js';
 
 interface UserDb {
   id: string;
@@ -67,10 +66,6 @@ export function messageDoublonCompte(contrainte: string | undefined): string {
     return 'Cet identifiant de connexion est déjà pris. Choisissez-en un autre.';
   if (contrainte === 'ux_utilisateur_agent') return 'Cet agent possède déjà un compte.';
   return 'Un compte existe déjà pour cet agent, e-mail ou identifiant.';
-}
-
-function repertoireStockage(): string {
-  return process.env['SIGP_STOCKAGE_LOCAL'] ?? join(process.cwd(), '.data', 'stockage');
 }
 
 /** Comptes utilisateurs (US-002) et attribution de profil (tranche US-003). */
@@ -277,9 +272,7 @@ export class UtilisateursService {
       const documentId = randomUUID();
       const empreinte = createHash('sha256').update(fichier).digest('hex');
       const cle = `photos-profil/${u.entite_rattachement_id}/${documentId}`;
-      const chemin = join(repertoireStockage(), cle);
-      await mkdir(dirname(chemin), { recursive: true });
-      await writeFile(chemin, fichier);
+      await ecrireFichier(cle, fichier, typeMime);
 
       await client.query(
         `INSERT INTO document.document
@@ -332,9 +325,8 @@ export class UtilisateursService {
         [u.photo_profil_document_id],
       );
       if (!v.rows[0]) throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Fichier photo introuvable.');
-      const chemin = join(repertoireStockage(), v.rows[0]!.cle_stockage);
       try {
-        const buffer = await readFile(chemin);
+        const buffer = await lireFichier(v.rows[0]!.cle_stockage);
         return { buffer, typeMime: v.rows[0]!.type_mime };
       } catch {
         throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Fichier photo absent du stockage.');

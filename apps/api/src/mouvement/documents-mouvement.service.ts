@@ -1,12 +1,9 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-
 import { Inject, Injectable } from '@nestjs/common';
 import { ErreurMetier } from '@sigp/shared-kernel';
 import type { PoolClient } from 'pg';
 
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
-import { repertoireStockage } from '../socle/documents/documents.service.js';
+import { lireFichier } from '../socle/stockage/stockage-fichiers.js';
 import {
   type Donnees,
   echapperHtml,
@@ -223,7 +220,7 @@ export class DocumentsMouvementService {
       for (const r of v.rows) {
         if (!['image/jpeg', 'image/png', 'image/webp'].includes(r.type_mime)) continue;
         try {
-          const contenu = await readFile(join(repertoireStockage(), r.cle_stockage));
+          const contenu = await lireFichier(r.cle_stockage);
           photos.push(`data:${r.type_mime};base64,${contenu.toString('base64')}`);
         } catch {
           // Fichier absent du stockage : le PV reste valable sans la photo.

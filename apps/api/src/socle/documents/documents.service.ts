@@ -1,6 +1,4 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
 
 import { Inject, Injectable } from '@nestjs/common';
 import type { Document, LienTelechargement, PageDocument } from '@sigp/contracts';
@@ -9,6 +7,7 @@ import type { PoolClient } from 'pg';
 
 import { type ContexteTrace, JournalService } from '../audit/journal.service.js';
 import { BaseDeDonnees } from '../base-de-donnees.service.js';
+import { ecrireFichier, lireFichier } from '../stockage/stockage-fichiers.js';
 
 const TTL_TELECHARGEMENT_SEC = 5 * 60;
 
@@ -64,10 +63,6 @@ const MIMES = new Set([
 
 const MAX_OCTETS = 20 * 1024 * 1024;
 const MAX_PHOTOS_BIEN = 10;
-
-export function repertoireStockage(): string {
-  return process.env['SIGP_STOCKAGE_LOCAL'] ?? join(process.cwd(), '.data', 'stockage');
-}
 
 /** Contrôle magique minimal (anti spoofing MIME). */
 function mimeCoherent(typeMime: string, buf: Buffer): boolean {
@@ -270,9 +265,7 @@ export class DocumentsService {
         const typeId = await this.resoudreTypeDocument(client, depot.typeDocument, utilisateurId);
         const documentId = randomUUID();
         const cle = `documents/${entiteId}/${documentId}/v1`;
-        const chemin = join(repertoireStockage(), cle);
-        await mkdir(dirname(chemin), { recursive: true });
-        await writeFile(chemin, depot.fichier);
+        await ecrireFichier(cle, depot.fichier, depot.typeMime);
 
         const titre = (depot.titre?.trim() || depot.nomFichier).slice(0, 200);
         await client.query(
@@ -360,7 +353,7 @@ export class DocumentsService {
         throw new ErreurMetier('ACCES_REFUSE', 'Téléchargement bloqué : analyse antivirus non validée.');
       }
       try {
-        const buffer = await readFile(join(repertoireStockage(), v.rows[0]!.cle_stockage));
+        const buffer = await lireFichier(v.rows[0]!.cle_stockage);
         return {
           buffer,
           typeMime: v.rows[0]!.type_mime,

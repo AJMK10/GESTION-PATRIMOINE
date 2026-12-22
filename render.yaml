@@ -19,8 +19,8 @@
 #      sigp-keycloak-db expirent après un certain délai d'inactivité (sauvegarder/relancer si besoin
 #      de les garder), et l'API n'a plus de disque persistant — les documents déposés (pièces
 #      jointes, exports) sont perdus à chaque redémarrage du service. Avant une démo prolongée ou de
-#      vrais clients : repasser les `plan:` en `starter` (carte requise) et remettre le bloc `disk:`
-#      sur le service `api`.
+#      vrais clients : repasser les `plan:` en `starter` (carte requise). Les fichiers, eux, vont
+#      dans le stockage externe (variables STOCKAGE_S3_* du service `api`), plus besoin de disque.
 #
 # NB : en plan gratuit, Render n'autorise un service qu'à APPELER le réseau privé, pas à en
 # recevoir (l'API ne peut donc pas être jointe via http://api:<port> depuis sigp-web/sigp-site).
@@ -119,6 +119,17 @@ services:
       # (SMTP & API > Clés API) puis à renseigner ici (Render > sigp-api > Environment) ; tant
       # qu'elle est vide, le SMTP ci-dessus reste utilisé.
       - key: BREVO_API_KEY
+        sync: false
+      # Stockage des fichiers (photos, PV signés, pièces jointes) hors du serveur, compatible S3 :
+      # Cloudflare R2 conseillé. Sans ces réglages, les fichiers vont sur le disque du serveur, effacé
+      # à chaque redémarrage en plan gratuit. Endpoint R2 : https://<identifiant-compte>.r2.cloudflarestorage.com
+      - key: STOCKAGE_S3_BUCKET
+        sync: false
+      - key: STOCKAGE_S3_ENDPOINT
+        sync: false
+      - key: STOCKAGE_S3_CLE_ACCES
+        sync: false
+      - key: STOCKAGE_S3_CLE_SECRETE
         sync: false
       # Assistant d'aide (IA) : clé créée sur console.anthropic.com, à saisir dans Render. Vide =
       # l'assistant affiche « pas encore activé ». Modèle et effort réglables sans redéployer le code.
