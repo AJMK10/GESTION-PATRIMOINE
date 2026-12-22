@@ -9,11 +9,17 @@ export const ACTIONS_COMPTE = [
   'CONFIRMER_EMAIL',
   'DECONNECTER',
   'RETIRER_DOUBLE_AUTHENTIFICATION',
+  'SUPPRIMER',
 ] as const;
 export type ActionCompte = (typeof ACTIONS_COMPTE)[number];
 
 /** Celles qui changent le compte dans SIGP : elles exigent la version lue, contre les doubles clics. */
-export const ACTIONS_VERSIONNEES: readonly ActionCompte[] = ['SUSPENDRE', 'REACTIVER', 'INVITER'];
+export const ACTIONS_VERSIONNEES: readonly ActionCompte[] = [
+  'SUSPENDRE',
+  'REACTIVER',
+  'INVITER',
+  'SUPPRIMER',
+];
 
 export interface ModificationCompte {
   version: number;
@@ -68,6 +74,7 @@ export function lireActionCompte(c: Record<string, unknown>): DemandeAction {
   const motif = texte(c, 'motif');
   if (motif.length > 500) refuser('Le motif fait au plus 500 caractères.');
   if (a === 'SUSPENDRE' && motif.length < 3) refuser('Indiquez pourquoi vous suspendez ce compte.');
+  if (a === 'SUPPRIMER' && motif.length < 3) refuser('Indiquez pourquoi vous supprimez ce compte.');
   return {
     action: a,
     version: ACTIONS_VERSIONNEES.includes(a) ? lireVersion(c) : null,

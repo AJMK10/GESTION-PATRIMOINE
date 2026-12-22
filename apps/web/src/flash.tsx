@@ -30,6 +30,8 @@ const DUREE_ERREUR_MS = 8000;
 
 function infererType(message: string): TypeFlash {
   const m = message.toLowerCase();
+  // « ✓ » en tête : réussite, même si le texte parle de biens manquants ou refusés.
+  if (m.startsWith('✓')) return 'succes';
   if (
     /refus|impossible|erreur|interdit|échec|echec|invalide|obligatoire|conflit|manquant|échoué|echoue|déjà utilisé|déjà pris|déjà un compte|existe déjà|plafond|pas pu|doit être|doit la|bloqué|introuvable|indisponible|n’est plus|choisissez|pas encore|ne sont pas|n’est pas|avant d’|d’abord|limite de votre offre/.test(
       m,

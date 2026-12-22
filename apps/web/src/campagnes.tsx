@@ -154,6 +154,9 @@ export function Campagnes({
   const [compteurId, setCompteurId] = useState('');
   /** Étape en cours pendant la préparation automatique (affichée avec un indicateur). */
   const [preparation, setPreparation] = useState<string | null>(null);
+  /** Inventaire à clôturer, et ce qu'on fait des biens non trouvés. */
+  const [aCloturer, setACloturer] = useState<CampagneInventaire | null>(null);
+  const [choixManquants, setChoixManquants] = useState<'GARDER' | 'MANQUANTS'>('GARDER');
   const [agents, setAgents] = useState<Agent[]>([]);
   const [libelle, setLibelle] = useState('');
   const [debut, setDebut] = useState(dateEffetAujourdhui());
@@ -679,19 +682,177 @@ export function Campagnes({
     }
   }
 
-  async function valider(c: CampagneInventaire) {
+  /**
+   * Clôturer en un clic : ferme les lieux encore ouverts, compare avec le registre, décide les écarts
+   * (biens non trouvés gardés ou déclarés manquants, biens déplacés mis à leur nouveau lieu, codes
+   * inconnus écartés), puis clôture. Il ne reste ensuite que la signature du PV, s'il y en a une.
+   */
+  async function terminer(c: CampagneInventaire, choix: 'GARDER' | 'MANQUANTS') {
+    setACloturer(null);
     setMessage(null);
+    const relire = () => appeler<CampagneInventaire>(`/api/v1/campagnes-inventaire/${c.id}`, { entiteId });
+    type Ecart = { id: string; version: number; resultatRapprochement?: string };
+    const decider = async (ids: string[], type: string, motif: string) => {
+      const refuses: string[] = [];
+      for (let i = 0; i < ids.length; i += 100) {
+        const r = await appeler<{ resultats?: { id: string; statut: string }[] }>(
+          '/api/v1/ecarts-inventaire/decisions',
+          {
+            entiteId,
+            method: 'POST',
+            corps: { ecartIds: ids.slice(i, i + 100), decision: { type, motif }, confirmation: true },
+          },
+        );
+        for (const x of r.resultats ?? []) if (x.statut !== 'OK') refuses.push(x.id);
+      }
+      return refuses;
+    };
     try {
-      await appeler(`/api/v1/campagnes-inventaire/${c.id}/validation`, {
-        entiteId,
-        method: 'POST',
-        ifMatch: `"${c.version}"`,
-        corps: {},
-      });
-      await charger();
-      setMessage(`Campagne ${c.code} validée — signatures commission si requises, sinon clôturée.`);
+      let camp = c;
+      if (camp.statut === 'OUVERTE' || camp.statut === 'EN_COURS') {
+        setPreparation('Fermeture des lieux comptés…');
+        const page = await appeler<PageZoneInventaire>(`/api/v1/campagnes-inventaire/${c.id}/zones`, {
+          entiteId,
+        });
+        const ouvertes = ((page.donnees as ZoneInventaire[] | undefined) ?? []).filter(
+          (z) => z.statut !== 'VALIDEE' && z.statut !== 'RETIREE',
+        );
+        const jamaisComptes = ouvertes.filter((z) => z.statut === 'A_COMPTER');
+        if (jamaisComptes.length > 0) {
+          setMessage(
+            `Aucun bien n’a encore été compté dans : ${jamaisComptes.map((z) => `« ${z.libelle} »`).join(', ')}. Scannez au moins un bien dans chaque lieu avant de clôturer.`,
+          );
+          return;
+        }
+        for (const z of ouvertes) {
+          await appeler(`/api/v1/zones-inventaire/${z.id}/validation`, {
+            entiteId,
+            method: 'POST',
+            ifMatch: `"${z.version}"`,
+            corps: {},
+          });
+        }
+        camp = await relire();
+      }
+      if (camp.statut === 'COMPTAGE_TERMINE') {
+        setPreparation('Comparaison avec le registre…');
+        await appeler<TacheAsynchrone>(`/api/v1/campagnes-inventaire/${c.id}/rapprochement`, {
+          entiteId,
+          method: 'POST',
+          ifMatch: `"${camp.version}"`,
+          corps: {},
+        });
+        camp = await relire();
+      }
+      if (camp.statut === 'RAPPROCHEMENT') {
+        setPreparation('Traitement des écarts…');
+        const ecarts: Ecart[] = [];
+        for (let numero = 1; numero <= 100; numero++) {
+          const page = await appeler<{ donnees?: Ecart[]; total?: number }>(
+            `/api/v1/campagnes-inventaire/${c.id}/ecarts?taille=200&page=${numero}&statut=A_TRAITER`,
+            { entiteId },
+          );
+          ecarts.push(...(page.donnees ?? []));
+          if ((page.donnees ?? []).length < 200) break;
+        }
+        const ids = (types: string[]) =>
+          ecarts.filter((e) => types.includes(e.resultatRapprochement ?? '')).map((e) => e.id);
+        const manquants = ids(['MANQUANT']);
+        const deplaces = ids(['DEPLACE']);
+        const autres = ecarts
+          .filter((e) => !['MANQUANT', 'DEPLACE'].includes(e.resultatRapprochement ?? ''))
+          .map((e) => e.id);
+        // Décisions qui passent par un lot de régularisation (elles changent les biens).
+        const enLot: string[] = [];
+        let aJustifier = [...autres];
+        if (choix === 'MANQUANTS' && manquants.length > 0) {
+          setPreparation(`Déclaration de ${manquants.length} bien(s) manquant(s)…`);
+          const refuses = await decider(manquants, 'DECLARER_MANQUANT', 'Non trouvé à l’inventaire');
+          enLot.push(...manquants.filter((id) => !refuses.includes(id)));
+          aJustifier.push(...refuses);
+        } else {
+          aJustifier.push(...manquants);
+        }
+        if (deplaces.length > 0) {
+          setPreparation(`Mise à jour du lieu de ${deplaces.length} bien(s) déplacé(s)…`);
+          const refuses = await decider(
+            deplaces,
+            'REGULARISER_LOCALISATION',
+            'Trouvé ailleurs à l’inventaire',
+          );
+          enLot.push(...deplaces.filter((id) => !refuses.includes(id)));
+          aJustifier.push(...refuses);
+        }
+        aJustifier = [...new Set(aJustifier)];
+        if (aJustifier.length > 0) {
+          setPreparation(`Enregistrement de ${aJustifier.length} écart(s)…`);
+          await decider(
+            aJustifier,
+            'JUSTIFIER_SANS_REGULARISATION',
+            'Constaté à l’inventaire, sans changement',
+          );
+        }
+        if (enLot.length > 0) {
+          setPreparation('Application des décisions aux biens…');
+          const lot = await appeler<{ id: string; version: number }>(
+            `/api/v1/campagnes-inventaire/${c.id}/lots-regularisation`,
+            { entiteId, method: 'POST', corps: { ecartIds: enLot } },
+          );
+          const soumis = await appeler<{ id: string; version: number }>(
+            `/api/v1/lots-regularisation/${lot.id}/soumission`,
+            { entiteId, method: 'POST', ifMatch: `"${lot.version}"`, corps: {} },
+          );
+          try {
+            await appeler(`/api/v1/lots-regularisation/${lot.id}/approbation`, {
+              entiteId,
+              method: 'POST',
+              ifMatch: `"${soumis.version}"`,
+              corps: {},
+            });
+          } catch (erreur: unknown) {
+            setMessage(
+              `Les décisions sont prêtes, mais ${erreur instanceof ErreurApi ? erreur.message.replace(/\.$/, '') : 'leur approbation a échoué'}. Un autre administrateur doit les approuver (bouton « crayon »), puis cliquez de nouveau sur « Clôturer ».`,
+            );
+            return;
+          }
+        }
+        camp = await relire();
+        setPreparation('Clôture de l’inventaire…');
+        await appeler(`/api/v1/campagnes-inventaire/${c.id}/validation`, {
+          entiteId,
+          method: 'POST',
+          ifMatch: `"${camp.version}"`,
+          corps: {},
+        });
+        camp = await relire();
+      }
+      let bilan = '';
+      try {
+        const a = await appeler<{ attendus: number; constates: number }>(
+          `/api/v1/campagnes-inventaire/${c.id}/avancement`,
+          { entiteId },
+        );
+        const nonTrouves = Math.max(0, a.attendus - a.constates);
+        bilan = ` ${a.constates} bien(s) trouvé(s) sur ${a.attendus}${
+          nonTrouves > 0
+            ? choix === 'MANQUANTS'
+              ? `, ${nonTrouves} déclaré(s) manquant(s).`
+              : `, ${nonTrouves} non trouvé(s), gardé(s) au registre.`
+            : '.'
+        }`;
+      } catch {
+        /* bilan facultatif */
+      }
+      setMessage(
+        camp.statut === 'CLOTUREE'
+          ? `✓ Inventaire « ${c.libelle} » clôturé.${bilan}`
+          : `✓ Inventaire « ${c.libelle} » clôturé.${bilan} Il reste à signer le procès-verbal : cliquez sur « Signer ».`,
+      );
     } catch (erreur: unknown) {
-      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Validation refusée.');
+      setMessage(erreur instanceof ErreurApi ? erreur.message : 'Clôture impossible.');
+    } finally {
+      setPreparation(null);
+      await charger();
     }
   }
 
@@ -807,7 +968,7 @@ export function Campagnes({
       case 'COMPTAGE_TERMINE':
         return peutRapprocher ? bouton('Comparer avec le registre', () => void rapprocher(c)) : null;
       case 'RAPPROCHEMENT':
-        return peutValider ? bouton('Clôturer', () => void valider(c)) : null;
+        return peutValider ? bouton('Clôturer', () => setACloturer(c)) : null;
       case 'VALIDEE':
         return peutValider ? bouton('Signer', () => void signerCommission(c)) : null;
       case 'CLOTUREE':
@@ -899,6 +1060,20 @@ export function Campagnes({
                       <td className="col-actions" onClick={(e) => e.stopPropagation()}>
                         <div className="org-actions" role="group" aria-label={`Actions ${c.code}`}>
                           {actionPrincipale(c)}
+                          {peutValider &&
+                            peutRapprocher &&
+                            peutValiderZones &&
+                            ['OUVERTE', 'EN_COURS', 'COMPTAGE_TERMINE'].includes(c.statut) && (
+                              <button
+                                type="button"
+                                className="bouton bouton-secondaire"
+                                disabled={!!preparation}
+                                title="Arrêter le comptage, comparer avec le registre et clôturer"
+                                onClick={() => setACloturer(c)}
+                              >
+                                Clôturer
+                              </button>
+                            )}
                           {['OUVERTE', 'EN_COURS', 'COMPTAGE_TERMINE', 'RAPPROCHEMENT'].includes(
                             c.statut,
                           ) && (
@@ -932,6 +1107,50 @@ export function Campagnes({
           )}
         </div>
       </div>
+
+      <Modal
+        ouvert={aCloturer != null}
+        onFermer={() => setACloturer(null)}
+        titre="Clôturer l’inventaire"
+        sousTitre={aCloturer?.libelle}
+      >
+        <form
+          className="formulaire"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (aCloturer) void terminer(aCloturer, choixManquants);
+          }}
+        >
+          <p>
+            Le comptage s’arrête maintenant. SIGP compare avec le registre et clôture l’inventaire. Les biens
+            trouvés à un autre endroit prennent leur nouveau lieu.
+          </p>
+          <fieldset className="choix-cloture">
+            <legend>Que faire des biens qui n’ont pas été trouvés ?</legend>
+            <label>
+              <input
+                type="radio"
+                name="manquants"
+                checked={choixManquants === 'GARDER'}
+                onChange={() => setChoixManquants('GARDER')}
+              />{' '}
+              <strong>Les garder dans le registre</strong> — on les cherchera plus tard
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="manquants"
+                checked={choixManquants === 'MANQUANTS'}
+                onChange={() => setChoixManquants('MANQUANTS')}
+              />{' '}
+              <strong>Les déclarer manquants</strong> — ils passent à l’état « Manquant »
+            </label>
+          </fieldset>
+          <button type="submit" className="bouton" disabled={!!preparation}>
+            Clôturer l’inventaire
+          </button>
+        </form>
+      </Modal>
 
       <Modal
         ouvert={modalOuvert}

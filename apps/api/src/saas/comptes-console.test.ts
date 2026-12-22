@@ -51,6 +51,9 @@ describe('action sur un compte', () => {
   it('les envois de lien ne dépendent pas de la version, et l’on peut ne pas prévenir', () => {
     expect(lireActionCompte({ action: 'LIEN_MOT_DE_PASSE' }).version).toBeNull();
     expect(lireActionCompte({ action: 'REACTIVER', version: 2, prevenir: false }).prevenir).toBe(false);
-    expect(() => lireActionCompte({ action: 'SUPPRIMER' })).toThrow(/inconnue/);
+    expect(() => lireActionCompte({ action: 'EFFACER_TOUT' })).toThrow(/inconnue/);
+    // Supprimer exige la version lue et un motif.
+    expect(() => lireActionCompte({ action: 'SUPPRIMER', version: 2 })).toThrow(/pourquoi/);
+    expect(lireActionCompte({ action: 'SUPPRIMER', version: 2, motif: 'doublon' }).version).toBe(2);
   });
 });

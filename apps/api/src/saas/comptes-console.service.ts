@@ -224,6 +224,38 @@ export class ComptesConsoleService {
           : null;
         return { message: `${nomDe(compte)} peut de nouveau se connecter.`, courrielEnvoye };
       }
+      case 'SUPPRIMER': {
+        const avant = await this.base.avecEntites([], (client) => this.charger(client, id));
+        // La connexion d'abord : si Keycloak ne répond pas, rien n'est supprimé dans SIGP.
+        const compteId = await this.keycloak.idDuCompte(avant.identifiant, avant.email);
+        if (compteId) await this.keycloak.deconnecterPartout(compteId).catch(() => undefined);
+        if (avant.identifiant) await this.sessions.fermerToutes(avant.identifiant);
+        await this.base.avecEntites([], async (client) => {
+          await client.query(`SELECT saas.console_supprimer_compte($1, $2, $3, $4)`, [
+            id,
+            d.version,
+            admin,
+            d.motif,
+          ]);
+          await this.tracerAudit(
+            client,
+            avant,
+            { statut: avant.statut },
+            { statut: 'SUPPRIME' },
+            admin,
+            contexte,
+          );
+        });
+        let message = `${nomDe(avant)} est supprimé : il ne peut plus se connecter et son adresse e-mail est libre.`;
+        if (compteId) {
+          try {
+            await this.keycloak.supprimerCompte(compteId);
+          } catch {
+            message += ' Son compte de connexion n’a pas pu être effacé : il est déjà sans accès à SIGP.';
+          }
+        }
+        return { message, courrielEnvoye: null };
+      }
       case 'INVITER': {
         const invitation = genererJetonPremiereConnexion();
         const compte = await this.base.avecEntites([], async (client) => {

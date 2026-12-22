@@ -309,6 +309,21 @@ export class KeycloakAdminService {
     if (!r.ok) throw new ErreurMetier('ERREUR_INTERNE', `Déconnexion impossible (${r.status}).`);
   }
 
+  /** Supprime le compte de connexion (il ne peut plus jamais servir). */
+  async supprimerCompte(id: string): Promise<void> {
+    const jeton = await this.obtenirJeton();
+    const r = await fetch(this.urlCompte(id), {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${jeton}` },
+    });
+    if (!r.ok && r.status !== 404) {
+      throw new ErreurMetier(
+        'ERREUR_INTERNE',
+        `Suppression du compte de connexion impossible (${r.status}).`,
+      );
+    }
+  }
+
   /** Retire le code à 6 chiffres (téléphone perdu) ; il sera redemandé à la prochaine connexion si exigé. */
   async retirerDoubleAuthentification(id: string): Promise<number> {
     const jeton = await this.obtenirJeton();

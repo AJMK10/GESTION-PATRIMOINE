@@ -5816,6 +5816,18 @@ button.console-kpi:hover {
   font-size: 0.75rem;
   font-weight: 700;
 }
+/* Menu replié : le compteur devient une pastille sur le picto. */
+.shell.sidebar-collapsed .sidebar nav button {
+  position: relative;
+}
+.shell.sidebar-collapsed .console-compteur {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.5rem;
+  margin: 0;
+  padding: 0 0.35rem;
+  font-size: 0.65rem;
+}
 .console-identite {
   margin-left: auto;
   color: #64748b;
@@ -10756,4 +10768,22 @@ td > .bouton svg {
 .chargement-boite span:last-child {
   color: #64748b;
   font-size: 0.9rem;
+}
+
+/* Clôture d'inventaire : choix pour les biens non trouvés. */
+.choix-cloture {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  margin: 0 0 1rem;
+}
+.choix-cloture legend {
+  font-weight: 600;
+  padding: 0 0.25rem;
+}
+.choix-cloture label {
+  display: block;
+  margin: 0.5rem 0;
+  font-weight: 400;
+  cursor: pointer;
 }
