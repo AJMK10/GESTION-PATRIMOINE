@@ -7,6 +7,10 @@
 
 -- Clés publiques (32 caractères hexadécimaux, 122 bits aléatoires) : posées sur chaque bien existant et
 -- automatiquement sur chaque nouveau bien.
+-- Verrous pris d'un seul coup, dans un ordre fixe, avant toute modification (pas d'interblocage avec
+-- l'application en marche).
+LOCK TABLE referentiel.entite, patrimoine.bien, maintenance.demande_intervention IN ACCESS EXCLUSIVE MODE;
+
 ALTER TABLE patrimoine.bien
     ADD COLUMN jeton_public text NOT NULL DEFAULT replace(gen_random_uuid()::text, '-', '');
 CREATE UNIQUE INDEX ux_bien_jeton_public ON patrimoine.bien (jeton_public);
@@ -130,5 +134,18 @@ WHERE NOT EXISTS (
     SELECT 1 FROM identite.profil_permission x WHERE x.profil_id = pr.id AND x.permission_id = pe.id
 );
 
-SELECT socle.appliquer_securite();
-SELECT socle.transferer_propriete();
+-- Droits et cloisonnement de la seule nouvelle table (même règle que socle.appliquer_securite, sans
+-- reprendre toutes les tables : en ligne, ce balayage se bloquait contre l'application en marche).
+REVOKE ALL ON maintenance.signalement_agent FROM PUBLIC, sigp_app, sigp_lecture_bi;
+GRANT SELECT, INSERT, UPDATE, DELETE ON maintenance.signalement_agent TO sigp_app;
+ALTER TABLE maintenance.signalement_agent ENABLE ROW LEVEL SECURITY;
+CREATE POLICY rls_entite ON maintenance.signalement_agent FOR ALL TO sigp_app
+    USING (entite_id = ANY (string_to_array(current_setting('sigp.entites', true), ',')::uuid[]))
+    WITH CHECK (entite_id = ANY (string_to_array(current_setting('sigp.entites', true), ',')::uuid[]));
+
+DO $$
+BEGIN
+    IF current_user <> 'sigp_migration' AND pg_has_role(current_user, 'sigp_migration', 'SET') THEN
+        ALTER TABLE maintenance.signalement_agent OWNER TO sigp_migration;
+    END IF;
+END $$;
