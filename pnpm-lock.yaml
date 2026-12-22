@@ -234,6 +234,9 @@ importers:
       react-dom:
         specifier: ^19.1.0
         version: 19.3.1(react@19.3.1)
+      workbox-window:
+        specifier: ^7.4.1
+        version: 7.4.1
     devDependencies:
       '@types/jsbarcode':
         specifier: ^3.12.3
@@ -259,6 +262,9 @@ importers:
       vite:
         specifier: ^7.0.4
         version: 7.3.8(@types/node@26.6.11)(jiti@2.6.1)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)
+      vite-plugin-pwa:
+        specifier: ^2.0.0
+        version: 2.0.0(vite@7.3.8(@types/node@26.6.11)(jiti@2.6.1)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))(workbox-build@7.4.1(@types/babel__core@7.20.5))(workbox-window@7.4.1)
       vitest:
         specifier: ^3.2.4
         version: 3.2.7(@types/node@26.6.11)(jiti@2.6.1)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)

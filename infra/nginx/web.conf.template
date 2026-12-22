@@ -22,6 +22,18 @@ server {
         proxy_pass ${API_URL};
     }
 
+    # Copie locale de l'interface (service worker) : ces fichiers disent au navigateur qu'une
+    # nouvelle version existe ; ils ne doivent jamais être gardés en cache HTTP.
+    location = /sw.js {
+        add_header Cache-Control "no-cache";
+    }
+    location = /version.json {
+        add_header Cache-Control "no-store";
+    }
+    location = /index.html {
+        add_header Cache-Control "no-cache";
+    }
+
     location / {
         try_files $uri $uri/ /index.html;
     }

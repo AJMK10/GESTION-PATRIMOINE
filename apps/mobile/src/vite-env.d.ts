@@ -10,3 +10,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/** Version de cette construction (première entrée de packages/contracts/nouveautes.json). */
+declare const __SIGP_VERSION__: string;

@@ -27,6 +27,9 @@ server {
     location = /sw.js {
         add_header Cache-Control "no-cache";
     }
+    location = /version.json {
+        add_header Cache-Control "no-store";
+    }
     location = /manifest.webmanifest {
         add_header Cache-Control "no-cache";
         default_type application/manifest+json;

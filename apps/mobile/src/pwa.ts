@@ -1,5 +1,3 @@
-import { registerSW } from 'virtual:pwa-register';
-
 export type InviteInstallation = {
   disponible: boolean;
   installer: () => Promise<boolean>;
@@ -58,25 +56,4 @@ export function obtenirInviteInstallation(): InviteInstallation {
       return choix.outcome === 'accepted';
     },
   };
-}
-
-/** Enregistre le service worker PWA (mise à jour auto). */
-export function demarrerPwa(): void {
-  registerSW({
-    immediate: true,
-    onRegisteredSW(swUrl, registration) {
-      if (!registration) return;
-      // Vérifie les mises à jour périodiquement pendant une session terrain.
-      window.setInterval(
-        () => {
-          void registration.update();
-        },
-        60 * 60 * 1000,
-      );
-      void swUrl;
-    },
-    onOfflineReady() {
-      console.info('[SIGP PWA] Prêt pour un usage hors-ligne (shell).');
-    },
-  });
 }

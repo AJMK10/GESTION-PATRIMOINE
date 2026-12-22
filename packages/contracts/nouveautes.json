@@ -1,0 +1,14 @@
+{
+  "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris.",
+  "versions": [
+    {
+      "version": "2026.12.22-1",
+      "obligatoire": false,
+      "titre": "Mises à jour à votre rythme",
+      "points": [
+        "Quand une nouvelle version de SIGP est prête, un bandeau vous le dit : vous choisissez le moment de mettre à jour.",
+        "Après chaque mise à jour, cette fenêtre résume les nouveautés."
+      ]
+    }
+  ]
+}

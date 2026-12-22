@@ -1592,3 +1592,66 @@ button:disabled {
     transition: none !important;
   }
 }
+
+/* Mise à jour disponible (au choix de la personne) et nouveautés après mise à jour. */
+.bandeau-mise-a-jour {
+  position: fixed;
+  left: 0.75rem;
+  right: 0.75rem;
+  bottom: calc(0.75rem + env(safe-area-inset-bottom));
+  z-index: 2000;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.8rem 0.9rem;
+  border-radius: 14px;
+  background: var(--marine);
+  color: #fff;
+  font-size: 0.88rem;
+  line-height: 1.35;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 30%);
+}
+.bandeau-mise-a-jour.obligatoire {
+  background: #8a2a1b;
+}
+.bandeau-mise-a-jour > span:nth-child(2) {
+  flex: 1 1 12rem;
+}
+.bandeau-mise-a-jour-icone {
+  font-size: 1.3rem;
+}
+.bandeau-mise-a-jour .bandeau-mise-a-jour-bouton {
+  width: 100%;
+  margin: 0;
+}
+.nouveautes-fond {
+  position: fixed;
+  inset: 0;
+  z-index: 2100;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(11 31 58 / 55%);
+}
+.nouveautes-fenetre {
+  width: min(28rem, 100%);
+  max-height: 85vh;
+  overflow: auto;
+  padding: 1.2rem;
+  border-radius: 16px;
+  background: var(--carte);
+  color: var(--encre);
+}
+.nouveautes-fenetre h2 {
+  margin: 0 0 0.8rem;
+  font-size: 1.15rem;
+}
+.nouveautes-fenetre h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.98rem;
+}
+.nouveautes-fenetre ul {
+  margin: 0 0 1rem;
+  padding-left: 1.2rem;
+}
