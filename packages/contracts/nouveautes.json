@@ -2,6 +2,16 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.22-6",
+      "obligatoire": false,
+      "titre": "Un assistant pour vous aider",
+      "points": [
+        "Cliquez sur « ? Besoin d’aide », en bas à droite : posez votre question, l’assistant vous explique les étapes.",
+        "Le bouton « 👉 Me montrer » ouvre directement la bonne page.",
+        "Vos conversations restent sur votre écran : Burinfort ne les voit pas."
+      ]
+    },
+    {
       "version": "2026.12.22-5",
       "obligatoire": false,
       "titre": "Des mises à jour plus claires",

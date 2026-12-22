@@ -29,6 +29,8 @@ const STATUTS_HTTP: Readonly<Record<string, number>> = {
   TRAITEMENT_DEFINITIF_EXISTANT: 409,
   VERSION_PERIMEE: 412,
   LIMITE_DE_DEBIT_ATTEINTE: 429,
+  QUOTA_ASSISTANT_ATTEINT: 429,
+  SERVICE_INDISPONIBLE: 503,
 };
 
 export function statutHttpDuCode(code: string): number {

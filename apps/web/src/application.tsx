@@ -76,6 +76,7 @@ import { EspaceExploitation } from './espace-exploitation.js';
 import { ApplicationMobile } from './application-mobile.js';
 import { BandeauAbonnement } from './bandeau-abonnement.js';
 import { type GroupeAcces } from './mes-acces.js';
+import { Assistant } from './assistant.js';
 import { Profil } from './profil.js';
 import { RechercheGlobale, type PageRecherche } from './recherche-globale.js';
 import { TableauDeBordPage, type NavigationDashboard } from './tableau-de-bord.js';
@@ -1592,6 +1593,13 @@ export function Application() {
             }}
           />
         )}
+
+        <Assistant
+          entiteId={entiteId}
+          page={{ vue, titre: TITRES[vue] }}
+          pages={pagesRecherche.map((p) => ({ vue: p.vue, titre: p.titre }))}
+          onNaviguer={(cible) => allerA(cible as Vue)}
+        />
 
         <footer className="app-footer">
           <span>

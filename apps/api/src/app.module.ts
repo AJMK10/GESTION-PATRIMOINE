@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { AcquisitionModule } from './acquisition/acquisition.module.js';
+import { AssistantModule } from './assistant/assistant.module.js';
 import { ComptabiliteModule } from './comptabilite/comptabilite.module.js';
 import { DemarrageModule } from './demarrage/demarrage.module.js';
 import { ExploitationModule } from './exploitation/exploitation.module.js';
@@ -29,6 +30,7 @@ import { SortieModule } from './sortie/sortie.module.js';
     ExploitationModule,
     SaasModule,
     DemarrageModule,
+    AssistantModule,
   ],
 })
 export class AppModule {}

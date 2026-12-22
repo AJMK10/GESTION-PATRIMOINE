@@ -120,6 +120,14 @@ services:
       # qu'elle est vide, le SMTP ci-dessus reste utilisé.
       - key: BREVO_API_KEY
         sync: false
+      # Assistant d'aide (IA) : clé créée sur console.anthropic.com, à saisir dans Render. Vide =
+      # l'assistant affiche « pas encore activé ». Modèle et effort réglables sans redéployer le code.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ASSISTANT_MODELE
+        value: claude-opus-5-5
+      - key: ASSISTANT_EFFORT
+        value: low
       # Connexion par Google et Microsoft : l'API règle Keycloak au démarrage avec ces clés. Vides =
       # boutons marqués « Bientôt ». Adresses de retour à déclarer chez Google et Microsoft :
       # https://sigp-keycloak.onrender.com/realms/sigp/broker/google/endpoint (ou /microsoft/).
