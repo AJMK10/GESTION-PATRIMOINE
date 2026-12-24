@@ -337,8 +337,15 @@ export class PlansAmortissementService {
           }
         }
         if (methode === 'LINEAIRE') {
-          // Prorata selon la convention, valeur résiduelle déduite, bien soldé à la fin du plan.
-          for (const m of echeancierLineaire(amortissable, duree, dateDebut, convention)) {
+          // Prorata selon la convention, valeur résiduelle déduite, bien soldé à la fin du plan,
+          // lignes arrondies aux décimales de la devise (0 pour le XOF).
+          const dev = await client.query<{ decimales: number }>(
+            `SELECT d.decimales FROM referentiel.entite e JOIN referentiel.devise d ON d.code = e.devise_tenue
+             WHERE e.id = $1`,
+            [entiteId],
+          );
+          const decimales = dev.rows[0]?.decimales ?? 2;
+          for (const m of echeancierLineaire(amortissable, duree, dateDebut, convention, decimales)) {
             cumul = m.cumul;
             lignes.push({
               planId: PLAN_SIMULE,

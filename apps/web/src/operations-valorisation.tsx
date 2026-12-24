@@ -292,7 +292,7 @@ export function OperationsValorisation({
             </select>
           </label>
           <label>
-            Nouvelle durée (mois)
+            Durée restante (mois, à partir de la date d’effet)
             <input value={duree} onChange={(e) => setDuree(e.target.value)} />
           </label>
           <label>

@@ -13,6 +13,20 @@
  */
 
 export type ConventionProrata = 'MOIS_ENTIERS' | 'JOURS_REELS' | 'TRENTE_360';
+export type ModeArrondi = 'DEMI_SUPERIEUR' | 'DEMI_PAIR' | 'INFERIEUR' | 'SUPERIEUR';
+
+/** Arrondi d'une ligne au nombre de décimales de la devise (0 pour le XOF), selon le mode choisi. */
+export function arrondir(x: number, decimales = 2, mode: ModeArrondi = 'DEMI_SUPERIEUR'): number {
+  const f = 10 ** decimales;
+  const v = Number((x * f).toFixed(6));
+  let n: number;
+  if (mode === 'INFERIEUR') n = Math.floor(v);
+  else if (mode === 'SUPERIEUR') n = Math.ceil(v);
+  else if (mode === 'DEMI_PAIR' && Math.abs(v - Math.trunc(v)) === 0.5) {
+    n = Math.trunc(v) % 2 === 0 ? Math.trunc(v) : Math.trunc(v) + Math.sign(v);
+  } else n = Math.round(v);
+  return n / f;
+}
 
 const JOUR = 24 * 3600 * 1000;
 
@@ -34,10 +48,13 @@ function rangMois(dateIso: string): number {
 
 /** Dernier jour du plan : début + durée en mois − 1 jour. */
 export function finDuPlan(dateDebut: string, dureeMois: number): string {
-  const d = enDate(dateDebut);
-  d.setUTCMonth(d.getUTCMonth() + dureeMois);
-  d.setUTCDate(d.getUTCDate() - 1);
-  return iso(d);
+  // Même quantième N mois plus tard (borné à la fin du mois : 31/01 + 1 mois = 28 ou 29/02), moins un jour.
+  const r = rangMois(dateDebut) + dureeMois;
+  const annee = Math.floor(r / 12);
+  const mois = r % 12;
+  const dernierJour = new Date(Date.UTC(annee, mois + 1, 0)).getUTCDate();
+  const jourCible = Math.min(Number(dateDebut.slice(8, 10)), dernierJour);
+  return iso(new Date(Date.UTC(annee, mois, jourCible) - JOUR));
 }
 
 /** Écart en jours « 30/360 » (méthode européenne) entre deux dates, la seconde exclue. */
@@ -59,10 +76,6 @@ function duree(convention: ConventionProrata, debut: string, fin: string): numbe
   return Math.round((enDate(fin).getTime() - enDate(debut).getTime()) / JOUR) + 1;
 }
 
-function arrondi(x: number): number {
-  return Math.round((x + Number.EPSILON) * 100) / 100;
-}
-
 export interface SituationLineaire {
   /** Reste à amortir au début de la période : base − résiduelle − cumul déjà pratiqué. */
   resteAAmortir: number;
@@ -72,11 +85,15 @@ export interface SituationLineaire {
   convention: ConventionProrata;
   debutPeriode: string;
   finPeriode: string;
+  /** Décimales de la devise : 0 pour le XOF (RG-T05). */
+  decimales?: number;
+  mode?: ModeArrondi;
 }
 
 /** Dotation linéaire d'une période. */
 export function dotationLineaire(s: SituationLineaire): number {
-  const reste = arrondi(s.resteAAmortir);
+  const dec = s.decimales ?? 2;
+  const reste = arrondir(s.resteAAmortir, dec);
   if (reste <= 0 || s.dureeMois <= 0) return 0;
   const finPlan = finDuPlan(s.dateDebutPlan, s.dureeMois);
   if (s.finPeriode < s.dateDebutPlan) return 0;
@@ -94,7 +111,7 @@ export function dotationLineaire(s: SituationLineaire): number {
       : duree(s.convention, debut, finPlan);
   if (dansPeriode <= 0) return 0;
   if (restant <= dansPeriode) return reste;
-  return Math.min(reste, arrondi((reste * dansPeriode) / restant));
+  return Math.min(reste, arrondir((reste * dansPeriode) / restant, dec, s.mode));
 }
 
 export interface LigneEcheancier {
@@ -110,11 +127,13 @@ export function echeancierLineaire(
   dureeMois: number,
   dateDebut: string,
   convention: ConventionProrata,
+  decimales = 2,
+  mode: ModeArrondi = 'DEMI_SUPERIEUR',
 ): LigneEcheancier[] {
   const lignes: LigneEcheancier[] = [];
   let cumul = 0;
   const premier = rangMois(dateDebut);
-  for (let i = 0; i <= dureeMois + 1 && cumul < arrondi(amortissable); i++) {
+  for (let i = 0; i <= dureeMois + 1 && cumul < arrondir(amortissable, decimales); i++) {
     const r = premier + i;
     const annee = Math.floor(r / 12);
     const mois = (r % 12) + 1;
@@ -127,9 +146,11 @@ export function echeancierLineaire(
       convention,
       debutPeriode: debutMois,
       finPeriode: finMois,
+      decimales,
+      mode,
     });
     if (dotation <= 0) continue;
-    cumul = arrondi(cumul + dotation);
+    cumul = arrondir(cumul + dotation, decimales);
     lignes.push({ debut: debutMois < dateDebut ? dateDebut : debutMois, fin: finMois, dotation, cumul });
   }
   return lignes;

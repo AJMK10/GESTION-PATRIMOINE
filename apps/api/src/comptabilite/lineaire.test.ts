@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dotationLineaire, echeancierLineaire, finDuPlan, moisRestants } from './lineaire.js';
+import { arrondir, dotationLineaire, echeancierLineaire, finDuPlan, moisRestants } from './lineaire.js';
 
 const total = (l: { dotation: number }[]) => Math.round(l.reduce((s, x) => s + x.dotation, 0) * 100) / 100;
 
@@ -80,5 +80,30 @@ describe('amortissement linéaire', () => {
         finPeriode: '2026-01-31',
       }),
     ).toBe(0.03);
+  });
+
+  it('franc CFA : lignes en francs entiers, bien soldé exactement', () => {
+    const l = echeancierLineaire(10_000_000, 60, '2026-01-01', 'MOIS_ENTIERS', 0);
+    expect(l[0]!.dotation).toBe(166_667);
+    expect(l.every((x) => Number.isInteger(x.dotation))).toBe(true);
+    expect(total(l)).toBe(10_000_000);
+    expect(l).toHaveLength(60);
+  });
+
+  it('fin de plan correcte pour une mise en service un 31', () => {
+    expect(finDuPlan('2026-01-31', 1)).toBe('2026-02-27');
+    expect(finDuPlan('2024-01-31', 1)).toBe('2024-02-28');
+    expect(finDuPlan('2026-03-31', 11)).toBe('2027-02-27');
+    expect(finDuPlan('2026-12-15', 60)).toBe('2031-12-14');
+  });
+
+  it('modes d\u2019arrondi de l\u2019organisation', () => {
+    expect(arrondir(166_666.5, 0, 'DEMI_SUPERIEUR')).toBe(166_667);
+    expect(arrondir(166_666.5, 0, 'DEMI_PAIR')).toBe(166_666);
+    expect(arrondir(166_667.5, 0, 'DEMI_PAIR')).toBe(166_668);
+    expect(arrondir(166_666.2, 0, 'SUPERIEUR')).toBe(166_667);
+    expect(arrondir(166_666.8, 0, 'INFERIEUR')).toBe(166_666);
+    const l = echeancierLineaire(1_000_000, 3, '2026-01-01', 'MOIS_ENTIERS', 0, 'INFERIEUR');
+    expect(l.map((x) => x.dotation)).toEqual([333_333, 333_333, 333_334]);
   });
 });

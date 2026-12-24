@@ -16,7 +16,7 @@ import { MoteurEcritures } from '../socle/comptabilite/moteur-ecritures.service.
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
 import { jour } from '../socle/jour.js';
 import { dotationDegressive } from './degressif.js';
-import { type ConventionProrata, dotationLineaire } from './lineaire.js';
+import { arrondir, type ConventionProrata, dotationLineaire, type ModeArrondi } from './lineaire.js';
 
 /** Traitements de dotation (US-053 T1). */
 @Injectable()
@@ -186,10 +186,11 @@ export class TraitementsDotationService {
           date_debut: Date;
           coefficient_degressif: string | null;
           convention_prorata: ConventionProrata | null;
+          mode_arrondi: ModeArrondi | null;
         }>(
           `SELECT id, bien_id, base_amortissable::text, valeur_residuelle::text, cumul_initial::text,
                   duree_mois, methode, date_debut, coefficient_degressif::text AS coefficient_degressif,
-                  convention_prorata
+                  convention_prorata, mode_arrondi
            FROM comptabilite.plan_amortissement
            WHERE entite_id = $1 AND type_plan = $2 AND courant AND statut = 'ACTIF'
              AND methode <> 'NON_AMORTISSABLE'
@@ -202,6 +203,13 @@ export class TraitementsDotationService {
           [pivot.exercice_id],
         );
         const exercice = ex.rows[0]!;
+        // Décimales de la devise de tenue : 0 pour le XOF (RG-T05).
+        const dev = await client.query<{ decimales: number }>(
+          `SELECT d.decimales FROM referentiel.entite e JOIN referentiel.devise d ON d.code = e.devise_tenue
+           WHERE e.id = $1`,
+          [entiteId],
+        );
+        const decimales = dev.rows[0]?.decimales ?? 2;
 
         let total = 0;
         const biensTraites = new Set<string>();
@@ -218,9 +226,9 @@ export class TraitementsDotationService {
               `SELECT coalesce(sum(dotation),0)::text AS cumul
                FROM comptabilite.ligne_amortissement
                WHERE plan_id = $1 AND type_ligne = 'DOTATION'
-                 AND statut IN ('CALCULEE','COMPTABILISEE','SIMULEE')
+                 AND (statut IN ('CALCULEE','COMPTABILISEE') OR (statut = 'SIMULEE' AND traitement_id = $3))
                  AND date_fin_periode < $2::date`,
-              [plan.id, perFin],
+              [plan.id, perFin, id],
             );
             const cumulDebut = Number(plan.cumul_initial) + Number(deja.rows[0]?.cumul ?? 0);
             const base = Number(plan.base_amortissable);
@@ -247,9 +255,9 @@ export class TraitementsDotationService {
                 `SELECT coalesce(sum(dotation),0)::text AS cumul
                  FROM comptabilite.ligne_amortissement
                  WHERE plan_id = $1 AND type_ligne = 'DOTATION'
-                   AND statut IN ('CALCULEE','COMPTABILISEE','SIMULEE')
+                   AND (statut IN ('CALCULEE','COMPTABILISEE') OR (statut = 'SIMULEE' AND traitement_id = $4))
                    AND date_fin_periode >= $2::date AND date_fin_periode < $3::date`,
-                [plan.id, exercice.debut, perFin],
+                [plan.id, exercice.debut, perFin, id],
               );
               const dejaDansExercice = Number(dansExercice.rows[0]?.cumul ?? 0);
               // Rang de l'exercice compté sur les exercices enregistrés, s'ils remontent jusqu'à
@@ -276,9 +284,10 @@ export class TraitementsDotationService {
                 ...(rangConnu ? { rang: rangConnu } : {}),
               });
             }
+            const mode = plan.mode_arrondi ?? 'DEMI_SUPERIEUR';
             const dotation =
               dotationDegressif != null
-                ? Math.min(restant, dotationDegressif)
+                ? Math.min(arrondir(restant, decimales), arrondir(dotationDegressif, decimales, mode))
                 : dotationLineaire({
                     resteAAmortir: restant,
                     dateDebutPlan: plan.date_debut.toISOString().slice(0, 10),
@@ -286,6 +295,8 @@ export class TraitementsDotationService {
                     convention: plan.convention_prorata ?? 'MOIS_ENTIERS',
                     debutPeriode: perDebut,
                     finPeriode: perFin,
+                    decimales,
+                    mode,
                   });
             if (dotation <= 0) continue;
             const cumulFin = cumulDebut + dotation;
