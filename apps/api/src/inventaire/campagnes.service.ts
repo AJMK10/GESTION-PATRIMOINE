@@ -33,6 +33,9 @@ import { estEnValidationSimple } from '../socle/validation-simple.js';
 import { jour } from '../socle/jour.js';
 import { codeDepuisScan } from '../maintenance/lien-signalement.js';
 
+/** Au-delà, une position GPS ne situe plus le bien (intérieur d'un bâtiment, réseau seul). */
+export const PRECISION_MAX_POSITION_M = 100;
+
 /** Campagnes d'inventaire (US-070 T1). */
 @Injectable()
 export class CampagnesService {
@@ -1345,6 +1348,48 @@ export class CampagnesService {
     });
   }
 
+  /**
+   * Garde la position du bien relevée au scan (matrice n° 26) si elle est assez précise et plus
+   * récente que celle connue. Le lieu du bien ce jour-là est noté : si le bien change de lieu,
+   * la carte reprend la position de son nouveau lieu.
+   */
+  private async retenirPosition(
+    client: PoolClient,
+    entiteId: string,
+    utilisateurId: string,
+    bienId: string,
+    constatId: string,
+    horodatage: string,
+    position: { latitude: number; longitude: number; precisionMetres: number | null },
+  ): Promise<void> {
+    if (position.precisionMetres !== null && position.precisionMetres > PRECISION_MAX_POSITION_M) return;
+    await client.query(
+      `INSERT INTO patrimoine.position_bien
+         (bien_id, entite_id, latitude, longitude, precision_m, localisation_id, source, constat_id,
+          releve_le, releve_par)
+       SELECT b.id, b.entite_id, round($3::numeric, 6), round($4::numeric, 6), $5::numeric,
+              b.localisation_id, 'INVENTAIRE', $6, $7::timestamptz, $8
+       FROM patrimoine.bien b
+       WHERE b.entite_id = $1 AND b.id = $2
+       ON CONFLICT (bien_id) DO UPDATE
+         SET latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude,
+             precision_m = EXCLUDED.precision_m, localisation_id = EXCLUDED.localisation_id,
+             source = EXCLUDED.source, constat_id = EXCLUDED.constat_id,
+             releve_le = EXCLUDED.releve_le, releve_par = EXCLUDED.releve_par, modifie_le = now()
+         WHERE patrimoine.position_bien.releve_le <= EXCLUDED.releve_le`,
+      [
+        entiteId,
+        bienId,
+        position.latitude,
+        position.longitude,
+        position.precisionMetres,
+        constatId,
+        horodatage,
+        utilisateurId,
+      ],
+    );
+  }
+
   /** US-073 T1 : remonter un lot de constats. */
   async synchroniserConstats(
     entiteId: string,
@@ -1498,8 +1543,12 @@ export class CampagnesService {
           `INSERT INTO inventaire.constat
              (id, horodatage_constat, entite_id, campagne_id, zone_id, comptage_zone_id, numero_passage,
               bien_id, code_scanne, mode_identification, localisation_id, observation,
-              inventoriste_id, terminal_id, lot_synchronisation_id, fiche_provisoire_id, photos, cree_par)
-           VALUES ($1,$2::timestamptz,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::uuid[],$13)`,
+              inventoriste_id, terminal_id, lot_synchronisation_id, fiche_provisoire_id, photos,
+              position, precision_m, cree_par)
+           VALUES ($1,$2::timestamptz,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::uuid[],
+                   CASE WHEN $18::float8 IS NOT NULL AND $19::float8 IS NOT NULL
+                        THEN ST_SetSRID(ST_MakePoint($19::float8, $18::float8), 4326)::geography END,
+                   $20::numeric, $13)`,
           [
             c.id,
             horodatage,
@@ -1518,8 +1567,18 @@ export class CampagnesService {
             lotRowId,
             ficheProvisoireId,
             c.photoIds ?? [],
+            c.latitude ?? null,
+            c.longitude ?? null,
+            c.precisionMetres ?? null,
           ],
         );
+        if (bienId && c.latitude != null && c.longitude != null) {
+          await this.retenirPosition(client, entiteId, utilisateurId, bienId, c.id, horodatage, {
+            latitude: c.latitude,
+            longitude: c.longitude,
+            precisionMetres: c.precisionMetres ?? null,
+          });
+        }
         acceptes += 1;
         resultats.push({ elementId: c.id, type: 'CONSTAT', statut: 'ACCEPTE' });
       }

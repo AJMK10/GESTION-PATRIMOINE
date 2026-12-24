@@ -2,6 +2,25 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.24-4",
+      "obligatoire": false,
+      "titre": "La position GPS de chaque bien",
+      "points": [
+        {
+          "texte": "Pendant l’inventaire, le téléphone note sa position à chaque bien scanné, même sans réseau. Autorisez la position quand il vous la demande.",
+          "permissions": ["constat:saisir"]
+        },
+        {
+          "texte": "La « Carte des biens » montre chaque bien à l’endroit où il a été scanné (point vert), et non plus seulement à l’endroit de son lieu.",
+          "permissions": ["bien:lire"]
+        },
+        {
+          "texte": "Sur la fiche du bien, onglet « Localisation » : la date du relevé et sa précision.",
+          "permissions": ["bien:lire"]
+        }
+      ]
+    },
+    {
       "version": "2026.12.24-3",
       "obligatoire": false,
       "titre": "Une photo pendant l’inventaire",

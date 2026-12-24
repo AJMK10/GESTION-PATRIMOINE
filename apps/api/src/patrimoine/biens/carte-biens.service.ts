@@ -16,7 +16,13 @@ interface LigneLieu {
   position_de_libelle: string | null;
 }
 
-/** Carte des biens : un bien est montré à la position de son lieu, jamais à une position mesurée. */
+/** Au-delà, la carte n'affiche pas les biens un par un (les lieux restent montrés). */
+const MAX_BIENS_POSITIONNES = 5000;
+
+/**
+ * Carte des biens : un bien est montré à sa propre position quand elle a été relevée à
+ * l'inventaire dans son lieu actuel ; sinon, à la position de son lieu.
+ */
 @Injectable()
 export class CarteBiensService {
   constructor(@Inject(BaseDeDonnees) private readonly base: BaseDeDonnees) {}
@@ -60,7 +66,38 @@ export class CarteBiensService {
                  WHERE e.id = $1 LIMIT 1) AS pays`,
         [entiteId],
       );
+      // Position relevée au scan, tant que le bien n'a pas changé de lieu depuis.
+      const positionnes = await client.query<{
+        id: string;
+        code_bien: string;
+        libelle: string;
+        localisation_id: string | null;
+        latitude: number;
+        longitude: number;
+        precision_m: string | null;
+        releve_le: Date;
+      }>(
+        `SELECT b.id, b.code_bien, b.libelle, b.localisation_id, p.latitude::float8 AS latitude,
+                p.longitude::float8 AS longitude, p.precision_m::text AS precision_m, p.releve_le
+         FROM patrimoine.position_bien p
+         JOIN patrimoine.bien b ON b.id = p.bien_id AND b.entite_id = $1
+         WHERE p.entite_id = $1 AND b.statut <> 'SORTI'
+           AND p.localisation_id IS NOT DISTINCT FROM b.localisation_id
+         ORDER BY p.releve_le DESC
+         LIMIT ${MAX_BIENS_POSITIONNES}`,
+        [entiteId],
+      );
       return {
+        biensPositionnes: positionnes.rows.map((b) => ({
+          id: b.id,
+          codeBien: b.code_bien,
+          libelle: b.libelle,
+          localisationId: b.localisation_id,
+          latitude: b.latitude,
+          longitude: b.longitude,
+          precisionMetres: b.precision_m === null ? null : Number(b.precision_m),
+          releveLe: b.releve_le.toISOString(),
+        })),
         lieux: lieux.rows.map((l) => ({
           id: l.id,
           code: l.code,

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   appeler,
   type Bien,
+  type BienPositionne,
   type BienResume,
   type CarteBiens,
   ErreurApi,
@@ -41,7 +42,24 @@ function icone(nb: number, etat: '' | 'choisi' | 'nouveau') {
   });
 }
 
-/** Biens sur une carte OpenStreetMap, à la position de leur lieu. */
+const ZOOM_BIEN = 18;
+
+/** Petit point d'un bien montré à sa propre position GPS. */
+function iconeBien(choisi: boolean) {
+  return L.divIcon({
+    className: `carte-bien${choisi ? ' choisi' : ''}`,
+    html: '<span></span>',
+    iconSize: [18, 18],
+    iconAnchor: [9, 9],
+  });
+}
+
+const dateCourte = (iso: string) => new Date(iso).toLocaleDateString('fr-FR');
+
+/**
+ * Biens sur une carte OpenStreetMap : à leur propre position quand elle a été relevée à
+ * l'inventaire, sinon à la position de leur lieu.
+ */
 export function Carte({ entiteId, bienIdInitial, peutPlacer, onNaviguer }: Proprietes) {
   const zone = useRef<HTMLDivElement>(null);
   const carte = useRef<L.Map | null>(null);
@@ -62,6 +80,8 @@ export function Carte({ entiteId, bienIdInitial, peutPlacer, onNaviguer }: Propr
   const [fondAbsent, setFondAbsent] = useState(false);
 
   const lieux = useMemo(() => donnees?.lieux ?? [], [donnees]);
+  const positionnes = useMemo<BienPositionne[]>(() => donnees?.biensPositionnes ?? [], [donnees]);
+  const biensParId = useMemo(() => new Map(positionnes.map((b) => [b.id, b])), [positionnes]);
   const points = useMemo(() => regrouperParPosition(lieux), [lieux]);
   const aPlacer = useMemo(() => lieuxAPlacer(lieux), [lieux]);
   // Placer un site ne sert plus à rien quand tous ses lieux ont leur propre position.
@@ -118,11 +138,13 @@ export function Carte({ entiteId, bienIdInitial, peutPlacer, onNaviguer }: Propr
       setMessage(null);
       setBienChoisi(id);
       setLieuChoisi(lieu.id);
-      if (lieu.latitude !== undefined && lieu.longitude !== undefined) {
+      const propre = biensParId.get(id);
+      if (propre) montrer(propre, ZOOM_BIEN);
+      else if (lieu.latitude !== undefined && lieu.longitude !== undefined) {
         montrer({ latitude: lieu.latitude, longitude: lieu.longitude });
       }
     },
-    [montrer],
+    [montrer, biensParId],
   );
 
   // Premier cadrage : tous les points, sinon le pays.
@@ -130,8 +152,12 @@ export function Carte({ entiteId, bienIdInitial, peutPlacer, onNaviguer }: Propr
     const m = carte.current;
     if (!m || !donnees || cadree.current) return;
     cadree.current = true;
-    if (points.length > 0) {
-      m.fitBounds(L.latLngBounds(points.map((p) => [p.latitude, p.longitude])), {
+    const tous: [number, number][] = [
+      ...points.map((p): [number, number] => [p.latitude, p.longitude]),
+      ...positionnes.map((b): [number, number] => [b.latitude, b.longitude]),
+    ];
+    if (tous.length > 0) {
+      m.fitBounds(L.latLngBounds(tous), {
         padding: [50, 50],
         maxZoom: ZOOM_LIEU,
       });
@@ -139,7 +165,7 @@ export function Carte({ entiteId, bienIdInitial, peutPlacer, onNaviguer }: Propr
       const [lat, lng, zoom] = centreDuPays(donnees.pays);
       m.setView([lat, lng], zoom);
     }
-  }, [donnees, points]);
+  }, [donnees, points, positionnes]);
 
   const pret = donnees !== null;
   useEffect(() => {
@@ -180,6 +206,25 @@ export function Carte({ entiteId, bienIdInitial, peutPlacer, onNaviguer }: Propr
         })
         .addTo(c);
     }
+    for (const b of positionnes) {
+      const choisi = b.id === bienChoisi;
+      const titre = `${b.libelle} (${b.codeBien}) : position relevée le ${dateCourte(b.releveLe)}`;
+      L.marker([b.latitude, b.longitude], {
+        icon: iconeBien(choisi),
+        title: titre,
+        alt: titre,
+        zIndexOffset: choisi ? 1500 : 500,
+        opacity: placement ? 0.5 : 1,
+        interactive: !placement,
+      })
+        .on('click', () => {
+          setMessage(null);
+          setResultats(null);
+          setBienChoisi(b.id);
+          if (b.localisationId) setLieuChoisi(b.localisationId);
+        })
+        .addTo(c);
+    }
     if (placement && position) {
       L.marker([position.latitude, position.longitude], {
         icon: icone(0, 'nouveau'),
@@ -194,7 +239,7 @@ export function Carte({ entiteId, bienIdInitial, peutPlacer, onNaviguer }: Propr
         })
         .addTo(c);
     }
-  }, [points, point, placement, position]);
+  }, [points, point, placement, position, positionnes, bienChoisi]);
 
   useEffect(() => {
     const m = carte.current;
@@ -381,7 +426,10 @@ export function Carte({ entiteId, bienIdInitial, peutPlacer, onNaviguer }: Propr
       <div className="page-header">
         <div>
           <h1>Carte des biens</h1>
-          <p className="etat">Chaque bien est montré à l’endroit de son lieu.</p>
+          <p className="etat">
+            <span className="carte-legende-bien" aria-hidden /> Un bien à la position relevée à l’inventaire ·{' '}
+            <span className="carte-legende-lieu" aria-hidden /> un lieu et ses biens pas encore relevés
+          </p>
         </div>
         <form
           className="toolbar-inline"
@@ -474,6 +522,15 @@ export function Carte({ entiteId, bienIdInitial, peutPlacer, onNaviguer }: Propr
             </div>
           )}
 
+          {!resultats && bienChoisi && biensParId.get(bienChoisi) && (
+            <p className="carte-position-bien" role="status">
+              📍 <strong>{biensParId.get(bienChoisi)!.libelle}</strong> : position relevée à l’inventaire le{' '}
+              {dateCourte(biensParId.get(bienChoisi)!.releveLe)}
+              {biensParId.get(bienChoisi)!.precisionMetres != null &&
+                ` (± ${Math.round(biensParId.get(bienChoisi)!.precisionMetres!)} m)`}
+              .
+            </p>
+          )}
           {!resultats &&
             point?.lieux.map((l) => (
               <div key={l.id}>

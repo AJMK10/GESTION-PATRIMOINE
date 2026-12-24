@@ -22482,6 +22482,32 @@ components:
           items: { $ref: "#/components/schemas/LieuCarte" }
         biensSansLieu: { type: integer }
         pays: { type: string, description: Code du pays servant a centrer une carte encore vide. }
+        biensPositionnes:
+          type: array
+          description: Biens montres a leur propre position GPS (relevee a l'inventaire, dans leur lieu actuel).
+          items: { $ref: "#/components/schemas/BienPositionne" }
+    PositionGpsBien:
+      type: object
+      description: Position GPS propre au bien, relevee au scan d'inventaire.
+      required: [latitude, longitude, releveLe, source]
+      properties:
+        latitude: { type: number }
+        longitude: { type: number }
+        precisionMetres: { type: [number, "null"] }
+        releveLe: { type: string, format: date-time }
+        source: { type: string, enum: [INVENTAIRE] }
+    BienPositionne:
+      type: object
+      required: [id, codeBien, libelle, latitude, longitude, releveLe]
+      properties:
+        id: { type: string, format: uuid }
+        codeBien: { type: string }
+        libelle: { type: string }
+        localisationId: { type: [string, "null"], format: uuid }
+        latitude: { type: number }
+        longitude: { type: number }
+        precisionMetres: { type: [number, "null"] }
+        releveLe: { type: string, format: date-time }
     BienAjoute:
       type: object
       required: [id, codeBien, libelle, valeurOrigine, aValoriser]
@@ -22509,6 +22535,11 @@ components:
         - valeurOrigine
         - version
       properties:
+        position:
+          description: Position GPS propre au bien (absente si jamais relevee, ou si le bien a change de lieu depuis)
+          oneOf:
+            - $ref: "#/components/schemas/PositionGpsBien"
+            - type: "null"
         id:
           type: string
           format: uuid
@@ -23667,6 +23698,12 @@ components:
           type:
             - number
             - "null"
+        precisionMetres:
+          type:
+            - number
+            - "null"
+          minimum: 0
+          description: Précision de la position GPS relevée au scan, en mètres
         horodatage:
           type: string
           format: date-time

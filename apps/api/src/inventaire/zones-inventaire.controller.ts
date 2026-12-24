@@ -118,6 +118,7 @@ function lot(corps: unknown): LotSynchronisation {
           : {}),
         ...(typeof c['observation'] === 'string' ? { observation: c['observation'] } : {}),
         ...(Array.isArray(c['photoIds']) ? { photoIds: photosAnnoncees(c['photoIds']) } : {}),
+        ...positionRelevee(c),
       };
     }),
     ...(typeof corps['numeroComptage'] === 'number' ? { numeroComptage: corps['numeroComptage'] } : {}),
@@ -145,4 +146,29 @@ function lot(corps: unknown): LotSynchronisation {
 function photosAnnoncees(valeur: unknown[]): string[] {
   if (valeur.length > 3) throw new ErreurMetier('REQUETE_INVALIDE', 'Trois photos au plus par constat.');
   return [...new Set(valeur.map((v) => uuid(v, 'constat.photoIds')))];
+}
+
+/**
+ * Position GPS relevée au scan : gardée seulement si elle est plausible. Une position douteuse est
+ * ignorée sans refuser le constat (le comptage compte plus que la position).
+ */
+function positionRelevee(c: Record<string, unknown>): {
+  latitude?: number;
+  longitude?: number;
+  precisionMetres?: number | null;
+} {
+  const lat = c['latitude'];
+  const lon = c['longitude'];
+  if (typeof lat !== 'number' || typeof lon !== 'number') return {};
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return {};
+  if (lat === 0 && lon === 0) return {};
+  const precision = c['precisionMetres'];
+  return {
+    latitude: lat,
+    longitude: lon,
+    precisionMetres:
+      typeof precision === 'number' && Number.isFinite(precision) && precision >= 0
+        ? Math.min(precision, 9_999_999)
+        : null,
+  };
 }

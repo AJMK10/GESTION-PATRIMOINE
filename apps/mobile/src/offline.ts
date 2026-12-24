@@ -20,6 +20,10 @@ export type ConstatLocal = {
   observation?: string;
   horodatage: string;
   numeroComptage: number;
+  /** Position GPS du téléphone au moment du scan (absente si refusée ou introuvable). */
+  latitude?: number;
+  longitude?: number;
+  precisionMetres?: number;
   /** Photo prise pendant le comptage : identifiant choisi ici, annoncé dans le constat. */
   photoId?: string;
   /** Photo à envoyer (JPEG 1600 px) ; effacée une fois envoyée, pour garder de la place. */

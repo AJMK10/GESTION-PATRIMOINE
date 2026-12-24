@@ -244,6 +244,13 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
   /** Constat dont on prend la photo (le scanner caméra est mis en pause pendant ce temps). */
   const [prisePhoto, setPrisePhoto] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  /** Dernière position GPS du téléphone, jointe à chaque scan (matrice n° 26). */
+  const positionRef = useRef<{ latitude: number; longitude: number; precision: number; le: number } | null>(
+    null,
+  );
+  const [etatPosition, setEtatPosition] = useState<
+    { etat: 'recherche' } | { etat: 'ok'; precision: number } | { etat: 'refusee' } | { etat: 'absente' }
+  >({ etat: 'recherche' });
   const scanInputRef = useRef<HTMLInputElement | null>(null);
   const enregistrerScanRef = useRef<(code?: string) => Promise<void>>(async () => undefined);
 
@@ -718,6 +725,7 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
       observation: horsFichier ? 'Inconnu / hors fichier' : 'Présent',
       horodatage: new Date().toISOString(),
       numeroComptage: 1,
+      ...positionDuScan(),
       sync: 'pending',
     };
     await ajouterConstat(constat);
@@ -733,6 +741,42 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
   }
 
   enregistrerScanRef.current = enregistrerScan;
+
+  // Position GPS suivie seulement pendant le comptage ; seule celle du moment du scan est gardée.
+  const suivrePosition = connecte && vue === 'scan' && pretACompter;
+  useEffect(() => {
+    if (!suivrePosition) return;
+    if (!('geolocation' in navigator)) {
+      setEtatPosition({ etat: 'absente' });
+      return;
+    }
+    const id = navigator.geolocation.watchPosition(
+      (p) => {
+        positionRef.current = {
+          latitude: p.coords.latitude,
+          longitude: p.coords.longitude,
+          precision: p.coords.accuracy,
+          le: Date.now(),
+        };
+        setEtatPosition({ etat: 'ok', precision: Math.round(p.coords.accuracy) });
+      },
+      (e) => setEtatPosition({ etat: e.code === e.PERMISSION_DENIED ? 'refusee' : 'absente' }),
+      { enableHighAccuracy: true, maximumAge: 30_000, timeout: 60_000 },
+    );
+    return () => navigator.geolocation.clearWatch(id);
+  }, [suivrePosition]);
+
+  /** Position à joindre au scan : seulement si elle date de moins de 2 minutes. */
+  function positionDuScan(): Pick<ConstatLocal, 'latitude' | 'longitude' | 'precisionMetres'> {
+    const p = positionRef.current;
+    if (!p || Date.now() - p.le > 120_000) return {};
+    const arrondi = (n: number) => Math.round(n * 1e6) / 1e6;
+    return {
+      latitude: arrondi(p.latitude),
+      longitude: arrondi(p.longitude),
+      precisionMetres: Math.round(p.precision),
+    };
+  }
 
   // Appareil photo fermé sans photo : le scanner reprend.
   useEffect(() => {
@@ -859,6 +903,9 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
               : {}),
             ...(c.observation ? { observation: c.observation } : {}),
             ...(c.photoId ? { photoIds: [c.photoId] } : {}),
+            ...(c.latitude !== undefined && c.longitude !== undefined
+              ? { latitude: c.latitude, longitude: c.longitude, precisionMetres: c.precisionMetres ?? null }
+              : {}),
           })),
           // Fiches provisoires pour les vrais inconnus (le serveur rattache aussi les codes connus)
           fichesProvisoires: aEnvoyer
@@ -1581,6 +1628,19 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
                       <small>/{paquet!.biens.length}</small>
                     </span>
                     <span className="compteur-scan-label">comptés</span>
+                    <span
+                      className={`position-scan${etatPosition.etat === 'ok' ? ' ok' : ''}`}
+                      title="La position du téléphone est notée à chaque bien scanné"
+                    >
+                      <span aria-hidden>📍</span>{' '}
+                      {etatPosition.etat === 'ok'
+                        ? `Position ± ${etatPosition.precision} m`
+                        : etatPosition.etat === 'recherche'
+                          ? 'Recherche de la position…'
+                          : etatPosition.etat === 'refusee'
+                            ? 'Position refusée : le comptage continue sans elle'
+                            : 'Position introuvable : le comptage continue sans elle'}
+                    </span>
                   </div>
                   <div className="jauge-barre">
                     <span
@@ -1769,6 +1829,7 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
                     <strong>{c.identifiantEtiquetteScanne ?? 'Sans code'}</strong>
                     <small>
                       {c.observation}
+                      {c.precisionMetres !== undefined ? ` · 📍 ± ${c.precisionMetres} m` : ''}
                       {photoAEnvoyer(c)
                         ? ' · photo à envoyer'
                         : c.photoEtat === 'REFUSEE'

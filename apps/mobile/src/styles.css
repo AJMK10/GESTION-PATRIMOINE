@@ -2094,3 +2094,16 @@ button.bouton-photo.petit {
   font-size: 0.8rem;
   color: var(--rouge);
 }
+
+/* Position GPS notée à chaque scan */
+.position-scan {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--gris);
+}
+
+.position-scan.ok {
+  color: var(--vert);
+}

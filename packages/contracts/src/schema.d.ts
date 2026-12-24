@@ -8910,6 +8910,31 @@ export interface components {
             biensSansLieu: number;
             /** @description Code du pays servant a centrer une carte encore vide. */
             pays?: string;
+            /** @description Biens montres a leur propre position GPS (relevee a l'inventaire, dans leur lieu actuel). */
+            biensPositionnes?: components["schemas"]["BienPositionne"][];
+        };
+        /** @description Position GPS propre au bien, relevee au scan d'inventaire. */
+        PositionGpsBien: {
+            latitude: number;
+            longitude: number;
+            precisionMetres?: number | null;
+            /** Format: date-time */
+            releveLe: string;
+            /** @enum {string} */
+            source: "INVENTAIRE";
+        };
+        BienPositionne: {
+            /** Format: uuid */
+            id: string;
+            codeBien: string;
+            libelle: string;
+            /** Format: uuid */
+            localisationId?: string | null;
+            latitude: number;
+            longitude: number;
+            precisionMetres?: number | null;
+            /** Format: date-time */
+            releveLe: string;
         };
         BienAjoute: {
             /** Format: uuid */
@@ -8921,6 +8946,8 @@ export interface components {
         };
         /** @description Fiche d'un bien (agrégat Bien) */
         Bien: {
+            /** @description Position GPS propre au bien (absente si jamais relevee, ou si le bien a change de lieu depuis) */
+            position?: components["schemas"]["PositionGpsBien"] | null;
             /** Format: uuid */
             readonly id: string;
             /** Format: uuid */
@@ -9523,6 +9550,8 @@ export interface components {
             observation?: string;
             latitude?: number | null;
             longitude?: number | null;
+            /** @description Précision de la position GPS relevée au scan, en mètres */
+            precisionMetres?: number | null;
             /**
              * Format: date-time
              * @description Horodatage terminal

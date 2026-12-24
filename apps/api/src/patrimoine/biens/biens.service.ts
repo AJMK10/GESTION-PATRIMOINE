@@ -1472,7 +1472,30 @@ export class BiensService {
       `SELECT date_fin::text, conditions FROM patrimoine.garantie WHERE bien_id = $1 ORDER BY date_fin DESC LIMIT 1`,
       [id],
     );
+    // Position relevée au scan d'inventaire, valable tant que le bien est resté dans ce lieu.
+    const position = await client.query<{
+      latitude: number;
+      longitude: number;
+      precision_m: string | null;
+      releve_le: Date;
+    }>(
+      `SELECT p.latitude::float8 AS latitude, p.longitude::float8 AS longitude,
+              p.precision_m::text AS precision_m, p.releve_le
+       FROM patrimoine.position_bien p
+       WHERE p.entite_id = $1 AND p.bien_id = $2 AND p.localisation_id IS NOT DISTINCT FROM $3::uuid`,
+      [entiteId, id, row.localisation_id],
+    );
+    const gps = position.rows[0];
     return {
+      position: gps
+        ? {
+            latitude: gps.latitude,
+            longitude: gps.longitude,
+            precisionMetres: gps.precision_m === null ? null : Number(gps.precision_m),
+            releveLe: gps.releve_le.toISOString(),
+            source: 'INVENTAIRE' as const,
+          }
+        : null,
       id: row.id,
       entiteId: row.entite_id,
       codeBien: row.code_bien,

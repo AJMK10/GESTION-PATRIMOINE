@@ -61,7 +61,19 @@ describe('Photo pendant le comptage', () => {
     base = `http://127.0.0.1:${adresse.port}`;
   }, 60_000);
 
+  /** Campagnes d'essai annulées à la fin : elles n'encombrent pas les missions du téléphone. */
+  const campagnesEssai: string[] = [];
+
   afterAll(async () => {
+    if (campagnesEssai.length > 0) {
+      await avecAdmin((db) =>
+        db.query(
+          `UPDATE inventaire.campagne SET statut = 'ANNULEE', motif_annulation = 'Essai automatique terminé'
+           WHERE id = ANY ($1::uuid[])`,
+          [campagnesEssai],
+        ),
+      );
+    }
     await application?.close();
   });
 
@@ -143,6 +155,7 @@ describe('Photo pendant le comptage', () => {
     // L'ouverture exige que tous les biens de l'organisation soient étiquetés (essayé ailleurs) :
     // la campagne d'essai est ouverte directement.
     // Ouverte par une autre personne que celle qui l'a lancée (séparation des tâches).
+    campagnesEssai.push(campagne.id);
     await avecAdmin((db) =>
       db.query(
         `UPDATE inventaire.campagne c

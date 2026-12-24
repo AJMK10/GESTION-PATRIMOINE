@@ -1956,6 +1956,35 @@ export function Biens({
                     </dd>
                   </div>
                   <div>
+                    <dt>Position GPS</dt>
+                    <dd>
+                      {selection.position ? (
+                        <>
+                          Relevée à l’inventaire le{' '}
+                          {new Date(selection.position.releveLe).toLocaleDateString('fr-FR')}
+                          {selection.position.precisionMetres != null &&
+                            ` (précision ± ${Math.round(selection.position.precisionMetres)} m)`}
+                          {onNaviguer && selection.statut !== 'SORTI' && (
+                            <>
+                              {' · '}
+                              <button
+                                type="button"
+                                className="lien"
+                                onClick={() => onNaviguer('carte', { bienId: selection.id })}
+                              >
+                                Voir sur la carte
+                              </button>
+                            </>
+                          )}
+                        </>
+                      ) : (
+                        <span className="etat">
+                          Pas encore relevée : elle le sera au prochain scan d’inventaire avec le téléphone.
+                        </span>
+                      )}
+                    </dd>
+                  </div>
+                  <div>
                     <dt>Structure</dt>
                     <dd>{selection.structure?.libelle ?? selection.structure?.code ?? '—'}</dd>
                   </div>

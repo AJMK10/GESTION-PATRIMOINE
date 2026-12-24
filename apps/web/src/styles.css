@@ -11790,3 +11790,42 @@ span.photo-agrandie-image {
 .photo-agrandie figcaption code {
   color: #fff;
 }
+
+/* Carte : bien montré à sa propre position GPS (relevée à l'inventaire) */
+.carte-bien span {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--sigp-success);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 45%);
+}
+
+.carte-bien.choisi span {
+  background: var(--sigp-navy);
+  outline: 3px solid var(--sigp-success);
+}
+
+.carte-legende-bien,
+.carte-legende-lieu {
+  display: inline-block;
+  width: 0.8rem;
+  height: 0.8rem;
+  vertical-align: -0.1rem;
+  border-radius: 50%;
+  background: var(--sigp-success);
+}
+
+.carte-legende-lieu {
+  border-radius: 50% 50% 50% 0;
+  background: var(--sigp-primary-hover);
+}
+
+.carte-position-bien {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  background: rgb(28 187 140 / 10%);
+  font-size: 0.88rem;
+}
