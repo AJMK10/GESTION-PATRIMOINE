@@ -84,6 +84,8 @@ jobs:
         env:
           CI: true
           DATABASE_URL: postgres://sigp_api:sigp_api_dev@localhost:5432/sigp
+          # Préparation des données propres aux essais (test/donnees-essai.ts).
+          DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5432/sigp
           VALKEY_URL: redis://localhost:6379
           OIDC_EMETTEUR: http://localhost:8080/realms/sigp
           OIDC_CLIENT_ID: sigp-web
