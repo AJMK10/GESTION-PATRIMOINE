@@ -23,6 +23,7 @@ import { Contrats } from './contrats.js';
 import { DeclarationsPerte } from './declarations-perte.js';
 import { Declarer } from './declarer.js';
 import { DeplacerBien } from './deplacer-bien.js';
+import { ReglageMiseAJour } from './reglage-mise-a-jour.js';
 import { ReglageValidation } from './reglage-validation.js';
 import { Tutoriel } from './tutoriel.js';
 import { ecrireAffichageDetaille, estSimpleUtilisateur, lireAffichageDetaille } from './mode-affichage.js';
@@ -1162,6 +1163,7 @@ export function Application() {
                 {peutReglerValidation && !particulier && (
                   <ReglageValidation key={entiteId} entiteId={entiteId} />
                 )}
+                <ReglageMiseAJour />
                 {!particulier && (
                   <label className="simple-case">
                     <input

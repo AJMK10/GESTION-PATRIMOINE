@@ -2,6 +2,15 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.24-2",
+      "obligatoire": false,
+      "titre": "Rechercher une mise à jour vous-même",
+      "points": [
+        "Dans Réglages, la carte « Mise à jour de SIGP » montre votre version et vérifie s’il en existe une plus récente.",
+        "Sur le téléphone : onglet « Compte », section « Application », « Rechercher une mise à jour »."
+      ]
+    },
+    {
       "version": "2026.12.24-1",
       "obligatoire": false,
       "titre": "Amortissements conformes et accueil à votre goût",

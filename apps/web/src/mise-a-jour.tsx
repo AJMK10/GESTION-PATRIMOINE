@@ -24,6 +24,48 @@ const CLE_MAJ_FAITE = 'sigp-maj-faite';
 /** Fréquence à laquelle on demande au serveur s'il existe une nouvelle version. */
 const INTERVALLE_VERIFICATION_MS = 15 * 60 * 1000;
 
+/** Demande au bandeau d'ouvrir « Voir ce qui change » (recherche lancée depuis les Réglages). */
+const EVENEMENT_VOIR_MAJ = 'sigp:voir-mise-a-jour';
+
+/** Version de SIGP en cours d'utilisation sur cet appareil. */
+export const VERSION_SIGP = VERSION;
+
+export type ResultatRecherche = 'disponible' | 'a-jour' | 'impossible';
+
+/**
+ * Recherche à la demande (bouton des Réglages), en plus de la vérification automatique : si une
+ * version plus récente existe, elle est téléchargée et la fenêtre « Voir ce qui change » s'ouvre.
+ */
+export async function rechercherMiseAJour(): Promise<ResultatRecherche> {
+  if (!('serviceWorker' in navigator) || import.meta.env.DEV) return 'impossible';
+  const reg = await navigator.serviceWorker.getRegistration();
+  if (!reg) return 'impossible';
+  if (!reg.waiting) {
+    try {
+      await reg.update();
+    } catch {
+      return 'impossible';
+    }
+    const installation = reg.installing;
+    if (installation) {
+      await new Promise<void>((fini) => {
+        installation.addEventListener('statechange', () => {
+          if (installation.state !== 'installing') fini();
+        });
+        window.setTimeout(fini, 30_000);
+      });
+    }
+  }
+  if (!reg.waiting) {
+    // Page ouverte sans copie locale (première visite) : une version plus récente s'est installée
+    // directement ; la page affichée reste l'ancienne tant qu'elle n'est pas rechargée.
+    const derniere = (await lireJournal())?.versions[0]?.version;
+    if (!derniere || derniere === VERSION) return 'a-jour';
+  }
+  window.dispatchEvent(new Event(EVENEMENT_VOIR_MAJ));
+  return 'disponible';
+}
+
 /** Droits de la personne connectée (null : pas connectée ou droits illisibles). */
 export type ChargeurPermissions = () => Promise<string[] | null>;
 
@@ -95,6 +137,16 @@ export function MiseAJour({ chargerPermissions }: { chargerPermissions: Chargeur
       navigator.serviceWorker.removeEventListener('controllerchange', surChangement);
       if (minuterie) window.clearInterval(minuterie);
     };
+  }, []);
+
+  // Recherche lancée depuis les Réglages : montrer tout de suite ce qui change.
+  useEffect(() => {
+    const voir = () => {
+      setDisponible(true);
+      setDetails(true);
+    };
+    window.addEventListener(EVENEMENT_VOIR_MAJ, voir);
+    return () => window.removeEventListener(EVENEMENT_VOIR_MAJ, voir);
   }, []);
 
   // Correctif obligatoire : compte à rebours de dix minutes, puis mise à jour d'office.
@@ -234,7 +286,7 @@ export function MiseAJour({ chargerPermissions }: { chargerPermissions: Chargeur
       {disponible && details && !progression && (
         <AvantMiseAJour
           versionCible={apercu?.versionCible ?? ''}
-          nouveautes={apercu?.nouveautes ?? []}
+          nouveautes={apercu?.nouveautes ?? null}
           resteObligatoire={echeance !== null ? compteARebours(echeance - maintenant) : null}
           onPlusTard={() => setDetails(false)}
           onMettreAJour={() => void lancer()}
@@ -254,7 +306,8 @@ function AvantMiseAJour({
   onMettreAJour,
 }: {
   versionCible: string;
-  nouveautes: NouveauteVisible[];
+  /** null : nouveautés en cours de chargement. */
+  nouveautes: NouveauteVisible[] | null;
   resteObligatoire: string | null;
   onPlusTard: () => void;
   onMettreAJour: () => void;
@@ -286,7 +339,9 @@ function AvantMiseAJour({
             <strong>{versionCible}</strong>.
           </p>
         )}
-        {nouveautes.length > 0 ? (
+        {nouveautes === null ? (
+          <p className="maj-terminee-sous">Chargement des nouveautés…</p>
+        ) : nouveautes.length > 0 ? (
           <>
             <p className="maj-terminee-sous">Ce qui change pour vous :</p>
             {nouveautes.map((v) => (

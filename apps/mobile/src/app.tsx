@@ -4,6 +4,7 @@ import { BandeauAbonnement } from './bandeau-abonnement.js';
 import { bipScanDoublon, bipScanOk } from './bip-scan.js';
 import { CameraScan } from './camera-scan.js';
 import { codeDepuisScan } from './lien-signalement.js';
+import { rechercherMiseAJour, VERSION_SIGP, type ResultatRecherche } from './mise-a-jour.js';
 import {
   ajouterConstat,
   chercherBien,
@@ -211,6 +212,7 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
   const [constats, setConstats] = useState<ConstatLocal[]>([]);
   const [scan, setScan] = useState('');
   const [message, setMessage] = useState<string | null>(null);
+  const [rechercheMaj, setRechercheMaj] = useState(false);
   const [enLigne, setEnLigne] = useState(navigator.onLine);
   const [connecte, setConnecte] = useState(() => Boolean(jetonCourant()));
   const [moi, setMoi] = useState<ProfilMoi | null>(null);
@@ -1352,6 +1354,32 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
                 <span className="option-texte">
                   Actualiser les campagnes
                   <small>Récupérer les dernières zones ouvertes</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={rechercheMaj}
+                onClick={() => {
+                  setRechercheMaj(true);
+                  void rechercherMiseAJour()
+                    .catch((): ResultatRecherche => 'impossible')
+                    .then((r) => {
+                      setRechercheMaj(false);
+                      if (r === 'a-jour') setMessage('Vous avez la dernière version de SIGP.');
+                      if (r === 'impossible')
+                        setMessage('Vérification impossible : vérifiez votre connexion, puis réessayez.');
+                    });
+                }}
+              >
+                <span className="option-icone" aria-hidden>
+                  <svg viewBox="0 0 24 24">
+                    <path d="M12 3v12M7 8l5-5 5 5" />
+                    <path d="M5 21h14" />
+                  </svg>
+                </span>
+                <span className="option-texte">
+                  {rechercheMaj ? 'Recherche d’une mise à jour…' : 'Rechercher une mise à jour'}
+                  <small>Version installée : {VERSION_SIGP}</small>
                 </span>
               </button>
               <a href={URL_ESPACE_WEB} target="_blank" rel="noreferrer">
