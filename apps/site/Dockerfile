@@ -20,10 +20,22 @@ ARG VITE_EDITEUR_HEBERGEUR
 ARG VITE_EDITEUR_DECLARATION_ARTCI
 RUN pnpm --filter @sigp/site run build
 
+# Agent SIGP pour Windows (apps/agent-windows), proposé en téléchargement sur la page #/agent.
+FROM golang:1.24-alpine AS agent
+WORKDIR /src
+COPY apps/agent-windows/ .
+ARG VERSION_AGENT=1.0.0
+RUN CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
+      -ldflags "-s -w -X main.version=${VERSION_AGENT}" -o /out/sigp-agent.exe . \
+ && CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath \
+      -ldflags "-s -w -X main.version=${VERSION_AGENT}" -o /out/sigp-agent-arm64.exe . \
+ && cd /out && sha256sum sigp-agent.exe sigp-agent-arm64.exe > SHA256SUMS.txt
+
 FROM nginx:1.28-alpine
 # Voir apps/web/Dockerfile : même mécanisme pour joindre l'API (nom privé en local, URL publique
 # sur Render car l'API, en plan gratuit, n'accepte pas les appels entrants du réseau privé).
 ENV API_URL=http://api:3300
 COPY infra/nginx/site.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/apps/site/dist /usr/share/nginx/html
+COPY --from=agent /out/ /usr/share/nginx/html/telechargements/
 EXPOSE 80

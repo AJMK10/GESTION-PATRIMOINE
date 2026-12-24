@@ -31,6 +31,16 @@ server {
         add_header Cache-Control "public, immutable";
     }
 
+    # Agent SIGP pour Windows : toujours la dernière version, jamais une page à la place.
+    # (add_header dans un bloc location remplace ceux du serveur : on les répète.)
+    location /telechargements/ {
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy strict-origin-when-cross-origin always;
+        add_header X-Frame-Options DENY always;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri =404;
+    }
+
     location / {
         try_files $uri $uri/ /index.html;
     }

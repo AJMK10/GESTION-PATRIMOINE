@@ -11,6 +11,7 @@ import {
   type ResultatInscription,
   URL_APPLICATION,
 } from './api.js';
+import { PageAgent } from './agent.js';
 import { CadreConnexion } from './cadre-connexion.js';
 import { type PageLegale, PageLegaleVue } from './legal.js';
 import { PageMobile, SectionMobile } from './mobile.js';
@@ -18,7 +19,15 @@ import { ChiffresCles, CircuitDonnee, CommentCaMarche, delai, useApparitions } f
 import { BandeauPhoto, BandesPhotos, HeroDiaporama, Nouveautes, PourQui } from './photos.js';
 
 type Page =
-  'accueil' | 'fonctionnalites' | 'mobile' | 'tarifs' | 'inscription' | 'demo' | 'activation' | PageLegale;
+  | 'accueil'
+  | 'fonctionnalites'
+  | 'mobile'
+  | 'agent'
+  | 'tarifs'
+  | 'inscription'
+  | 'demo'
+  | 'activation'
+  | PageLegale;
 type Periodicite = 'MENSUELLE' | 'ANNUELLE';
 
 /** Routage par ancre : #/tarifs, #/inscription?offre=PROFESSIONNEL… */
@@ -27,6 +36,7 @@ function lireRoute(): { page: Page; params: URLSearchParams } {
   const pages: Page[] = [
     'fonctionnalites',
     'mobile',
+    'agent',
     'tarifs',
     'inscription',
     'demo',
@@ -78,6 +88,7 @@ export function Site() {
         {route.page === 'accueil' && <Accueil offres={offres} />}
         {route.page === 'fonctionnalites' && <Fonctionnalites />}
         {route.page === 'mobile' && <PageMobile />}
+        {route.page === 'agent' && <PageAgent />}
         {route.page === 'tarifs' && <Tarifs offres={offres} erreur={erreurOffres} />}
         {route.page === 'inscription' && (
           <Inscription
@@ -130,6 +141,7 @@ function EnTete({ page }: { page: Page }) {
   const liens: Array<[Page, string]> = [
     ['fonctionnalites', 'Fonctionnalités'],
     ['mobile', 'Application mobile'],
+    ['agent', 'Agent SIGP'],
     ['tarifs', 'Tarifs'],
     ['demo', 'Démo'],
   ];
@@ -1539,6 +1551,7 @@ function PiedDePage() {
         <div>
           <h4>Produit</h4>
           <a href="#/fonctionnalites">Fonctionnalités</a>
+          <a href="#/agent">Télécharger l’agent SIGP</a>
           <a href="#/tarifs">Tarifs</a>
           <a href="#/inscription">Essai gratuit</a>
         </div>
