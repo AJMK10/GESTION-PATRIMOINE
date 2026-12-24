@@ -57,6 +57,7 @@ const MODULES: Record<string, string> = {
   immobilisation_en_cours: 'Achats en cours',
   operation_valorisation: 'Valorisation',
   abonnement: 'Abonnement',
+  passation_service: 'Passation de service',
 };
 
 const CATEGORIES: { cle: CouleurNotif | 'toutes'; libelle: string }[] = [

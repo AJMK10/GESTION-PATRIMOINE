@@ -37,6 +37,8 @@ export const MODULE_PAR_OBJET: Readonly<Record<string, string>> = {
   consolidation: 'CONSOLIDATION',
   // Clés d'accès à l'API pour les logiciels tiers
   'cle-api': 'API_BI',
+  // Passation de service entre comptables-matières (EF-PUB-02)
+  passation: 'COMPTABILITE_MATIERES',
 };
 
 /** Droits précis rattachés à un module (l'objet restant au socle pour ses autres actions). */

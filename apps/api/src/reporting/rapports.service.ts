@@ -757,28 +757,40 @@ export class RapportsService {
         code_bien: string | null;
         libelle: string | null;
         quantite: string;
+        comptable: string | null;
       }>(
-        `(
-           SELECT pe.valide_le::date AS date_mvt, 'ENTREE'::text AS type_mvt, pe.numero,
-                  b.code_bien, b.libelle, '1'::text AS quantite
-           FROM acquisition.piece_entree pe
-           JOIN patrimoine.bien b ON b.piece_entree_id = pe.id
-           WHERE pe.entite_id = $1 AND pe.statut = 'VALIDEE'
-         )
-         UNION ALL
-         (
-           SELECT es.valide_le::date, 'SORTIE', es.numero, b.code_bien, b.libelle, '1'
-           FROM sortie.execution_sortie es
-           JOIN sortie.ligne_execution_sortie les ON les.execution_id = es.id AND les.type_plan = 'COMPTABLE'
-           JOIN patrimoine.bien b ON b.id = les.bien_id
-           WHERE es.entite_id = $1 AND es.statut = 'VALIDEE'
-         )
+        // RG-CMAT-03 : chaque mouvement porte le comptable-matières en poste à sa date (le jour
+        // d'une passation, c'est le comptable entrant).
+        `SELECT m.*,
+                (SELECT a.prenoms || ' ' || a.nom
+                 FROM inventaire.comptable_matieres cm JOIN referentiel.agent a ON a.id = cm.agent_id
+                 WHERE cm.entite_id = $1 AND m.date_mvt IS NOT NULL
+                   AND cm.date_prise_fonction <= m.date_mvt
+                   AND (cm.date_cessation IS NULL OR cm.date_cessation > m.date_mvt)
+                 ORDER BY cm.date_prise_fonction DESC LIMIT 1) AS comptable
+         FROM (
+           (
+             SELECT pe.valide_le::date AS date_mvt, 'ENTREE'::text AS type_mvt, pe.numero,
+                    b.code_bien, b.libelle, '1'::text AS quantite
+             FROM acquisition.piece_entree pe
+             JOIN patrimoine.bien b ON b.piece_entree_id = pe.id
+             WHERE pe.entite_id = $1 AND pe.statut = 'VALIDEE'
+           )
+           UNION ALL
+           (
+             SELECT es.valide_le::date, 'SORTIE', es.numero, b.code_bien, b.libelle, '1'
+             FROM sortie.execution_sortie es
+             JOIN sortie.ligne_execution_sortie les ON les.execution_id = es.id AND les.type_plan = 'COMPTABLE'
+             JOIN patrimoine.bien b ON b.id = les.bien_id
+             WHERE es.entite_id = $1 AND es.statut = 'VALIDEE'
+           )
+         ) m
          ORDER BY 1 NULLS LAST, 2, 4
          LIMIT 20000`,
         [entiteId],
       );
       const lignes = [
-        'date;type;numero_piece;code_bien;libelle;quantite',
+        'date;type;numero_piece;code_bien;libelle;quantite;comptable_matieres',
         ...rows.rows.map((r) =>
           [
             csv(r.date_mvt instanceof Date ? r.date_mvt.toISOString().slice(0, 10) : ''),
@@ -787,6 +799,7 @@ export class RapportsService {
             csv(r.code_bien ?? ''),
             csv(r.libelle ?? ''),
             csv(r.quantite),
+            csv(r.comptable ?? ''),
           ].join(';'),
         ),
       ];
@@ -830,8 +843,21 @@ export class RapportsService {
          ORDER BY categorie NULLS LAST`,
         [entiteId, debut, fin],
       );
+      // RG-CMAT-03 : comptables-matières en poste pendant l'exercice, avec leurs périodes.
+      const comptables = await client.query<{ texte: string }>(
+        `SELECT string_agg(
+                  a.prenoms || ' ' || a.nom || ' (du '
+                    || to_char(greatest(cm.date_prise_fonction, $2::date), 'DD/MM/YYYY') || ' au '
+                    || to_char(least(coalesce(cm.date_cessation, $3::date), $3::date), 'DD/MM/YYYY') || ')',
+                  ' puis ' ORDER BY cm.date_prise_fonction) AS texte
+         FROM inventaire.comptable_matieres cm JOIN referentiel.agent a ON a.id = cm.agent_id
+         WHERE cm.entite_id = $1 AND cm.date_prise_fonction <= $3::date
+           AND (cm.date_cessation IS NULL OR cm.date_cessation > $2::date)`,
+        [entiteId, debut, fin],
+      );
+      const nomsComptables = comptables.rows[0]?.texte ?? '';
       const lignes = [
-        'categorie;existant_debut;entrees;sorties;existant_fin;exercice',
+        'categorie;existant_debut;entrees;sorties;existant_fin;exercice;comptables_matieres',
         ...rows.rows.map((r) =>
           [
             csv(r.categorie ?? 'SANS_CATEGORIE'),
@@ -840,6 +866,7 @@ export class RapportsService {
             csv(r.sorties),
             csv(r.existant_fin),
             csv(String(exercice)),
+            csv(nomsComptables),
           ].join(';'),
         ),
       ];

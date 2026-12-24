@@ -32,6 +32,7 @@ export const RUBRIQUES: Rubriques = {
       pages: [
         ['valorisation', 'Changer la valeur ou la durée d’un bien'],
         ['schema-comptable', 'Le numéro de compte de chaque opération'],
+        ['passations', 'Changer de comptable-matières'],
       ],
     },
   ],

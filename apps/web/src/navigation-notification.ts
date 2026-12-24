@@ -17,6 +17,10 @@ export async function ciblerNotification(
 
   if (type === 'signalement') return { vue: 'assistance' };
 
+  if (type === 'passation_service' && id) {
+    return { vue: 'passations', filtres: { passationId: id } };
+  }
+
   if (type === 'piece_entree' && id) {
     return { vue: 'pieces-entree', filtres: { pieceId: id } };
   }

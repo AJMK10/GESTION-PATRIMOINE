@@ -2,6 +2,26 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.24-6",
+      "obligatoire": false,
+      "titre": "Passation de service entre comptables-matières",
+      "points": [
+        {
+          "texte": "Nouvelle page « Passation de service » (Comptabilité › De temps en temps) : SIGP garde la trace du comptable-matières en poste et de chaque relève.",
+          "permissions": ["passation:lire"]
+        },
+        {
+          "texte": "Pour changer de comptable : SIGP crée l’inventaire contradictoire, établit le bilan (biens conformes, manquants…), recueille les réserves, fait signer les deux comptables puis approuver par l’autorité.",
+          "permissions": ["passation:gerer", "passation:valider"]
+        },
+        {
+          "texte": "Le procès-verbal approuvé est figé et imprimable. Le livre-journal (E14) et le compte de gestion (E15) indiquent désormais le comptable-matières en poste.",
+          "permissions": ["passation:lire"]
+        },
+        "Comptable sortant ou entrant : vous êtes prévenu quand le procès-verbal attend votre signature, et vous le signez depuis la notification."
+      ]
+    },
+    {
       "version": "2026.12.24-5",
       "obligatoire": false,
       "titre": "Relier un autre logiciel à SIGP",

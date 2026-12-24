@@ -11905,3 +11905,125 @@ span.photo-agrandie-image {
   font-size: 0.85rem;
   letter-spacing: 0.02em;
 }
+
+/* Passation de service entre comptables-matières */
+.passation-en-poste {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  align-items: center;
+}
+.passation-historique {
+  margin-top: 0.75rem;
+}
+.passation-detail .ak-card-header h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.passation-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.passation-etape {
+  border-left: 3px solid var(--bordure, #d8dee6);
+  padding: 0.25rem 0 0.75rem 1rem;
+  margin-bottom: 0.75rem;
+}
+.passation-etape h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1rem;
+  margin: 0 0 0.4rem;
+}
+.passation-etape-numero {
+  display: inline-grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  background: #e8ecf1;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.passation-etape-actif {
+  border-left-color: #2f6fb3;
+}
+.passation-etape-actif .passation-etape-numero {
+  background: #2f6fb3;
+  color: #fff;
+}
+.passation-etape-fait {
+  border-left-color: #2e8b57;
+}
+.passation-etape-fait .passation-etape-numero {
+  background: #2e8b57;
+  color: #fff;
+}
+.passation-etape-attente {
+  opacity: 0.75;
+}
+.passation-boutons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.passation-bilan {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+}
+.passation-bilan > div {
+  border: 1px solid #e3e8ee;
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+}
+.passation-bilan dt {
+  font-size: 0.8rem;
+  color: #5b6573;
+}
+.passation-bilan dd {
+  margin: 0.15rem 0 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.passation-bilan .passation-alerte {
+  border-color: #e0a100;
+  background: #fff8e6;
+}
+.passation-reserves {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.75rem;
+}
+.passation-reserves li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid #eef1f4;
+}
+.passation-reserve-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr 2fr auto;
+  gap: 0.5rem;
+  align-items: end;
+}
+@media (max-width: 760px) {
+  .passation-reserve-form {
+    grid-template-columns: 1fr;
+  }
+}
+.passation-signatures {
+  margin: 0 0 0.5rem;
+  padding-left: 1.1rem;
+}
+.passation-annuler {
+  margin-top: 0.5rem;
+  color: #b42318;
+}

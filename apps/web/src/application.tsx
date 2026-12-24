@@ -78,6 +78,7 @@ import { EspaceExploitation } from './espace-exploitation.js';
 import { ApplicationMobile } from './application-mobile.js';
 import { BandeauAbonnement } from './bandeau-abonnement.js';
 import { type GroupeAcces } from './mes-acces.js';
+import { Passations } from './passations.js';
 import { Assistant } from './assistant.js';
 import { Profil } from './profil.js';
 import { RechercheGlobale, type PageRecherche } from './recherche-globale.js';
@@ -140,6 +141,7 @@ type Vue =
   | 'consolidation'
   | 'connecteurs-bi'
   | 'cles-api'
+  | 'passations'
   | 'profil'
   | 'notifications'
   | 'utilisateurs'
@@ -223,6 +225,7 @@ const TITRES: Record<Vue, string> = {
   consolidation: 'Vue du groupe',
   'connecteurs-bi': 'Connexion à Metabase',
   'cles-api': 'Clés d’accès à l’API',
+  passations: 'Passation de service',
   profil: 'Mon profil',
   notifications: 'Notifications',
   utilisateurs: 'Comptes et accès',
@@ -788,6 +791,7 @@ export function Application() {
     reprises: peutLireReprises,
     'connecteurs-bi': peutLireUtilisateurs && moduleInclus('API_BI'),
     'cles-api': permissions.includes('cle-api:gerer') && moduleInclus('API_BI'),
+    passations: permissions.includes('passation:lire') && moduleInclus('COMPTABILITE_MATIERES'),
     abonnement: peutVoirAbonnement,
     assistance: true,
     tutoriel: true,
@@ -1318,6 +1322,15 @@ export function Application() {
             <ConsolidationGroupe entiteId={entiteId} />
           ) : vue === 'cles-api' ? (
             <ClesApi entiteId={entiteId} />
+          ) : vue === 'passations' ? (
+            <Passations
+              entiteId={entiteId}
+              peutLire={permissions.includes('passation:lire')}
+              peutGerer={permissions.includes('passation:gerer')}
+              peutValider={permissions.includes('passation:valider')}
+              passationInitiale={filtresVue?.passationId}
+              onOuvrirCampagne={(campagneId) => allerA('campagnes', { campagneId })}
+            />
           ) : vue === 'connecteurs-bi' ? (
             <Exploitation
               entiteId={entiteId}

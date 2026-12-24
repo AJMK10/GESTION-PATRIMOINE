@@ -24,6 +24,7 @@ const OBJETS_INTERDITS: ReadonlySet<string> = new Set([
   'parametre-comptable',
   'parametre-entite',
   'parametre-technique',
+  'passation',
   'portail',
   'profil',
   'reouverture',
