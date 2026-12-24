@@ -396,9 +396,9 @@ export class OperationsValorisationService {
                (id, entite_id, bien_id, type_plan, numero_version, courant, plan_precedent_id, origine,
                 operation_valorisation_id, methode, duree_mois, base_amortissable, valeur_residuelle,
                 cumul_initial, date_debut, date_fin_prevue, convention_prorata, mode_arrondi,
-                statut, motif_version, cree_par, version)
+                statut, motif_version, cree_par, version, unite_oeuvre_id, unites_totales, coefficient_degressif)
              VALUES ($1,$2,$3,$4,$5,true,$6,'OPERATION_VALORISATION',$7,$8,$9,$10::numeric,$11::numeric,
-                     $12::numeric,$13::date,$14::date,$15,$16,'ACTIF',$17,$18,1)`,
+                     $12::numeric,$13::date,$14::date,$15,$16,'ACTIF',$17,$18,1,$19,$20,$21)`,
             [
               randomUUID(),
               entiteId,
@@ -418,6 +418,9 @@ export class OperationsValorisationService {
               p['mode_arrondi'],
               String(o['motif']),
               utilisateurId,
+              p['unite_oeuvre_id'] ?? null,
+              p['unites_totales'] ?? null,
+              p['coefficient_degressif'] ?? null,
             ],
           );
         } else if (typeOp === 'VALORISATION_BIEN_ANCIEN' && nouvelleValeur != null) {

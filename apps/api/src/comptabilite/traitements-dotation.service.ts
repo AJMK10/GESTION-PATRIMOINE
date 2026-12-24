@@ -17,6 +17,7 @@ import { NumerotationService } from '../socle/numerotation/numerotation.service.
 import { jour } from '../socle/jour.js';
 import { dotationDegressive } from './degressif.js';
 import { arrondir, type ConventionProrata, dotationLineaire, type ModeArrondi } from './lineaire.js';
+import { dotationUnitesOeuvre, unitesRestantesDebutPlan } from './unites-oeuvre.js';
 
 /** Traitements de dotation (US-053 T1). */
 @Injectable()
@@ -187,10 +188,12 @@ export class TraitementsDotationService {
           coefficient_degressif: string | null;
           convention_prorata: ConventionProrata | null;
           mode_arrondi: ModeArrondi | null;
+          unites_totales: string | null;
+          origine: string;
         }>(
           `SELECT id, bien_id, base_amortissable::text, valeur_residuelle::text, cumul_initial::text,
                   duree_mois, methode, date_debut, coefficient_degressif::text AS coefficient_degressif,
-                  convention_prorata, mode_arrondi
+                  convention_prorata, mode_arrondi, unites_totales::text, origine
            FROM comptabilite.plan_amortissement
            WHERE entite_id = $1 AND type_plan = $2 AND courant AND statut = 'ACTIF'
              AND methode <> 'NON_AMORTISSABLE'
@@ -220,7 +223,8 @@ export class TraitementsDotationService {
           const nbJours =
             Math.round((per.date_fin.getTime() - per.date_debut.getTime()) / (24 * 3600 * 1000)) + 1;
           for (const plan of plans.rows) {
-            if (!plan.duree_mois || plan.duree_mois <= 0) continue;
+            const parUnites = plan.methode === 'UNITES_OEUVRE';
+            if (!parUnites && (!plan.duree_mois || plan.duree_mois <= 0)) continue;
             if (plan.date_debut > per.date_fin) continue;
             const deja = await client.query<{ cumul: string }>(
               `SELECT coalesce(sum(dotation),0)::text AS cumul
@@ -239,7 +243,7 @@ export class TraitementsDotationService {
             if (plan.methode === 'DEGRESSIF') {
               let coeff = Number(plan.coefficient_degressif ?? 0);
               if (!(coeff > 0)) {
-                const annees = Math.max(1, Math.ceil(plan.duree_mois / 12));
+                const annees = Math.max(1, Math.ceil((plan.duree_mois ?? 12) / 12));
                 const c = await client.query<{ coefficient: string }>(
                   `SELECT coefficient::text FROM comptabilite.coefficient_degressif
                    WHERE entite_id = $1 AND type_plan = $2 AND statut = 'VALIDE'
@@ -272,7 +276,7 @@ export class TraitementsDotationService {
               const rangConnu = rangs.rows[0]?.couvre ? rangs.rows[0].rang : undefined;
               dotationDegressif = dotationDegressive({
                 amortissable: base - residuelle,
-                dureeMois: plan.duree_mois,
+                dureeMois: plan.duree_mois ?? 0,
                 coefficient: coeff,
                 dateDebutPlan,
                 debutExercice: exercice.debut,
@@ -289,6 +293,7 @@ export class TraitementsDotationService {
             // Rattrapage : un mois sauté depuis la dernière dotation est compté dans celle-ci, pour
             // que la charge de l'exercice corresponde au temps réellement écoulé.
             let debutCalcul = perDebut;
+            let derniereFin: string | null = null;
             if (dotationDegressif == null) {
               const derniere = await client.query<{ fin: string | null }>(
                 `SELECT max(date_fin_periode)::text AS fin FROM comptabilite.ligne_amortissement
@@ -297,6 +302,7 @@ export class TraitementsDotationService {
                 [plan.id, perDebut, id],
               );
               const fin = derniere.rows[0]?.fin;
+              derniereFin = fin ?? null;
               if (fin) {
                 const lendemain = new Date(Date.parse(`${fin}T00:00:00Z`) + 24 * 3600 * 1000)
                   .toISOString()
@@ -304,13 +310,26 @@ export class TraitementsDotationService {
                 if (lendemain < debutCalcul) debutCalcul = lendemain;
               }
             }
-            const dotation =
-              dotationDegressif != null
+            const dotation = parUnites
+              ? await dotationParUnites(client, {
+                  bienId: plan.bien_id,
+                  dateDebutPlan: plan.date_debut.toISOString().slice(0, 10),
+                  amortissable: base - residuelle,
+                  cumulInitial: Number(plan.cumul_initial),
+                  unitesTotales: Number(plan.unites_totales ?? 0),
+                  repris: plan.origine === 'REPRISE_INITIALE',
+                  derniereFin,
+                  jusqua: perFin,
+                  restant,
+                  decimales,
+                  mode,
+                })
+              : dotationDegressif != null
                 ? Math.min(arrondir(restant, decimales), arrondir(dotationDegressif, decimales, mode))
                 : dotationLineaire({
                     resteAAmortir: restant,
                     dateDebutPlan: plan.date_debut.toISOString().slice(0, 10),
-                    dureeMois: plan.duree_mois,
+                    dureeMois: plan.duree_mois ?? 0,
                     convention: plan.convention_prorata ?? 'MOIS_ENTIERS',
                     debutPeriode: debutCalcul,
                     finPeriode: perFin,
@@ -544,19 +563,24 @@ export class TraitementsDotationService {
       convention_prorata: ConventionProrata | null;
       mode_arrondi: ModeArrondi | null;
       coefficient_degressif: string | null;
+      unites_totales: string | null;
+      origine: string;
     }>(
       `SELECT id, type_plan, methode, duree_mois, base_amortissable::text, valeur_residuelle::text,
               cumul_initial::text, date_debut::text, convention_prorata, mode_arrondi,
-              coefficient_degressif::text
+              coefficient_degressif::text, unites_totales::text, origine
        FROM comptabilite.plan_amortissement
-       WHERE bien_id = $1 AND courant AND statut = 'ACTIF' AND methode IN ('LINEAIRE','DEGRESSIF')
+       WHERE bien_id = $1 AND courant AND statut = 'ACTIF'
+         AND methode IN ('LINEAIRE','DEGRESSIF','UNITES_OEUVRE')
          AND type_plan IN ('COMPTABLE','FISCAL') AND date_debut <= $2::date
        ORDER BY type_plan`,
       [bienId, dateSortie],
     );
     let totalComptable = 0;
     for (const plan of plans.rows) {
-      if (!plan.duree_mois || plan.duree_mois <= 0) continue;
+      const parUnites = plan.methode === 'UNITES_OEUVRE';
+      if (!parUnites && (!plan.duree_mois || plan.duree_mois <= 0)) continue;
+      const dureeMois = plan.duree_mois ?? 0;
       const deja = await client.query<{ cumul: string; derniere: string | null; dans_exercice: string }>(
         `SELECT coalesce(sum(dotation), 0)::text AS cumul, max(date_fin_periode)::text AS derniere,
                 coalesce(sum(dotation) FILTER (WHERE date_fin_periode >= $2::date), 0)::text AS dans_exercice
@@ -568,16 +592,17 @@ export class TraitementsDotationService {
       if (derniere && derniere >= dateSortie) continue;
       const jourSuivant = (d: string) =>
         new Date(Date.parse(`${d}T00:00:00Z`) + 24 * 3600 * 1000).toISOString().slice(0, 10);
+      // Par unités d'œuvre, tous les relevés depuis le début du plan comptent.
       const debut = derniere
         ? jourSuivant(derniere)
-        : plan.date_debut > periode.ex_debut
+        : parUnites || plan.date_debut > periode.ex_debut
           ? plan.date_debut
           : periode.ex_debut;
       const convention = plan.convention_prorata ?? 'MOIS_ENTIERS';
       const finDuMois = (d: string) =>
         new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0)).toISOString().slice(0, 10);
       const fin =
-        convention === 'MOIS_ENTIERS' && dateSortie !== finDuMois(dateSortie)
+        !parUnites && convention === 'MOIS_ENTIERS' && dateSortie !== finDuMois(dateSortie)
           ? new Date(Date.UTC(Number(dateSortie.slice(0, 4)), Number(dateSortie.slice(5, 7)) - 1, 0))
               .toISOString()
               .slice(0, 10)
@@ -590,16 +615,30 @@ export class TraitementsDotationService {
       if (restant <= 0) continue;
       const mode = plan.mode_arrondi ?? 'DEMI_SUPERIEUR';
       let dotation: number;
-      if (plan.methode === 'DEGRESSIF') {
+      if (parUnites) {
+        dotation = await dotationParUnites(client, {
+          bienId,
+          dateDebutPlan: plan.date_debut,
+          amortissable: base - residuelle,
+          cumulInitial: Number(plan.cumul_initial),
+          unitesTotales: Number(plan.unites_totales ?? 0),
+          repris: plan.origine === 'REPRISE_INITIALE',
+          derniereFin: derniere,
+          jusqua: fin,
+          restant,
+          decimales,
+          mode,
+        });
+      } else if (plan.methode === 'DEGRESSIF') {
         const dansExercice = Number(deja.rows[0]?.dans_exercice ?? 0);
-        const annees = Math.max(1, Math.ceil(plan.duree_mois / 12));
+        const annees = Math.max(1, Math.ceil(dureeMois / 12));
         const coeff = Number(plan.coefficient_degressif ?? 0) || (annees <= 3 ? 1.5 : annees <= 5 ? 2 : 2.5);
         dotation = Math.min(
           restant,
           arrondir(
             dotationDegressive({
               amortissable: base - residuelle,
-              dureeMois: plan.duree_mois,
+              dureeMois,
               coefficient: coeff,
               dateDebutPlan: plan.date_debut,
               debutExercice: periode.ex_debut,
@@ -618,7 +657,7 @@ export class TraitementsDotationService {
         dotation = dotationLineaire({
           resteAAmortir: restant,
           dateDebutPlan: plan.date_debut,
-          dureeMois: plan.duree_mois,
+          dureeMois,
           convention,
           debutPeriode: debut,
           finPeriode: fin,
@@ -806,6 +845,58 @@ export class TraitementsDotationService {
     }
     return nb;
   }
+}
+
+/**
+ * Dotation par unités d'œuvre : unités relevées depuis la dernière dotation du plan (ou depuis le
+ * début du plan) jusqu'à la fin de la période, au taux du plan.
+ */
+async function dotationParUnites(
+  client: PoolClient,
+  p: {
+    bienId: string;
+    dateDebutPlan: string;
+    amortissable: number;
+    cumulInitial: number;
+    unitesTotales: number;
+    repris: boolean;
+    derniereFin: string | null;
+    jusqua: string;
+    restant: number;
+    decimales: number;
+    mode: ModeArrondi;
+  },
+): Promise<number> {
+  if (p.unitesTotales <= 0) return 0;
+  const veille = new Date(Date.parse(`${p.dateDebutPlan}T00:00:00Z`) - 24 * 3600 * 1000)
+    .toISOString()
+    .slice(0, 10);
+  const depuis = p.derniereFin && p.derniereFin > veille ? p.derniereFin : veille;
+  const r = await client.query<{ avant_plan: string; avant_periode: string; periode: string }>(
+    `SELECT coalesce(sum(unites) FILTER (WHERE date_releve < $2::date), 0)::text AS avant_plan,
+            coalesce(sum(unites) FILTER (WHERE date_releve >= $2::date AND date_releve <= $3::date), 0)::text
+              AS avant_periode,
+            coalesce(sum(unites) FILTER (WHERE date_releve > $3::date AND date_releve <= $4::date
+                                          AND date_releve >= $2::date), 0)::text AS periode
+     FROM comptabilite.releve_unite_oeuvre WHERE bien_id = $1`,
+    [p.bienId, p.dateDebutPlan, depuis, p.jusqua],
+  );
+  const l = r.rows[0]!;
+  return dotationUnitesOeuvre({
+    aAmortirDepuisDebutPlan: p.amortissable - p.cumulInitial,
+    unitesRestantesDebutPlan: unitesRestantesDebutPlan({
+      unitesTotales: p.unitesTotales,
+      repris: p.repris,
+      amortissable: p.amortissable,
+      cumulInitial: p.cumulInitial,
+      unitesAvantPlan: Number(l.avant_plan),
+    }),
+    unitesAvantPeriode: Number(l.avant_periode),
+    unitesPeriode: Number(l.periode),
+    resteAAmortir: p.restant,
+    decimales: p.decimales,
+    mode: p.mode,
+  });
 }
 
 type PeriodeCible = {

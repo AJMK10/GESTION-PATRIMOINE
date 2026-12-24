@@ -30696,7 +30696,11 @@ components:
               description: Issu de la table validée (Q-05)
         uniteOeuvre:
           type: string
-          description: km, heures… (méthode UNITES_OEUVRE)
+          description: "Code de l'unité d'œuvre (KM, HEURE, CYCLE, UNITE), méthode UNITES_OEUVRE"
+        unitesTotales:
+          type: string
+          pattern: "^\\d{1,15}(\\.\\d{1,3})?$"
+          description: "Unités attendues sur la vie d'un bien (ex. 300000 km), méthode UNITES_OEUVRE (V084)"
         dateEffet:
           type: string
           format: date

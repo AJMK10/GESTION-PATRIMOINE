@@ -13131,8 +13131,10 @@ export interface components {
                 /** @description Issu de la table validée (Q-05) */
                 coefficientDegressif?: components["schemas"]["Taux"];
             };
-            /** @description km, heures… (méthode UNITES_OEUVRE) */
+            /** @description Code de l'unité d'œuvre (KM, HEURE, CYCLE, UNITE), méthode UNITES_OEUVRE */
             uniteOeuvre?: string;
+            /** @description Unités attendues sur la vie d'un bien (ex. 300000 km), méthode UNITES_OEUVRE (V084) */
+            unitesTotales?: string;
             /**
              * Format: date
              * @description Sans effet rétroactif (RG-REF-01)

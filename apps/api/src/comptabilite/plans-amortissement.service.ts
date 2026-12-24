@@ -126,17 +126,28 @@ export class PlansAmortissementService {
       if (typePlan !== 'COMPTABLE' && typePlan !== 'FISCAL') continue;
       let methode = 'LINEAIRE';
       let duree: number | null = 36;
+      let uniteOeuvreId: string | null = null;
+      let unitesTotales: string | null = null;
       if (paramCat.rows[0]) {
-        const planCat = await client.query<{ methode: string; duree_mois: number | null }>(
-          `SELECT methode, duree_mois FROM referentiel.parametre_plan_categorie
+        const planCat = await client.query<{
+          methode: string;
+          duree_mois: number | null;
+          unite_oeuvre_id: string | null;
+          unites_totales: string | null;
+        }>(
+          `SELECT methode, duree_mois, unite_oeuvre_id, unites_totales::text FROM referentiel.parametre_plan_categorie
            WHERE parametre_categorie_id = $1 AND type_plan = $2`,
           [paramCat.rows[0]!.id, typePlan],
         );
         if (planCat.rows[0]) {
           methode = planCat.rows[0]!.methode;
           duree = planCat.rows[0]!.duree_mois;
+          uniteOeuvreId = planCat.rows[0]!.unite_oeuvre_id;
+          unitesTotales = planCat.rows[0]!.unites_totales;
         }
       }
+      // Unités d'œuvre sans unité ni total (paramétrage antérieur à V084) : repli sur le linéaire.
+      if (methode === 'UNITES_OEUVRE' && (!uniteOeuvreId || !unitesTotales)) methode = 'LINEAIRE';
       const convention =
         typePlan === 'FISCAL'
           ? (pe?.convention_prorata_fiscal ?? pe?.convention_prorata)
@@ -182,8 +193,10 @@ export class PlansAmortissementService {
         `INSERT INTO comptabilite.plan_amortissement
            (id, entite_id, bien_id, type_plan, numero_version, courant, origine,
             methode, duree_mois, coefficient_degressif, base_amortissable, valeur_residuelle, cumul_initial,
-            date_debut, date_fin_prevue, convention_prorata, mode_arrondi, statut, cree_par, version)
-         VALUES ($1,$2,$3,$4,1,true,$14,$5,$6,$7,$8::numeric,0,$15::numeric,$9::date,$10::date,$11,$12,'ACTIF',$13,1)`,
+            date_debut, date_fin_prevue, convention_prorata, mode_arrondi, statut, cree_par, version,
+            unite_oeuvre_id, unites_totales)
+         VALUES ($1,$2,$3,$4,1,true,$14,$5,$6,$7,$8::numeric,0,$15::numeric,$9::date,$10::date,$11,$12,'ACTIF',$13,1,
+                 $16,$17::numeric)`,
         [
           randomUUID(),
           entiteId,
@@ -200,6 +213,8 @@ export class PlansAmortissementService {
           utilisateurId,
           reprise ? 'REPRISE_INITIALE' : 'MISE_EN_SERVICE',
           cumulInitial.toFixed(2),
+          methode === 'UNITES_OEUVRE' ? uniteOeuvreId : null,
+          methode === 'UNITES_OEUVRE' ? unitesTotales : null,
         ],
       );
       void complete;
@@ -290,6 +305,12 @@ export class PlansAmortissementService {
         }
       }
 
+      if (methode === 'UNITES_OEUVRE') {
+        throw new ErreurMetier(
+          'REQUETE_INVALIDE',
+          'Par unités d’œuvre, la dotation suit l’usage réel : saisissez les relevés (km, heures) sur la fiche du bien.',
+        );
+      }
       if (methode !== 'LINEAIRE' && methode !== 'DEGRESSIF' && methode !== 'NON_AMORTISSABLE') {
         throw new ErreurMetier('REQUETE_INVALIDE', 'Méthodes supportées : LINEAIRE, DEGRESSIF.');
       }

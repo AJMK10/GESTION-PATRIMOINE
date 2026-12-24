@@ -52,6 +52,8 @@ interface LigneParam {
   duree_comptable: number | null;
   methode_fiscale: Methode | null;
   duree_fiscale: number | null;
+  unite_oeuvre: string | null;
+  unites_totales: string | null;
 }
 
 const SELECT = `SELECT id, entite_id, parent_id, code, libelle, niveau, type_bien, nature_defaut,
@@ -316,6 +318,7 @@ export class CategoriesService {
       this.controlerComptes(params);
       this.controlerPlan(params.planComptable.methode, params.planComptable.dureeMois);
       if (params.planFiscal) this.controlerPlan(params.planFiscal.methode, params.planFiscal.dureeMois);
+      const uo = await this.uniteOeuvre(client, entiteId, params);
       const dateEffet = params.dateEffet ?? new Date().toISOString().slice(0, 10);
 
       await client.query(
@@ -347,22 +350,32 @@ export class CategoriesService {
       const paramId = cree.rows[0]!.id;
       await client.query(
         `INSERT INTO referentiel.parametre_plan_categorie
-           (entite_id, parametre_categorie_id, type_plan, methode, duree_mois, cree_par)
-         VALUES ($1,$2,'COMPTABLE',$3,$4,$5)`,
+           (entite_id, parametre_categorie_id, type_plan, methode, duree_mois, unite_oeuvre_id, unites_totales, cree_par)
+         VALUES ($1,$2,'COMPTABLE',$3,$4,$6,$7::numeric,$5)`,
         [
           entiteId,
           paramId,
           params.planComptable.methode,
           params.planComptable.dureeMois ?? null,
           utilisateurId,
+          params.planComptable.methode === 'UNITES_OEUVRE' ? uo.id : null,
+          params.planComptable.methode === 'UNITES_OEUVRE' ? uo.total : null,
         ],
       );
       if (params.planFiscal) {
         await client.query(
           `INSERT INTO referentiel.parametre_plan_categorie
-             (entite_id, parametre_categorie_id, type_plan, methode, duree_mois, cree_par)
-           VALUES ($1,$2,'FISCAL',$3,$4,$5)`,
-          [entiteId, paramId, params.planFiscal.methode, params.planFiscal.dureeMois ?? null, utilisateurId],
+             (entite_id, parametre_categorie_id, type_plan, methode, duree_mois, unite_oeuvre_id, unites_totales, cree_par)
+           VALUES ($1,$2,'FISCAL',$3,$4,$6,$7::numeric,$5)`,
+          [
+            entiteId,
+            paramId,
+            params.planFiscal.methode,
+            params.planFiscal.dureeMois ?? null,
+            utilisateurId,
+            params.planFiscal.methode === 'UNITES_OEUVRE' ? uo.id : null,
+            params.planFiscal.methode === 'UNITES_OEUVRE' ? uo.total : null,
+          ],
         );
       }
       await client.query(
@@ -468,6 +481,35 @@ export class CategoriesService {
     }
   }
 
+  /** Unité d'œuvre et total attendu, obligatoires dès qu'un plan de la catégorie suit cette méthode. */
+  private async uniteOeuvre(
+    client: PoolClient,
+    entiteId: string,
+    params: ParametresComptablesCategorie,
+  ): Promise<{ id: string | null; total: string | null }> {
+    const utilise =
+      params.planComptable.methode === 'UNITES_OEUVRE' || params.planFiscal?.methode === 'UNITES_OEUVRE';
+    if (!utilise) return { id: null, total: null };
+    const total = params.unitesTotales;
+    if (!total || !/^\d{1,15}(\.\d{1,3})?$/.test(total) || Number(total) <= 0) {
+      throw new ErreurMetier(
+        'REQUETE_INVALIDE',
+        'Indiquez le nombre total d’unités attendu sur la vie d’un bien (ex. 300000 km).',
+      );
+    }
+    const unite = await client.query<{ id: string }>(
+      `SELECT id FROM referentiel.valeur_referentiel
+       WHERE type_referentiel = 'UNITE_OEUVRE' AND code = $2 AND actif
+         AND (entite_id IS NULL OR entite_id = $1)
+       ORDER BY entite_id NULLS LAST LIMIT 1`,
+      [entiteId, params.uniteOeuvre ?? ''],
+    );
+    if (!unite.rows[0]) {
+      throw new ErreurMetier('REQUETE_INVALIDE', 'Unité d’œuvre inconnue (KM, HEURE, CYCLE ou UNITE).');
+    }
+    return { id: unite.rows[0].id, total };
+  }
+
   private controlerPlan(methode: Methode, dureeMois?: number): void {
     if (methode !== 'NON_AMORTISSABLE' && (dureeMois === undefined || dureeMois <= 0)) {
       throw new ErreurMetier(
@@ -486,7 +528,10 @@ export class CategoriesService {
       `SELECT p.id, p.categorie_id, p.date_effet::text, p.seuil_immobilisation::text, p.compte_immobilisation,
               p.compte_amortissement, p.compte_dotation, p.compte_depreciation, p.tva_recuperable, p.statut, p.initie_par,
               pc.methode AS methode_comptable, pc.duree_mois AS duree_comptable,
-              pf.methode AS methode_fiscale, pf.duree_mois AS duree_fiscale
+              pf.methode AS methode_fiscale, pf.duree_mois AS duree_fiscale,
+              (SELECT v.code FROM referentiel.valeur_referentiel v
+               WHERE v.id = coalesce(pc.unite_oeuvre_id, pf.unite_oeuvre_id)) AS unite_oeuvre,
+              coalesce(pc.unites_totales, pf.unites_totales)::text AS unites_totales
        FROM referentiel.parametre_comptable_categorie p
        LEFT JOIN referentiel.parametre_plan_categorie pc ON pc.parametre_categorie_id = p.id AND pc.type_plan = 'COMPTABLE'
        LEFT JOIN referentiel.parametre_plan_categorie pf ON pf.parametre_categorie_id = p.id AND pf.type_plan = 'FISCAL'
@@ -557,6 +602,8 @@ export class CategoriesService {
             },
           }
         : {}),
+      ...(ligne.unite_oeuvre ? { uniteOeuvre: ligne.unite_oeuvre } : {}),
+      ...(ligne.unites_totales ? { unitesTotales: String(Number(ligne.unites_totales)) } : {}),
       dateEffet: ligne.date_effet,
     };
   }

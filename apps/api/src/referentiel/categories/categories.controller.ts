@@ -303,6 +303,13 @@ function parametres(corps: unknown): ParametresComptablesCategorie {
     ...(corps.tvaRecuperable !== undefined ? { tvaRecuperable: corps.tvaRecuperable === true } : {}),
     planComptable,
     ...(planFiscal ? { planFiscal } : {}),
+    // Unités d'œuvre (V084) : unité (KM, HEURE…) et total attendu sur la vie d'un bien.
+    ...(typeof corps.uniteOeuvre === 'string' && corps.uniteOeuvre.trim()
+      ? { uniteOeuvre: corps.uniteOeuvre.trim().toUpperCase() }
+      : {}),
+    ...(corps.unitesTotales !== undefined && corps.unitesTotales !== null && corps.unitesTotales !== ''
+      ? { unitesTotales: String(corps.unitesTotales).replace(/\s/g, '').replace(',', '.') }
+      : {}),
     ...(corps.dateEffet !== undefined ? { dateEffet: dateIso(corps.dateEffet) } : {}),
   };
 }

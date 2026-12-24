@@ -24,6 +24,7 @@ import {
   type PieceMouvement,
   type PlanAmortissement,
 } from './api.js';
+import { RelevesUnites } from './releves-unites.js';
 import { LIBELLES_REGIME, libelleStatutBien } from './cycle-de-vie.js';
 import { ApercuDocument, type DocumentGenere } from './document-imprimable.js';
 import { EtiquetteVisuel } from './etiquette-visuel.js';
@@ -2683,6 +2684,9 @@ export function Biens({
                       </tbody>
                     </table>
                   </div>
+                )}
+                {plansAmortissement.some((p) => p.methode === 'UNITES_OEUVRE' && p.statut === 'ACTIF') && (
+                  <RelevesUnites entiteId={entiteId} bienId={selection.id} />
                 )}
                 <p className="etat" style={{ marginTop: '0.75rem' }}>
                   Suite : états E02 / E03 pour exporter le plan à jour

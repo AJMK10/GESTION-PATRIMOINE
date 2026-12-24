@@ -141,6 +141,7 @@ export function Nomenclature({ entiteId, peutGerer, peutGererAttributs, peutVali
   const [methodeFiscale, setMethodeFiscale] = useState<MethodeAmortissement>('LINEAIRE');
   const [dureeFiscaleMois, setDureeFiscaleMois] = useState('36');
   const [uniteOeuvre, setUniteOeuvre] = useState('');
+  const [unitesTotales, setUnitesTotales] = useState('');
   const [dateEffetParams, setDateEffetParams] = useState(() => dateEffetAujourdhui());
 
   function chargerCategories() {
@@ -232,7 +233,8 @@ export function Nomenclature({ entiteId, peutGerer, peutGererAttributs, peutVali
           ? String(suggestion.dureeMois)
           : '',
     );
-    setUniteOeuvre(source?.uniteOeuvre ?? '');
+    setUniteOeuvre((source?.uniteOeuvre ?? '').toUpperCase());
+    setUnitesTotales(source?.unitesTotales ?? '');
     if (source?.planFiscal) {
       setPlanFiscalActif(true);
       setMethodeFiscale(source.planFiscal.methode);
@@ -600,8 +602,13 @@ export function Nomenclature({ entiteId, peutGerer, peutGererAttributs, peutVali
                         },
                       }
                     : {}),
-                  ...(methodeComptable === 'UNITES_OEUVRE' && uniteOeuvre.trim()
-                    ? { uniteOeuvre: uniteOeuvre.trim() }
+                  ...((methodeComptable === 'UNITES_OEUVRE' ||
+                    (planFiscalActif && methodeFiscale === 'UNITES_OEUVRE')) &&
+                  uniteOeuvre.trim()
+                    ? {
+                        uniteOeuvre: uniteOeuvre.trim(),
+                        unitesTotales: unitesTotales.replace(/\s/g, '').replace(',', '.'),
+                      }
                     : {}),
                   dateEffet: dateEffetParams,
                 },
@@ -796,11 +803,23 @@ export function Nomenclature({ entiteId, peutGerer, peutGererAttributs, peutVali
                   disabled={!peutGerer}
                 >
                   <option value="">Choisir…</option>
-                  <option value="km">km</option>
-                  <option value="heure">heure</option>
-                  <option value="cycle">cycle</option>
-                  <option value="unite">unité</option>
+                  <option value="KM">Kilomètres parcourus</option>
+                  <option value="HEURE">Heures de fonctionnement</option>
+                  <option value="CYCLE">Cycles</option>
+                  <option value="UNITE">Unités produites</option>
                 </select>
+              </label>
+            )}
+            {methodeComptable === 'UNITES_OEUVRE' && (
+              <label>
+                Unités attendues sur la vie d’un bien (ex. 300 000 km)
+                <input
+                  inputMode="decimal"
+                  value={unitesTotales}
+                  onChange={(e) => setUnitesTotales(e.target.value)}
+                  required
+                  disabled={!peutGerer}
+                />
               </label>
             )}
             <label className="org-check">
