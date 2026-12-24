@@ -58,6 +58,7 @@ const MODULES: Record<string, string> = {
   operation_valorisation: 'Valorisation',
   abonnement: 'Abonnement',
   passation_service: 'Passation de service',
+  poste_supervise: 'Agent SIGP',
 };
 
 const CATEGORIES: { cle: CouleurNotif | 'toutes'; libelle: string }[] = [

@@ -733,22 +733,32 @@ export class CampagnesService {
         ]);
 
         await client.query(
+          // Sans constat, un ordinateur vu en marche par l'agent SIGP pendant la campagne compte
+          // comme trouvé (à son lieu théorique), avec la mention de cette preuve de présence.
           `INSERT INTO inventaire.resultat_rapprochement
              (id, entite_id, campagne_id, bien_id, resultat, localisation_theorique_id,
-              localisation_constatee_id, constat_retenu_id, cree_par)
+              localisation_constatee_id, constat_retenu_id, cree_par, mention)
            SELECT gen_random_uuid(), $2, $1, i.bien_id,
                   CASE
-                    WHEN c.id IS NULL THEN 'MANQUANT'
+                    WHEN c.id IS NULL AND p.bien_id IS NULL THEN 'MANQUANT'
+                    WHEN c.id IS NULL THEN 'CONFORME'
                     WHEN c.localisation_id IS DISTINCT FROM i.localisation_id THEN 'DEPLACE'
                     ELSE 'CONFORME'
                   END,
-                  i.localisation_id, c.localisation_id, c.id, $3
+                  i.localisation_id,
+                  CASE WHEN c.id IS NULL AND p.bien_id IS NOT NULL THEN i.localisation_id ELSE c.localisation_id END,
+                  c.id, $3,
+                  CASE WHEN c.id IS NULL AND p.bien_id IS NOT NULL THEN
+                    'Vu en marche par l''agent SIGP le '
+                      || to_char(p.derniere_fois AT TIME ZONE 'Africa/Abidjan', 'DD/MM/YYYY à HH24:MI')
+                  END
            FROM inventaire.instantane_theorique i
            LEFT JOIN LATERAL (
              SELECT id, localisation_id FROM inventaire.constat
              WHERE campagne_id = $1 AND bien_id = i.bien_id AND NOT est_annulation
              ORDER BY horodatage_constat DESC LIMIT 1
            ) c ON true
+           LEFT JOIN supervision.presence_campagne p ON p.campagne_id = $1 AND p.bien_id = i.bien_id
            WHERE i.campagne_id = $1
            ON CONFLICT (campagne_id, bien_id) WHERE bien_id IS NOT NULL DO NOTHING`,
           [campagneId, entiteId, utilisateurId],

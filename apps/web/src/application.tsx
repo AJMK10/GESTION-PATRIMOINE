@@ -79,6 +79,7 @@ import { ApplicationMobile } from './application-mobile.js';
 import { BandeauAbonnement } from './bandeau-abonnement.js';
 import { type GroupeAcces } from './mes-acces.js';
 import { Passations } from './passations.js';
+import { AgentSigp } from './agent-sigp.js';
 import { Assistant } from './assistant.js';
 import { Profil } from './profil.js';
 import { RechercheGlobale, type PageRecherche } from './recherche-globale.js';
@@ -142,6 +143,7 @@ type Vue =
   | 'connecteurs-bi'
   | 'cles-api'
   | 'passations'
+  | 'agent-sigp'
   | 'profil'
   | 'notifications'
   | 'utilisateurs'
@@ -226,6 +228,7 @@ const TITRES: Record<Vue, string> = {
   'connecteurs-bi': 'Connexion à Metabase',
   'cles-api': 'Clés d’accès à l’API',
   passations: 'Passation de service',
+  'agent-sigp': 'Agent SIGP sur les ordinateurs',
   profil: 'Mon profil',
   notifications: 'Notifications',
   utilisateurs: 'Comptes et accès',
@@ -792,6 +795,7 @@ export function Application() {
     'connecteurs-bi': peutLireUtilisateurs && moduleInclus('API_BI'),
     'cles-api': permissions.includes('cle-api:gerer') && moduleInclus('API_BI'),
     passations: permissions.includes('passation:lire') && moduleInclus('COMPTABILITE_MATIERES'),
+    'agent-sigp': permissions.includes('agent-sigp:lire'),
     abonnement: peutVoirAbonnement,
     assistance: true,
     tutoriel: true,
@@ -1322,6 +1326,12 @@ export function Application() {
             <ConsolidationGroupe entiteId={entiteId} />
           ) : vue === 'cles-api' ? (
             <ClesApi entiteId={entiteId} />
+          ) : vue === 'agent-sigp' ? (
+            <AgentSigp
+              entiteId={entiteId}
+              peutGerer={permissions.includes('agent-sigp:gerer')}
+              posteInitial={filtresVue?.posteId}
+            />
           ) : vue === 'passations' ? (
             <Passations
               entiteId={entiteId}

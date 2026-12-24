@@ -12027,3 +12027,104 @@ span.photo-agrandie-image {
   margin-top: 0.5rem;
   color: #b42318;
 }
+
+/* Agent SIGP sur les ordinateurs */
+.agent-sigp-resume {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+.agent-sigp-filtre {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 8.5rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--bordure, #d9dee7);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.agent-sigp-filtre strong {
+  font-size: 1.4rem;
+  line-height: 1.1;
+}
+.agent-sigp-filtre span {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+.agent-sigp-filtre.actif {
+  border-color: var(--primaire, #3f6fa8);
+  box-shadow: inset 0 0 0 1px var(--primaire, #3f6fa8);
+}
+.agent-sigp-filtre.alerte strong {
+  color: #c0392b;
+}
+.agent-sigp-aide {
+  margin-top: 1.25rem;
+}
+.agent-sigp-aide summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.agent-sigp-aide ol,
+.agent-sigp-aide ul {
+  padding-left: 1.4rem;
+  line-height: 1.6;
+}
+.agent-sigp-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.agent-sigp-jeton pre {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.agent-sigp-detail h3 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1rem;
+}
+.agent-sigp-alertes {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.agent-sigp-alertes li {
+  padding: 0.6rem 0.8rem;
+  border-left: 4px solid #e0a100;
+  border-radius: 6px;
+  background: rgba(224, 161, 0, 0.08);
+}
+.agent-sigp-alertes li.panne {
+  border-left-color: #c0392b;
+  background: rgba(192, 57, 43, 0.08);
+}
+.agent-sigp-alertes li.resolue {
+  border-left-color: #9aa3ad;
+  background: transparent;
+  opacity: 0.75;
+}
+.agent-sigp-sante th {
+  width: 32%;
+  text-align: left;
+  font-weight: 500;
+}
+.agent-sigp-rattacher {
+  display: grid;
+  gap: 0.5rem;
+}
+.agent-sigp-retrait {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--bordure, #d9dee7);
+}
+.agent-sigp-resume ~ .table-wrap .badge-attribution {
+  white-space: nowrap;
+}

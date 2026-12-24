@@ -18,6 +18,11 @@ export const LIMITES_DEBIT = {
   publicEcritureParMinute: 5,
   /** Logiciel tiers muni d'une clé d'accès : compteur propre à chaque clé. */
   cleApiParMinute: 300,
+  /**
+   * Agent SIGP des ordinateurs : tout un parc peut sortir par la même adresse (NAT) ; compteur
+   * propre, par adresse. Chaque machine n'envoie qu'un relevé par heure.
+   */
+  agentSigpParMinute: 1200,
 } as const;
 
 /** Identifiant public de la clé présentée, si la requête en porte une bien formée. */
@@ -29,6 +34,11 @@ function prefixeDeCle(requete: { headers?: Record<string, unknown> }): string | 
 
 const PREFIXE_PUBLIC = '/api/v1/public/';
 const PREFIXE_AUTH_MOBILE = '/api/v1/auth-mobile/';
+/** Routes de l'agent SIGP (sans session) ; la gestion par l'organisation reste au régime général. */
+const PREFIXE_AGENT_SIGP = '/api/v1/agent-sigp/';
+const PREFIXE_GESTION_AGENT = '/api/v1/agent-sigp/gestion/';
+const estRouteAgent = (chemin: string) =>
+  chemin.startsWith(PREFIXE_AGENT_SIGP) && !chemin.startsWith(PREFIXE_GESTION_AGENT);
 
 /** Webhooks des prestataires (une seule IP émettrice) : hors du compteur strict des formulaires. */
 const PREFIXE_WEBHOOKS = '/api/v1/public/webhooks/';
@@ -66,6 +76,7 @@ export function maxPourRequete(
   if (chemin.startsWith(PREFIXE_AUTH_MOBILE)) {
     return LIMITES_DEBIT.authMobileParMinute;
   }
+  if (estRouteAgent(chemin)) return LIMITES_DEBIT.agentSigpParMinute;
   if (chemin.startsWith(PREFIXE_WEBHOOKS)) return LIMITES_DEBIT.apiGeneraleParMinute;
   if (chemin.startsWith(PREFIXE_PUBLIC)) {
     return estEcriturePublique(chemin, requete.method)
@@ -106,6 +117,7 @@ export function cleDebit(
   if (chemin.startsWith(PREFIXE_AUTH_MOBILE)) {
     return `ip-auth-mobile:${requete.ip}`;
   }
+  if (estRouteAgent(chemin)) return `ip-agent-sigp:${requete.ip}`;
   if (PREFIXES_NON_AUTHENTIFIES.some((prefixe) => chemin.startsWith(prefixe))) {
     return `ip:${requete.ip}`;
   }

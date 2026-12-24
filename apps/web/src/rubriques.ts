@@ -78,6 +78,7 @@ export const RUBRIQUES: Rubriques = {
       pages: [
         ['gmao', 'Pannes, interventions et contrôles'],
         ['signalements-agents', 'Pannes et idées envoyées par les agents'],
+        ['agent-sigp', 'Ordinateurs qui signalent eux-mêmes leurs pannes'],
         ['mro', 'Le stock pour les réparations'],
         ['assurances', 'Vos polices et leurs échéances'],
         ['sinistres', 'Accidents et dégâts déclarés'],

@@ -14,6 +14,7 @@ import { ReportingModule } from './reporting/reporting.module.js';
 import { SaasModule } from './saas/saas.module.js';
 import { SocleModule } from './socle/socle.module.js';
 import { SortieModule } from './sortie/sortie.module.js';
+import { SupervisionModule } from './supervision/supervision.module.js';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { SortieModule } from './sortie/sortie.module.js';
     SaasModule,
     DemarrageModule,
     AssistantModule,
+    SupervisionModule,
   ],
 })
 export class AppModule {}

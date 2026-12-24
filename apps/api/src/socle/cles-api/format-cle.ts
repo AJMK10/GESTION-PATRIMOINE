@@ -25,9 +25,12 @@ const LONGUEUR_IDENTIFIANT = 12;
 const LONGUEUR_SECRET = 40;
 const LONGUEUR_CONTROLE = 6;
 
-const FORME_CLE = new RegExp(
-  `^${PREFIXE_CLE}([a-z0-9]{${LONGUEUR_IDENTIFIANT}})_([0-9A-Za-z]{${LONGUEUR_SECRET}})([0-9A-Za-z]{${LONGUEUR_CONTROLE}})$`,
-);
+function forme(prefixeType: string): RegExp {
+  return new RegExp(
+    `^${prefixeType}([a-z0-9]{${LONGUEUR_IDENTIFIANT}})_([0-9A-Za-z]{${LONGUEUR_SECRET}})([0-9A-Za-z]{${LONGUEUR_CONTROLE}})$`,
+  );
+}
+const FORME_CLE = forme(PREFIXE_CLE);
 
 function tirer(alphabet: string, longueur: number): string {
   let texte = '';
@@ -58,19 +61,35 @@ export interface CleGeneree {
 }
 
 export function genererCle(): CleGeneree {
-  const prefixe = tirer(ALPHABET_IDENTIFIANT, LONGUEUR_IDENTIFIANT);
-  const corps = `${PREFIXE_CLE}${prefixe}_${tirer(ALPHABET_SECRET, LONGUEUR_SECRET)}`;
-  const cle = completerCle(corps);
-  return { cle, prefixe, empreinte: empreinteCle(cle) };
+  return genererSecret(PREFIXE_CLE);
 }
 
 /** Identifiant public de la clé si elle est bien formée, sinon null (aucune requête en base). */
 export function analyserCle(texte: string): { prefixe: string } | null {
-  const forme = FORME_CLE.exec(texte);
-  if (!forme) return null;
+  return analyserAvec(FORME_CLE, texte);
+}
+
+function analyserAvec(regle: RegExp, texte: string): { prefixe: string } | null {
+  const trouve = regle.exec(texte);
+  if (!trouve) return null;
   const corps = texte.slice(0, texte.length - LONGUEUR_CONTROLE);
   if (controle(corps) !== texte.slice(-LONGUEUR_CONTROLE)) return null;
-  return { prefixe: forme[1]! };
+  return { prefixe: trouve[1]! };
+}
+
+/**
+ * Même format pour d'autres secrets SIGP, distingués par leur préfixe de type (ex. « sigpa_ »
+ * pour la clé d'une machine suivie par l'agent) : ils ne sont jamais pris pour une clé d'API.
+ */
+export function genererSecret(prefixeType: string): CleGeneree {
+  const prefixe = tirer(ALPHABET_IDENTIFIANT, LONGUEUR_IDENTIFIANT);
+  const corps = `${prefixeType}${prefixe}_${tirer(ALPHABET_SECRET, LONGUEUR_SECRET)}`;
+  const cle = completerCle(corps);
+  return { cle, prefixe, empreinte: empreinteCle(cle) };
+}
+
+export function analyserSecret(prefixeType: string, texte: string): { prefixe: string } | null {
+  return analyserAvec(forme(prefixeType), texte);
 }
 
 /** Une valeur d'en-tête Authorization qui présente une clé SIGP (et non un jeton de connexion). */

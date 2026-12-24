@@ -2,6 +2,25 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.24-7",
+      "obligatoire": false,
+      "titre": "Agent SIGP : les ordinateurs signalent eux-mêmes leurs pannes",
+      "points": [
+        {
+          "texte": "Nouvelle page « Agent SIGP sur les ordinateurs » (Plus de fonctions › Entretenir et assurer) : un petit programme installé sur chaque ordinateur Windows le reconnaît par son numéro de série, même si son étiquette a été arrachée.",
+          "permissions": ["agent-sigp:lire"]
+        },
+        {
+          "texte": "Les pannes remontent seules (disque défaillant ou plein, batterie usée, surchauffe, plantages) et ouvrent une demande d’intervention pour la maintenance.",
+          "permissions": ["agent-sigp:lire", "ordre-travail:lire"]
+        },
+        {
+          "texte": "Pendant un inventaire, un ordinateur vu en marche par l’agent compte comme trouvé, avec la mention « Vu en marche par l’agent SIGP ».",
+          "permissions": ["agent-sigp:lire", "campagne:lire"]
+        }
+      ]
+    },
+    {
       "version": "2026.12.24-6",
       "obligatoire": false,
       "titre": "Passation de service entre comptables-matières",

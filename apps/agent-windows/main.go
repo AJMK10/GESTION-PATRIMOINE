@@ -1,0 +1,337 @@
+//go:build windows
+
+// Agent SIGP pour Windows : reconnaît la machine par son numéro de série, la compte pendant les
+// inventaires et fait remonter ses pannes (disque, batterie, surchauffe, plantages) à SIGP.
+//
+// Utilisation (invite de commandes ouverte en administrateur) :
+//
+//	sigp-agent.exe installer --serveur https://sigp-web.onrender.com --jeton sigpi_…
+//	sigp-agent.exe releve            (lancé chaque heure par Windows, tâche « SIGP\Agent SIGP »)
+//	sigp-agent.exe etat
+//	sigp-agent.exe desinstaller
+package main
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"math/rand"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// version est fixée à la compilation (-ldflags "-X main.version=…").
+var version = "dev"
+
+var (
+	dossierProgramme = filepath.Join(os.Getenv("ProgramFiles"), "SIGP", "Agent")
+	dossierDonnees   = filepath.Join(os.Getenv("ProgramData"), "SIGP", "Agent")
+	fichierConfig    = filepath.Join(dossierDonnees, "config.json")
+	fichierJournal   = filepath.Join(dossierDonnees, "agent.log")
+)
+
+const nomTache = `SIGP\Agent SIGP`
+
+// modeEssai (variable SIGP_AGENT_ESSAI=1) : données dans le dossier temporaire, ni copie dans
+// Program Files, ni tâche planifiée. Sert aux vérifications sans droits d'administrateur.
+var modeEssai = os.Getenv("SIGP_AGENT_ESSAI") == "1"
+
+func init() {
+	if modeEssai {
+		dossierDonnees = filepath.Join(os.TempDir(), "sigp-agent-essai")
+		fichierConfig = filepath.Join(dossierDonnees, "config.json")
+		fichierJournal = filepath.Join(dossierDonnees, "agent.log")
+	}
+}
+
+type configuration struct {
+	Serveur        string `json:"serveur"`
+	CleChiffree    string `json:"cleChiffree"`
+	InscritLe      string `json:"inscritLe"`
+	DernierEnvoi   string `json:"dernierEnvoi,omitempty"`
+	DernierEtat    string `json:"dernierEtat,omitempty"`
+	DerniereErreur string `json:"derniereErreur,omitempty"`
+}
+
+func main() {
+	if len(os.Args) < 2 {
+		aide()
+		os.Exit(2)
+	}
+	var err error
+	switch os.Args[1] {
+	case "installer":
+		err = commandeInstaller(os.Args[2:])
+	case "releve":
+		err = commandeReleve(os.Args[2:])
+	case "etat":
+		err = commandeEtat()
+	case "apercu":
+		err = commandeApercu()
+	case "desinstaller":
+		err = commandeDesinstaller()
+	case "version":
+		fmt.Println("Agent SIGP", version)
+	default:
+		aide()
+		os.Exit(2)
+	}
+	if err != nil {
+		journaliser("ERREUR " + err.Error())
+		fmt.Fprintln(os.Stderr, "Erreur :", err)
+		os.Exit(1)
+	}
+}
+
+func aide() {
+	fmt.Println(`Agent SIGP ` + version + `
+
+  sigp-agent.exe installer --serveur https://… --jeton sigpi_…   installe et inscrit cette machine
+  sigp-agent.exe releve [--maintenant]                            envoie l'état de la machine
+  sigp-agent.exe etat                                             affiche l'état de l'agent
+  sigp-agent.exe apercu                                           montre ce qui serait envoyé, sans l'envoyer
+  sigp-agent.exe desinstaller                                     retire l'agent de cette machine
+
+L'agent ne relève que l'état du matériel : jamais de fichiers, de navigation, d'écran ni de clavier.`)
+}
+
+func commandeInstaller(args []string) error {
+	options := flag.NewFlagSet("installer", flag.ContinueOnError)
+	serveur := options.String("serveur", "", "adresse de SIGP (https://…)")
+	jeton := options.String("jeton", "", "jeton d'installation donné par SIGP (sigpi_…)")
+	if err := options.Parse(args); err != nil {
+		return err
+	}
+	adresse, err := verifierServeur(*serveur)
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(strings.TrimSpace(*jeton), "sigpi_") {
+		return errors.New("jeton d'installation manquant ou invalide (il commence par « sigpi_ »)")
+	}
+	if modeEssai {
+		if err := os.MkdirAll(dossierDonnees, 0o700); err != nil {
+			return err
+		}
+	} else if err := installerFichiers(); err != nil {
+		return err
+	}
+	fmt.Println("Lecture de l'identité de la machine…")
+	r, err := collecter()
+	if err != nil {
+		return err
+	}
+	var reponse struct {
+		Cle               string `json:"cle"`
+		BienReconnu       bool   `json:"bienReconnu"`
+		IntervalleMinutes int    `json:"intervalleMinutes"`
+	}
+	corps := map[string]any{"jeton": strings.TrimSpace(*jeton), "identite": r.Identite, "versionAgent": version}
+	if err := envoyer(adresse+"/api/v1/agent-sigp/inscription", "", corps, &reponse); err != nil {
+		return err
+	}
+	chiffree, err := chiffrer([]byte(reponse.Cle))
+	if err != nil {
+		return err
+	}
+	c := configuration{Serveur: adresse, CleChiffree: base64.StdEncoding.EncodeToString(chiffree), InscritLe: time.Now().Format(time.RFC3339)}
+	if err := enregistrerConfig(&c); err != nil {
+		return err
+	}
+	if !modeEssai {
+		if err := creerTache(); err != nil {
+			return err
+		}
+	}
+	journaliser("Machine inscrite auprès de " + adresse)
+	fmt.Printf("Machine « %v » inscrite.\n", r.Identite["nomMachine"])
+	if reponse.BienReconnu {
+		fmt.Println("SIGP l'a reconnue par son numéro de série et l'a rattachée à sa fiche.")
+	} else {
+		fmt.Println("Aucun bien de SIGP n'a ce numéro de série : rattachez la machine à son bien dans SIGP (page « Agent SIGP »).")
+	}
+	if err := envoyerReleve(&c, r); err != nil {
+		fmt.Println("Premier relevé non envoyé :", err)
+	} else {
+		fmt.Println("Premier relevé envoyé. L'agent enverra ensuite l'état de la machine chaque heure.")
+	}
+	return nil
+}
+
+func commandeReleve(args []string) error {
+	options := flag.NewFlagSet("releve", flag.ContinueOnError)
+	maintenant := options.Bool("maintenant", false, "envoyer sans attendre")
+	if err := options.Parse(args); err != nil {
+		return err
+	}
+	c, err := lireConfig()
+	if err != nil {
+		return err
+	}
+	if !*maintenant {
+		// Étale les envois d'un parc entier sur deux minutes.
+		time.Sleep(time.Duration(rand.Intn(120)) * time.Second)
+	}
+	r, err := collecter()
+	if err != nil {
+		c.DerniereErreur = err.Error()
+		_ = enregistrerConfig(c)
+		return err
+	}
+	return envoyerReleve(c, r)
+}
+
+func envoyerReleve(c *configuration, r *Releve) error {
+	chiffree, err := base64.StdEncoding.DecodeString(c.CleChiffree)
+	if err != nil {
+		return err
+	}
+	cle, err := dechiffrer(chiffree)
+	if err != nil {
+		return err
+	}
+	var reponse struct {
+		Etat string `json:"etat"`
+	}
+	err = envoyer(c.Serveur+"/api/v1/agent-sigp/releves", string(cle), r, &reponse)
+	if err != nil {
+		c.DerniereErreur = time.Now().Format(time.RFC3339) + " " + err.Error()
+	} else {
+		c.DernierEnvoi = time.Now().Format(time.RFC3339)
+		c.DernierEtat = reponse.Etat
+		c.DerniereErreur = ""
+		journaliser("Relevé envoyé, état " + reponse.Etat)
+	}
+	_ = enregistrerConfig(c)
+	return err
+}
+
+// commandeApercu affiche le relevé tel qu'il serait envoyé : le service informatique vérifie
+// lui-même qu'aucune donnée personnelle ne part.
+func commandeApercu() error {
+	r, err := collecter()
+	if err != nil {
+		return err
+	}
+	contenu, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(contenu))
+	return nil
+}
+
+func commandeEtat() error {
+	c, err := lireConfig()
+	if err != nil {
+		return err
+	}
+	fmt.Println("Agent SIGP", version)
+	fmt.Println("Serveur          :", c.Serveur)
+	fmt.Println("Inscrite le      :", c.InscritLe)
+	fmt.Println("Dernier envoi    :", valeurOu(c.DernierEnvoi, "aucun"))
+	fmt.Println("État de la machine :", valeurOu(c.DernierEtat, "inconnu"))
+	if c.DerniereErreur != "" {
+		fmt.Println("Dernière erreur  :", c.DerniereErreur)
+	}
+	return nil
+}
+
+func valeurOu(v, defaut string) string {
+	if v == "" {
+		return defaut
+	}
+	return v
+}
+
+// verifierServeur exige HTTPS (sauf pour un SIGP local d'essai).
+func verifierServeur(texte string) (string, error) {
+	u, err := url.Parse(strings.TrimRight(strings.TrimSpace(texte), "/"))
+	if err != nil || u.Host == "" {
+		return "", errors.New("adresse du serveur manquante ou invalide (--serveur https://…)")
+	}
+	local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"
+	if u.Scheme != "https" && !(u.Scheme == "http" && local) {
+		return "", errors.New("l'adresse du serveur doit commencer par https://")
+	}
+	return u.Scheme + "://" + u.Host, nil
+}
+
+var client = &http.Client{Timeout: 60 * time.Second}
+
+// envoyer poste du JSON et lit la réponse ; les messages d'erreur de SIGP sont rendus tels quels.
+func envoyer(adresse, cle string, corps any, reponse any) error {
+	donnees, err := json.Marshal(corps)
+	if err != nil {
+		return err
+	}
+	requete, err := http.NewRequest(http.MethodPost, adresse, bytes.NewReader(donnees))
+	if err != nil {
+		return err
+	}
+	requete.Header.Set("Content-Type", "application/json")
+	requete.Header.Set("User-Agent", "AgentSIGP/"+version)
+	if cle != "" {
+		requete.Header.Set("Authorization", "Bearer "+cle)
+	}
+	resultat, err := client.Do(requete)
+	if err != nil {
+		return fmt.Errorf("SIGP injoignable : %v", err)
+	}
+	defer resultat.Body.Close()
+	contenu, _ := io.ReadAll(io.LimitReader(resultat.Body, 1<<20))
+	if resultat.StatusCode >= 300 {
+		var probleme struct {
+			Detail string `json:"detail"`
+		}
+		if json.Unmarshal(contenu, &probleme) == nil && probleme.Detail != "" {
+			return fmt.Errorf("SIGP a refusé (%d) : %s", resultat.StatusCode, probleme.Detail)
+		}
+		return fmt.Errorf("SIGP a refusé (%d)", resultat.StatusCode)
+	}
+	if reponse != nil && len(contenu) > 0 {
+		return json.Unmarshal(contenu, reponse)
+	}
+	return nil
+}
+
+func lireConfig() (*configuration, error) {
+	contenu, err := os.ReadFile(fichierConfig)
+	if err != nil {
+		return nil, errors.New("agent non installé sur cette machine (lancez « sigp-agent.exe installer … » en administrateur)")
+	}
+	var c configuration
+	if err := json.Unmarshal(contenu, &c); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+func enregistrerConfig(c *configuration) error {
+	contenu, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(fichierConfig, contenu, 0o600)
+}
+
+// journaliser garde une trace courte (1 Mo au plus) de ce que fait l'agent.
+func journaliser(ligne string) {
+	if info, err := os.Stat(fichierJournal); err == nil && info.Size() > 1<<20 {
+		_ = os.Rename(fichierJournal, fichierJournal+".1")
+	}
+	f, err := os.OpenFile(fichierJournal, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s %s\n", time.Now().Format(time.RFC3339), ligne)
+}

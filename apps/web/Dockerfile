@@ -14,6 +14,17 @@ COPY packages packages
 ARG VITE_URL_MOBILE
 RUN pnpm --filter @sigp/web... run build
 
+# Agent SIGP pour Windows (apps/agent-windows) : compilé ici, servi en téléchargement par le web.
+FROM golang:1.24-alpine AS agent
+WORKDIR /src
+COPY apps/agent-windows/ .
+ARG VERSION_AGENT=1.0.0
+RUN CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
+      -ldflags "-s -w -X main.version=${VERSION_AGENT}" -o /out/sigp-agent.exe . \
+ && CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath \
+      -ldflags "-s -w -X main.version=${VERSION_AGENT}" -o /out/sigp-agent-arm64.exe . \
+ && cd /out && sha256sum sigp-agent.exe sigp-agent-arm64.exe > SHA256SUMS.txt
+
 FROM nginx:1.28-alpine
 # API_URL (ex. https://api-xxxx.onrender.com, sans slash final) : adresse à laquelle ce service
 # relaie /api, /auth et /sante. En local (docker-compose), http://api:3300 (réseau du compose).
@@ -23,4 +34,5 @@ FROM nginx:1.28-alpine
 ENV API_URL=http://api:3300
 COPY infra/nginx/web.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
+COPY --from=agent /out/ /usr/share/nginx/html/telechargements/
 EXPOSE 80

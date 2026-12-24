@@ -9,6 +9,7 @@
  *   - la gestion des clés elles-mêmes (une clé ne peut pas créer d'autre clé).
  */
 const OBJETS_INTERDITS: ReadonlySet<string> = new Set([
+  'agent-sigp',
   'attestation',
   'attribution',
   'audit',

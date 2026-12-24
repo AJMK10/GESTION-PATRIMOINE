@@ -34,6 +34,13 @@ server {
         add_header Cache-Control "no-cache";
     }
 
+    # Agent SIGP pour Windows : toujours la dernière version, jamais une page à la place.
+    location /telechargements/ {
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options "nosniff";
+        try_files $uri =404;
+    }
+
     location / {
         try_files $uri $uri/ /index.html;
     }

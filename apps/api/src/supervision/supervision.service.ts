@@ -1,0 +1,783 @@
+import { randomUUID } from 'node:crypto';
+
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ErreurMetier } from '@sigp/shared-kernel';
+import type { PoolClient } from 'pg';
+
+import { type ContexteTrace, JournalService } from '../socle/audit/journal.service.js';
+import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
+import { analyserSecret, empreinteCle, genererSecret, memeEmpreinte } from '../socle/cles-api/format-cle.js';
+import type { Acteur } from '../socle/identite/acteur.js';
+import { NotificationsService } from '../socle/notifications/notifications.service.js';
+import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
+import {
+  type AlerteCalculee,
+  calculerAlertes,
+  etatGlobal,
+  LIBELLES_ALERTES,
+  normaliserIdentite,
+  normaliserSante,
+  numeroSerieUtile,
+  type SanteMachine,
+} from './regles-sante.js';
+
+/** Jeton d'installation (« sigpi_… ») et clé propre à chaque machine (« sigpa_… »). */
+export const PREFIXE_JETON = 'sigpi_';
+export const PREFIXE_CLE_POSTE = 'sigpa_';
+
+/** Acteur technique des écritures faites au nom de l'agent (comme les signalements sans compte). */
+const AGENT_SIGP = '00000000-0000-0000-0000-000000000000';
+
+/** Intervalle conseillé entre deux relevés ; un relevé plus rapproché n'est pas réenregistré. */
+export const INTERVALLE_MINUTES = 60;
+const INTERVALLE_MINIMAL_MS = 5 * 60_000;
+const CONSERVATION_RELEVES_JOURS = 90;
+const DUREES_JETON = [7, 30, 90] as const;
+
+/** Empreinte de comparaison quand le préfixe est inconnu : même durée de réponse dans tous les cas. */
+const EMPREINTE_LEURRE = empreinteCle('sigpa_leurre');
+
+export interface JetonInscription {
+  id: string;
+  libelle: string;
+  apercu: string;
+  expireLe: string;
+  nombreInscriptions: number;
+  statut: 'ACTIF' | 'EXPIRE' | 'REVOQUE';
+  creeLe: string;
+  creePar: string;
+}
+
+export interface AlertePoste {
+  id: string;
+  code: string;
+  libelle: string;
+  niveau: 'ATTENTION' | 'PANNE';
+  message: string;
+  apparueLe: string;
+  derniereFoisLe: string;
+  resolueLe: string | null;
+  demandeInterventionNumero: string | null;
+}
+
+export interface PosteSupervise {
+  id: string;
+  nomMachine: string;
+  numeroSerie: string | null;
+  fabricant: string | null;
+  modele: string | null;
+  systeme: string | null;
+  versionAgent: string | null;
+  etat: 'INCONNU' | 'BON' | 'ATTENTION' | 'PANNE';
+  bien: { id: string; code: string; libelle: string } | null;
+  rattachement: 'AUTOMATIQUE' | 'MANUEL' | null;
+  inscritLe: string;
+  dernierReleveLe: string | null;
+  derniereAdresseIp: string | null;
+  silencieux: boolean;
+  alertesOuvertes: number;
+  retire: boolean;
+}
+
+export interface DetailPoste extends PosteSupervise {
+  adressesMac: string[];
+  sante: SanteMachine | null;
+  alertes: AlertePoste[];
+  releves: { recuLe: string; etat: string }[];
+}
+
+export interface ReponseReleve {
+  intervalleMinutes: number;
+  etat: 'BON' | 'ATTENTION' | 'PANNE';
+}
+
+const iso = (d: Date | null) => (d ? d.toISOString() : null);
+
+/**
+ * Agent SIGP sur les ordinateurs (matrice comparative n° 31).
+ *
+ * L'organisation crée un jeton d'installation ; l'agent s'inscrit avec, reçoit une clé propre à la
+ * machine (montrée une seule fois, gardée chiffrée sur la machine) et envoie un relevé chaque heure.
+ * Le serveur reconnaît la machine par son numéro de série, en déduit les alertes, ouvre une demande
+ * d'intervention pour la maintenance et compte le bien pendant un inventaire ouvert.
+ */
+@Injectable()
+export class SupervisionService {
+  private readonly journalLog = new Logger(SupervisionService.name);
+
+  constructor(
+    @Inject(BaseDeDonnees) private readonly base: BaseDeDonnees,
+    @Inject(JournalService) private readonly journal: JournalService,
+    @Inject(NotificationsService) private readonly notifications: NotificationsService,
+    @Inject(NumerotationService) private readonly numeros: NumerotationService,
+  ) {}
+
+  // —— Côté organisation ——
+
+  async listerJetons(entiteId: string): Promise<JetonInscription[]> {
+    return this.base.avecEntites([entiteId], async (client) => {
+      const r = await client.query<{
+        id: string;
+        libelle: string;
+        prefixe: string;
+        expire_le: Date;
+        nombre_inscriptions: number;
+        revoque_le: Date | null;
+        cree_le: Date;
+        createur: string | null;
+      }>(
+        `SELECT j.id, j.libelle, j.prefixe, j.expire_le, j.nombre_inscriptions, j.revoque_le, j.cree_le,
+                a.prenoms || ' ' || a.nom AS createur
+         FROM supervision.jeton_inscription j
+         LEFT JOIN identite.utilisateur u ON u.id = j.cree_par
+         LEFT JOIN referentiel.agent a ON a.id = u.agent_id
+         WHERE j.entite_id = $1 ORDER BY j.cree_le DESC LIMIT 100`,
+        [entiteId],
+      );
+      const maintenant = Date.now();
+      return r.rows.map((j) => ({
+        id: j.id,
+        libelle: j.libelle,
+        apercu: `${PREFIXE_JETON}${j.prefixe}_…`,
+        expireLe: j.expire_le.toISOString(),
+        nombreInscriptions: j.nombre_inscriptions,
+        statut: j.revoque_le ? 'REVOQUE' : j.expire_le.getTime() <= maintenant ? 'EXPIRE' : 'ACTIF',
+        creeLe: j.cree_le.toISOString(),
+        creePar: j.createur ?? '—',
+      }));
+    });
+  }
+
+  async creerJeton(
+    acteur: Acteur,
+    entiteId: string,
+    corps: Record<string, unknown>,
+    contexte: ContexteTrace,
+  ): Promise<{ jeton: string; jetonInscription: JetonInscription }> {
+    const libelle = typeof corps['libelle'] === 'string' ? corps['libelle'].trim() : '';
+    if (libelle.length < 3 || libelle.length > 80) {
+      throw new ErreurMetier('REQUETE_INVALIDE', 'Nom du jeton : entre 3 et 80 caractères.');
+    }
+    const duree = Number(corps['dureeJours'] ?? 30);
+    if (!(DUREES_JETON as readonly number[]).includes(duree)) {
+      throw new ErreurMetier('REQUETE_INVALIDE', 'Durée du jeton : 7, 30 ou 90 jours.');
+    }
+    const { cle, prefixe, empreinte } = genererSecret(PREFIXE_JETON);
+    const id = randomUUID();
+    await this.base.avecEntites([entiteId], async (client) => {
+      const actifs = await client.query<{ n: string }>(
+        `SELECT count(*)::text AS n FROM supervision.jeton_inscription
+         WHERE entite_id = $1 AND revoque_le IS NULL AND expire_le > now()`,
+        [entiteId],
+      );
+      if (Number(actifs.rows[0]!.n) >= 10) {
+        throw new ErreurMetier('TRANSITION_INTERDITE', '10 jetons actifs au plus : retirez-en un d’abord.');
+      }
+      await client.query(
+        `INSERT INTO supervision.jeton_inscription (id, entite_id, libelle, prefixe, empreinte, expire_le, cree_par)
+         VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6), $7)`,
+        [id, entiteId, libelle, prefixe, empreinte, duree, acteur.utilisateurId],
+      );
+      await this.journal.insererCreation(
+        client,
+        entiteId,
+        acteur.utilisateurId,
+        'jeton_inscription_agent',
+        id,
+        { libelle, prefixe, dureeJours: duree },
+        contexte,
+      );
+    });
+    const jetonInscription = (await this.listerJetons(entiteId)).find((j) => j.id === id)!;
+    return { jeton: cle, jetonInscription };
+  }
+
+  async revoquerJeton(acteur: Acteur, entiteId: string, id: string, contexte: ContexteTrace): Promise<void> {
+    await this.base.avecEntites([entiteId], async (client) => {
+      const r = await client.query(
+        `UPDATE supervision.jeton_inscription SET revoque_le = now(), revoque_par = $3
+         WHERE id = $1 AND entite_id = $2 AND revoque_le IS NULL RETURNING id`,
+        [id, entiteId, acteur.utilisateurId],
+      );
+      if (!r.rows[0]) throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Jeton introuvable ou déjà retiré.');
+      await this.journal.insererModification(
+        client,
+        entiteId,
+        acteur.utilisateurId,
+        'jeton_inscription_agent',
+        id,
+        { revoque: false },
+        { revoque: true },
+        contexte,
+        'Jeton d’installation retiré : les machines déjà inscrites continuent de fonctionner.',
+      );
+    });
+  }
+
+  async listerPostes(entiteId: string): Promise<PosteSupervise[]> {
+    return this.base.avecEntites([entiteId], async (client) => {
+      const r = await client.query<LignePoste>(
+        `${SELECT_POSTE} WHERE p.entite_id = $1 ORDER BY
+           p.revoque_le IS NOT NULL, CASE p.etat WHEN 'PANNE' THEN 0 WHEN 'ATTENTION' THEN 1 ELSE 2 END,
+           p.nom_machine LIMIT 5000`,
+        [entiteId],
+      );
+      return r.rows.map(versPoste);
+    });
+  }
+
+  async lirePoste(entiteId: string, id: string): Promise<DetailPoste> {
+    return this.base.avecEntites([entiteId], async (client) => {
+      const r = await client.query<LignePoste & { adresses_mac: string[]; sante: SanteMachine | null }>(
+        `${SELECT_POSTE} WHERE p.entite_id = $1 AND p.id = $2`,
+        [entiteId, id],
+      );
+      const p = r.rows[0];
+      if (!p) throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Machine introuvable.');
+      const alertes = await client.query<{
+        id: string;
+        code: string;
+        niveau: 'ATTENTION' | 'PANNE';
+        message: string;
+        apparue_le: Date;
+        derniere_fois_le: Date;
+        resolue_le: Date | null;
+        numero: string | null;
+      }>(
+        `SELECT a.id, a.code, a.niveau, a.message, a.apparue_le, a.derniere_fois_le, a.resolue_le, d.numero
+         FROM supervision.alerte a
+         LEFT JOIN maintenance.demande_intervention d ON d.id = a.demande_intervention_id
+         WHERE a.poste_id = $1 ORDER BY a.resolue_le IS NOT NULL, a.apparue_le DESC LIMIT 50`,
+        [id],
+      );
+      const releves = await client.query<{ recu_le: Date; etat: string }>(
+        `SELECT recu_le, etat FROM supervision.releve WHERE poste_id = $1 ORDER BY recu_le DESC LIMIT 48`,
+        [id],
+      );
+      return {
+        ...versPoste(p),
+        adressesMac: p.adresses_mac,
+        sante: p.sante,
+        alertes: alertes.rows.map((a) => ({
+          id: a.id,
+          code: a.code,
+          libelle: LIBELLES_ALERTES[a.code as keyof typeof LIBELLES_ALERTES] ?? a.code,
+          niveau: a.niveau,
+          message: a.message,
+          apparueLe: a.apparue_le.toISOString(),
+          derniereFoisLe: a.derniere_fois_le.toISOString(),
+          resolueLe: iso(a.resolue_le),
+          demandeInterventionNumero: a.numero,
+        })),
+        releves: releves.rows.map((x) => ({ recuLe: x.recu_le.toISOString(), etat: x.etat })),
+      };
+    });
+  }
+
+  /** Rattache la machine à un bien (ou la détache avec bienId null). */
+  async rattacher(
+    acteur: Acteur,
+    entiteId: string,
+    id: string,
+    bienId: string | null,
+    contexte: ContexteTrace,
+  ): Promise<DetailPoste> {
+    await this.base.avecEntites([entiteId], async (client) => {
+      const p = await client.query<{ bien_id: string | null; revoque_le: Date | null }>(
+        `SELECT bien_id, revoque_le FROM supervision.poste WHERE id = $1 AND entite_id = $2 FOR UPDATE`,
+        [id, entiteId],
+      );
+      if (!p.rows[0]) throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Machine introuvable.');
+      if (p.rows[0].revoque_le)
+        throw new ErreurMetier('TRANSITION_INTERDITE', 'Cette machine a été retirée.');
+      if (bienId) {
+        const b = await client.query<{ statut: string }>(
+          `SELECT statut FROM patrimoine.bien WHERE id = $1 AND entite_id = $2`,
+          [bienId, entiteId],
+        );
+        if (!b.rows[0]) throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Bien introuvable.');
+        if (['SORTI', 'REFORME'].includes(b.rows[0].statut)) {
+          throw new ErreurMetier('TRANSITION_INTERDITE', 'Ce bien est sorti du patrimoine.');
+        }
+        const pris = await client.query<{ nom_machine: string }>(
+          `SELECT nom_machine FROM supervision.poste
+           WHERE bien_id = $1 AND revoque_le IS NULL AND id <> $2`,
+          [bienId, id],
+        );
+        if (pris.rows[0]) {
+          throw new ErreurMetier(
+            'TRANSITION_INTERDITE',
+            `Ce bien est déjà suivi par la machine « ${pris.rows[0].nom_machine} ».`,
+          );
+        }
+      }
+      await client.query(
+        `UPDATE supervision.poste SET bien_id = $3, rattachement = CASE WHEN $3::uuid IS NULL THEN NULL ELSE 'MANUEL' END,
+                modifie_le = now(), modifie_par = $4
+         WHERE id = $1 AND entite_id = $2`,
+        [id, entiteId, bienId, acteur.utilisateurId],
+      );
+      await client.query(
+        `UPDATE supervision.alerte SET bien_id = $2 WHERE poste_id = $1 AND resolue_le IS NULL`,
+        [id, bienId],
+      );
+      await this.journal.insererModification(
+        client,
+        entiteId,
+        acteur.utilisateurId,
+        'poste_supervise',
+        id,
+        { bienId: p.rows[0].bien_id },
+        { bienId },
+        contexte,
+        bienId ? 'Machine rattachée à un bien' : 'Machine détachée de son bien',
+      );
+    });
+    return this.lirePoste(entiteId, id);
+  }
+
+  /** Retire une machine : sa clé ne marche plus (poste vendu, volé, réinstallé…). */
+  async retirer(
+    acteur: Acteur,
+    entiteId: string,
+    id: string,
+    motif: string,
+    contexte: ContexteTrace,
+  ): Promise<DetailPoste> {
+    const m = motif.trim();
+    if (m.length < 3 || m.length > 300)
+      throw new ErreurMetier('REQUETE_INVALIDE', 'Motif : 3 à 300 caractères.');
+    await this.base.avecEntites([entiteId], async (client) => {
+      const r = await client.query(
+        `UPDATE supervision.poste SET revoque_le = now(), revoque_par = $3, motif_revocation = $4,
+                modifie_le = now(), modifie_par = $3
+         WHERE id = $1 AND entite_id = $2 AND revoque_le IS NULL RETURNING id`,
+        [id, entiteId, acteur.utilisateurId, m],
+      );
+      if (!r.rows[0]) throw new ErreurMetier('TRANSITION_INTERDITE', 'Machine introuvable ou déjà retirée.');
+      await client.query(
+        `UPDATE supervision.alerte SET resolue_le = now() WHERE poste_id = $1 AND resolue_le IS NULL`,
+        [id],
+      );
+      await this.journal.insererModification(
+        client,
+        entiteId,
+        acteur.utilisateurId,
+        'poste_supervise',
+        id,
+        { retire: false },
+        { retire: true },
+        contexte,
+        m,
+      );
+    });
+    return this.lirePoste(entiteId, id);
+  }
+
+  // —— Côté agent (sans compte : jeton puis clé de la machine) ——
+
+  /**
+   * Inscription d'une machine avec le jeton d'installation. Une machine déjà inscrite (même
+   * identifiant matériel) reçoit une nouvelle clé : l'ancienne cesse aussitôt de fonctionner.
+   */
+  async inscrire(
+    corps: Record<string, unknown>,
+    contexte: ContexteTrace,
+  ): Promise<{ cle: string; intervalleMinutes: number; bienReconnu: boolean }> {
+    const jeton = typeof corps['jeton'] === 'string' ? corps['jeton'].trim() : '';
+    const identite = normaliserIdentite(corps['identite']);
+    const versionAgent =
+      typeof corps['versionAgent'] === 'string' ? corps['versionAgent'].slice(0, 30) : null;
+    const forme = analyserSecret(PREFIXE_JETON, jeton);
+    const ligne = forme
+      ? (
+          await this.base.avecEntites([], (client) =>
+            client.query<{
+              id: string;
+              entite_id: string;
+              empreinte: Buffer;
+              expire_le: Date;
+              revoque_le: Date | null;
+              entite_active: boolean;
+            }>(`SELECT * FROM supervision.jeton_a_verifier($1)`, [forme.prefixe]),
+          )
+        ).rows[0]
+      : undefined;
+    const juste = memeEmpreinte(ligne?.empreinte ?? EMPREINTE_LEURRE, empreinteCle(jeton));
+    if (
+      !ligne ||
+      !juste ||
+      ligne.revoque_le ||
+      ligne.expire_le.getTime() <= Date.now() ||
+      !ligne.entite_active
+    ) {
+      throw new ErreurMetier(
+        'NON_AUTHENTIFIE',
+        'Jeton d’installation refusé : il est faux, expiré ou retiré. Demandez-en un nouveau dans SIGP.',
+      );
+    }
+    const entiteId = ligne.entite_id;
+    const { cle, prefixe, empreinte } = genererSecret(PREFIXE_CLE_POSTE);
+    let bienReconnu = false;
+    await this.base.avecEntites([entiteId], async (client) => {
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext('agent-sigp:' || $1 || ':' || $2))`, [
+        entiteId,
+        identite.uuidMateriel,
+      ]);
+      const existant = await client.query<{ id: string; bien_id: string | null }>(
+        `SELECT id, bien_id FROM supervision.poste
+         WHERE entite_id = $1 AND uuid_materiel = $2 AND revoque_le IS NULL FOR UPDATE`,
+        [entiteId, identite.uuidMateriel],
+      );
+      let posteId = existant.rows[0]?.id;
+      let bienId = existant.rows[0]?.bien_id ?? null;
+      if (!bienId) bienId = await this.bienDuNumeroDeSerie(client, entiteId, identite.numeroSerie);
+      bienReconnu = !!bienId;
+      if (posteId) {
+        await client.query(
+          `UPDATE supervision.poste SET prefixe = $3, empreinte = $4, jeton_inscription_id = $5,
+                  bien_id = coalesce(bien_id, $6), rattachement = coalesce(rattachement, CASE WHEN $6::uuid IS NULL THEN NULL ELSE 'AUTOMATIQUE' END),
+                  version_agent = $7, modifie_le = now(), modifie_par = $8
+           WHERE id = $1 AND entite_id = $2`,
+          [posteId, entiteId, prefixe, empreinte, ligne.id, bienId, versionAgent, AGENT_SIGP],
+        );
+      } else {
+        posteId = randomUUID();
+        await client.query(
+          `INSERT INTO supervision.poste
+             (id, entite_id, jeton_inscription_id, prefixe, empreinte, bien_id, rattachement, numero_serie,
+              uuid_materiel, nom_machine, fabricant, modele, systeme, adresses_mac, version_agent)
+           VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $6::uuid IS NULL THEN NULL ELSE 'AUTOMATIQUE' END, $7,
+                   $8, $9, $10, $11, $12, $13, $14)`,
+          [
+            posteId,
+            entiteId,
+            ligne.id,
+            prefixe,
+            empreinte,
+            bienId,
+            identite.numeroSerie,
+            identite.uuidMateriel,
+            identite.nomMachine,
+            identite.fabricant,
+            identite.modele,
+            identite.systeme,
+            identite.adressesMac,
+            versionAgent,
+          ],
+        );
+      }
+      await client.query(
+        `UPDATE supervision.jeton_inscription SET nombre_inscriptions = nombre_inscriptions + 1 WHERE id = $1`,
+        [ligne.id],
+      );
+      await this.journal.insererCreation(
+        client,
+        entiteId,
+        AGENT_SIGP,
+        'poste_supervise',
+        posteId,
+        {
+          nomMachine: identite.nomMachine,
+          numeroSerie: identite.numeroSerie,
+          bienId,
+          reinscription: !!existant.rows[0],
+          jeton: ligne.id,
+        },
+        contexte,
+      );
+    });
+    return { cle, intervalleMinutes: INTERVALLE_MINUTES, bienReconnu };
+  }
+
+  async recevoirReleve(
+    autorisation: string | undefined,
+    corps: Record<string, unknown>,
+    contexte: ContexteTrace,
+  ): Promise<ReponseReleve> {
+    const cle = autorisation?.startsWith('Bearer ') ? autorisation.slice(7).trim() : '';
+    const forme = analyserSecret(PREFIXE_CLE_POSTE, cle);
+    const ligne = forme
+      ? (
+          await this.base.avecEntites([], (client) =>
+            client.query<{
+              id: string;
+              entite_id: string;
+              empreinte: Buffer;
+              revoque_le: Date | null;
+              entite_active: boolean;
+            }>(`SELECT * FROM supervision.poste_a_verifier($1)`, [forme.prefixe]),
+          )
+        ).rows[0]
+      : undefined;
+    const juste = memeEmpreinte(ligne?.empreinte ?? EMPREINTE_LEURRE, empreinteCle(cle));
+    if (!ligne || !juste || ligne.revoque_le || !ligne.entite_active) {
+      throw new ErreurMetier(
+        'NON_AUTHENTIFIE',
+        'Machine non reconnue : réinscrivez-la avec un jeton d’installation.',
+        { complements: { reinscrire: true } },
+      );
+    }
+    const identite = normaliserIdentite(corps['identite']);
+    const sante = normaliserSante(corps['sante']);
+    const versionAgent =
+      typeof corps['versionAgent'] === 'string' ? corps['versionAgent'].slice(0, 30) : null;
+    const alertes = calculerAlertes(sante);
+    const etat = etatGlobal(alertes);
+    const entiteId = ligne.entite_id;
+    const posteId = ligne.id;
+
+    await this.base.avecEntites([entiteId], async (client) => {
+      const p = await client.query<{
+        bien_id: string | null;
+        dernier_releve_le: Date | null;
+        uuid_materiel: string;
+        nom_machine: string;
+      }>(
+        `SELECT bien_id, dernier_releve_le, uuid_materiel, nom_machine FROM supervision.poste
+         WHERE id = $1 FOR UPDATE`,
+        [posteId],
+      );
+      const poste = p.rows[0]!;
+      if (poste.uuid_materiel !== identite.uuidMateriel) {
+        // Clé recopiée sur une autre machine : refusée, et tracée.
+        this.journalLog.warn(`Clé de la machine ${posteId} présentée par un autre matériel.`);
+        throw new ErreurMetier('ACCES_REFUSE', 'Cette clé appartient à une autre machine.');
+      }
+      if (poste.dernier_releve_le && Date.now() - poste.dernier_releve_le.getTime() < INTERVALLE_MINIMAL_MS) {
+        return; // Trop rapproché : rien à réenregistrer.
+      }
+      let bienId = poste.bien_id;
+      if (!bienId) {
+        bienId = await this.bienDuNumeroDeSerie(client, entiteId, identite.numeroSerie);
+        if (bienId) {
+          await client.query(
+            `UPDATE supervision.poste SET bien_id = $2, rattachement = 'AUTOMATIQUE' WHERE id = $1`,
+            [posteId, bienId],
+          );
+        }
+      }
+      await client.query(
+        `UPDATE supervision.poste
+         SET numero_serie = $2, nom_machine = $3, fabricant = $4, modele = $5, systeme = $6, adresses_mac = $7,
+             version_agent = coalesce($8, version_agent), etat = $9, sante = $10::jsonb, dernier_releve_le = now(),
+             derniere_adresse_ip = $11::inet, nombre_releves = nombre_releves + 1
+         WHERE id = $1`,
+        [
+          posteId,
+          identite.numeroSerie,
+          identite.nomMachine,
+          identite.fabricant,
+          identite.modele,
+          identite.systeme,
+          identite.adressesMac,
+          versionAgent,
+          etat,
+          JSON.stringify(sante),
+          contexte.adresseIp,
+        ],
+      );
+      await client.query(
+        `INSERT INTO supervision.releve (entite_id, poste_id, etat, sante) VALUES ($1, $2, $3, $4::jsonb)`,
+        [entiteId, posteId, etat, JSON.stringify(sante)],
+      );
+      await client.query(
+        `DELETE FROM supervision.releve WHERE poste_id = $1 AND recu_le < now() - make_interval(days => $2)`,
+        [posteId, CONSERVATION_RELEVES_JOURS],
+      );
+      await this.mettreAJourAlertes(client, entiteId, posteId, bienId, identite.nomMachine, alertes);
+      if (bienId) await this.noterPresence(client, entiteId, posteId, bienId, contexte.adresseIp);
+    });
+    return { intervalleMinutes: INTERVALLE_MINUTES, etat };
+  }
+
+  // —— Outils ——
+
+  /** Bien de l'organisation dont le numéro de série est celui de la machine (s'il est unique et libre). */
+  private async bienDuNumeroDeSerie(
+    client: PoolClient,
+    entiteId: string,
+    numeroSerie: string | null,
+  ): Promise<string | null> {
+    const numero = numeroSerieUtile(numeroSerie);
+    if (!numero) return null;
+    const r = await client.query<{ id: string }>(
+      `SELECT b.id FROM patrimoine.bien b
+       WHERE b.entite_id = $1 AND upper(btrim(b.numero_serie)) = upper($2)
+         AND b.statut NOT IN ('SORTI', 'REFORME')
+         AND NOT EXISTS (SELECT 1 FROM supervision.poste p WHERE p.bien_id = b.id AND p.revoque_le IS NULL)
+       LIMIT 2`,
+      [entiteId, numero],
+    );
+    return r.rows.length === 1 ? r.rows[0]!.id : null;
+  }
+
+  /**
+   * Nouvelle alerte : demande d'intervention pour la maintenance (si la machine est rattachée à un
+   * bien) et notification. Alerte toujours présente : mise à jour. Alerte disparue : résolue.
+   */
+  private async mettreAJourAlertes(
+    client: PoolClient,
+    entiteId: string,
+    posteId: string,
+    bienId: string | null,
+    nomMachine: string,
+    alertes: AlerteCalculee[],
+  ): Promise<void> {
+    const ouvertes = await client.query<{ id: string; code: string; niveau: string }>(
+      `SELECT id, code, niveau FROM supervision.alerte WHERE poste_id = $1 AND resolue_le IS NULL`,
+      [posteId],
+    );
+    const codes = new Set(alertes.map((a) => a.code));
+    for (const o of ouvertes.rows) {
+      if (!codes.has(o.code as AlerteCalculee['code'])) {
+        await client.query(`UPDATE supervision.alerte SET resolue_le = now() WHERE id = $1`, [o.id]);
+      }
+    }
+    for (const a of alertes) {
+      const deja = ouvertes.rows.find((o) => o.code === a.code);
+      if (deja) {
+        await client.query(
+          `UPDATE supervision.alerte SET derniere_fois_le = now(), message = $2, niveau = $3, bien_id = $4 WHERE id = $1`,
+          [deja.id, a.message, a.niveau, bienId],
+        );
+        continue;
+      }
+      const alerteId = randomUUID();
+      let demandeId: string | null = null;
+      let bien: { code_bien: string; libelle: string } | undefined;
+      if (bienId) {
+        bien = (
+          await client.query<{ code_bien: string; libelle: string }>(
+            `SELECT code_bien, libelle FROM patrimoine.bien WHERE id = $1`,
+            [bienId],
+          )
+        ).rows[0];
+        demandeId = await this.ouvrirDemande(client, entiteId, bienId, nomMachine, a);
+      }
+      await client.query(
+        `INSERT INTO supervision.alerte (id, entite_id, poste_id, bien_id, code, niveau, message, demande_intervention_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [alerteId, entiteId, posteId, bienId, a.code, a.niveau, a.message, demandeId],
+      );
+      const cible = bien
+        ? `« ${bien.libelle} » (${bien.code_bien})`
+        : `la machine ${nomMachine} (non rattachée à un bien)`;
+      await this.notifications.notifierPermission(client, {
+        entiteId,
+        permissionCode: bienId ? 'ordre-travail:lire' : 'agent-sigp:gerer',
+        typeEvenement: 'TACHE_A_TRAITER',
+        titre: `${LIBELLES_ALERTES[a.code]} — remonté par l’agent SIGP`,
+        message: `${cible} : ${a.message}`.slice(0, 500),
+        objetType: bienId ? 'bien' : 'poste_supervise',
+        objetId: bienId ?? posteId,
+        priorite: a.niveau === 'PANNE' ? 'HAUTE' : 'NORMALE',
+        creePar: AGENT_SIGP,
+        evenementCle: alerteId,
+      });
+    }
+  }
+
+  private async ouvrirDemande(
+    client: PoolClient,
+    entiteId: string,
+    bienId: string,
+    nomMachine: string,
+    a: AlerteCalculee,
+  ): Promise<string> {
+    const annee = new Date().getFullYear().toString();
+    const entite = await client.query<{ code: string }>(`SELECT code FROM referentiel.entite WHERE id = $1`, [
+      entiteId,
+    ]);
+    const seq = await this.numeros.prochain(client, entiteId, 'DI', annee);
+    const id = randomUUID();
+    await client.query(
+      `INSERT INTO maintenance.demande_intervention
+         (id, entite_id, numero, bien_id, libelle, description, urgence, statut, demandeur_id, cree_par, version)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'OUVERTE', $8, $8, 1)`,
+      [
+        id,
+        entiteId,
+        `DI-${entite.rows[0]!.code}-${annee}-${seq.padStart(6, '0')}`,
+        bienId,
+        `${LIBELLES_ALERTES[a.code]} (agent SIGP)`.slice(0, 200),
+        `${a.message}\n\nRemonté automatiquement par l’agent SIGP installé sur la machine ${nomMachine}.`,
+        a.niveau === 'PANNE' ? 'HAUTE' : 'NORMALE',
+        AGENT_SIGP,
+      ],
+    );
+    return id;
+  }
+
+  /** Pendant un inventaire ouvert, la machine en marche compte son bien (preuve de présence). */
+  private async noterPresence(
+    client: PoolClient,
+    entiteId: string,
+    posteId: string,
+    bienId: string,
+    adresseIp: string | null,
+  ): Promise<void> {
+    await client.query(
+      `INSERT INTO supervision.presence_campagne (campagne_id, bien_id, entite_id, poste_id, adresse_ip)
+       SELECT c.id, $2, $1, $3, $4::inet
+       FROM inventaire.campagne c
+       WHERE c.entite_id = $1 AND c.statut IN ('OUVERTE', 'EN_COURS')
+         AND EXISTS (SELECT 1 FROM inventaire.instantane_theorique i WHERE i.campagne_id = c.id AND i.bien_id = $2)
+       ON CONFLICT (campagne_id, bien_id)
+       DO UPDATE SET derniere_fois = now(), poste_id = EXCLUDED.poste_id, adresse_ip = EXCLUDED.adresse_ip`,
+      [entiteId, bienId, posteId, adresseIp],
+    );
+  }
+}
+
+interface LignePoste {
+  id: string;
+  nom_machine: string;
+  numero_serie: string | null;
+  fabricant: string | null;
+  modele: string | null;
+  systeme: string | null;
+  version_agent: string | null;
+  etat: PosteSupervise['etat'];
+  bien_id: string | null;
+  code_bien: string | null;
+  libelle_bien: string | null;
+  rattachement: PosteSupervise['rattachement'];
+  inscrit_le: Date;
+  dernier_releve_le: Date | null;
+  derniere_adresse_ip: string | null;
+  alertes_ouvertes: number;
+  revoque_le: Date | null;
+}
+
+const SELECT_POSTE = `
+  SELECT p.*, host(p.derniere_adresse_ip) AS derniere_adresse_ip, b.code_bien, b.libelle AS libelle_bien,
+         (SELECT count(*)::int FROM supervision.alerte a WHERE a.poste_id = p.id AND a.resolue_le IS NULL) AS alertes_ouvertes
+  FROM supervision.poste p
+  LEFT JOIN patrimoine.bien b ON b.id = p.bien_id`;
+
+/** Une machine qui n'a rien envoyé depuis 7 jours est signalée « silencieuse ». */
+const SILENCE_MS = 7 * 24 * 3600_000;
+
+function versPoste(p: LignePoste): PosteSupervise {
+  return {
+    id: p.id,
+    nomMachine: p.nom_machine,
+    numeroSerie: p.numero_serie,
+    fabricant: p.fabricant,
+    modele: p.modele,
+    systeme: p.systeme,
+    versionAgent: p.version_agent,
+    etat: p.etat,
+    bien:
+      p.bien_id && p.code_bien ? { id: p.bien_id, code: p.code_bien, libelle: p.libelle_bien ?? '' } : null,
+    rattachement: p.rattachement,
+    inscritLe: p.inscrit_le.toISOString(),
+    dernierReleveLe: iso(p.dernier_releve_le),
+    derniereAdresseIp: p.derniere_adresse_ip,
+    silencieux:
+      !p.revoque_le && (!p.dernier_releve_le || Date.now() - p.dernier_releve_le.getTime() > SILENCE_MS),
+    alertesOuvertes: p.alertes_ouvertes,
+    retire: !!p.revoque_le,
+  };
+}

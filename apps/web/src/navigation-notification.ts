@@ -17,6 +17,10 @@ export async function ciblerNotification(
 
   if (type === 'signalement') return { vue: 'assistance' };
 
+  if (type === 'poste_supervise' && id) {
+    return { vue: 'agent-sigp', filtres: { posteId: id } };
+  }
+
   if (type === 'passation_service' && id) {
     return { vue: 'passations', filtres: { passationId: id } };
   }
