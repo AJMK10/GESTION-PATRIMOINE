@@ -2,6 +2,31 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.24-1",
+      "obligatoire": false,
+      "titre": "Amortissements conformes et accueil à votre goût",
+      "points": [
+        "Avant une mise à jour, « Voir ce qui change » vous montre ce qu’elle apporte, avant de cliquer.",
+        "Votre accueil se range comme vous voulez : cliquez « ✎ Personnaliser » pour déplacer, agrandir ou masquer les blocs et choisir vos chiffres.",
+        {
+          "texte": "Amortissements linéaire et dégressif calculés selon les règles comptables : valeur résiduelle, prorata, arrondi au franc.",
+          "permissions": ["plan-amortissement:lire", "traitement-dotation:creer"]
+        },
+        {
+          "texte": "À la sortie d’un bien (cession, rebut), la dotation jusqu’au jour de sortie est passée d’elle-même.",
+          "permissions": ["plan-amortissement:lire", "traitement-dotation:creer"]
+        },
+        {
+          "texte": "Nouvelle méthode par unités d’œuvre (kilomètres, heures…) : saisissez les relevés d’usage sur la fiche du bien.",
+          "permissions": ["plan-amortissement:lire", "categorie:gerer", "bien:modifier"]
+        },
+        {
+          "texte": "En bas de la page des dotations, la carte « Règles de calcul » fixe le prorata et l’arrondi, validés par une deuxième personne.",
+          "permissions": ["parametre-comptable:valider", "traitement-dotation:creer"]
+        }
+      ]
+    },
+    {
       "version": "2026.12.22-6",
       "obligatoire": false,
       "titre": "Un assistant pour vous aider",

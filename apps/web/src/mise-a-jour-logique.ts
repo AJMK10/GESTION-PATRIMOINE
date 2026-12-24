@@ -41,6 +41,21 @@ export function nouveautesDepuis(journal: JournalVersions, vue: string, courante
   return journal.versions.slice(iCourante, Math.max(fin, iCourante));
 }
 
+/** Au plus autant de versions décrites avant la mise à jour (une page restée ouverte très longtemps). */
+export const NB_MAX_VERSIONS_APERCU = 5;
+
+/**
+ * Ce que la mise à jour apportera à la personne, montré AVANT qu'elle clique : versions publiées
+ * après la sienne, limitées à ce qui la concerne selon ses droits.
+ */
+export function apercuAvantMiseAJour(
+  journal: JournalVersions,
+  courante: string,
+  permissions: readonly string[] | null,
+): NouveauteVisible[] {
+  return nouveautesPour(versionsApres(journal, courante).slice(0, NB_MAX_VERSIONS_APERCU), permissions);
+}
+
 /** Délai laissé avant une mise à jour obligatoire. */
 export const DELAI_OBLIGATOIRE_MS = 10 * 60 * 1000;
 

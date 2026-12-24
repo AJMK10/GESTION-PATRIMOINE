@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
 
 import {
+  apercuAvantMiseAJour,
   avancer,
   compteARebours,
   DELAI_OBLIGATOIRE_MS,
@@ -40,13 +41,16 @@ const attendre = (ms: number) => new Promise<void>((ok) => window.setTimeout(ok,
 
 /**
  * Mise à jour au choix du client : le navigateur garde une copie de la version utilisée ; quand
- * une nouvelle version est prête, un bandeau le signale et rien ne change tant que la personne
- * n'a pas cliqué « Mettre à jour ». Le clic montre l'avancement en pourcentage, puis la page
+ * une nouvelle version est prête, un bandeau le signale avec son titre et rien ne change tant que la
+ * personne n'a pas cliqué « Mettre à jour ». « Voir ce qui change » détaille AVANT le clic ce que la
+ * mise à jour lui apporte (selon ses droits), sa durée et le conseil d'enregistrer. Le clic montre l'avancement en pourcentage, puis la page
  * suivante confirme la version atteinte et ce qui change pour cette personne. Seul un correctif
  * déclaré obligatoire s'installe de lui-même, dix minutes après avoir été annoncé.
  */
 export function MiseAJour({ chargerPermissions }: { chargerPermissions: ChargeurPermissions }) {
   const [disponible, setDisponible] = useState(false);
+  const [apercu, setApercu] = useState<{ versionCible: string; nouveautes: NouveauteVisible[] } | null>(null);
+  const [details, setDetails] = useState(false);
   const [echeance, setEcheance] = useState<number | null>(null);
   const [maintenant, setMaintenant] = useState(() => Date.now());
   const [progression, setProgression] = useState<{ pourcent: number; etape: number } | null>(null);
@@ -97,8 +101,13 @@ export function MiseAJour({ chargerPermissions }: { chargerPermissions: Chargeur
   useEffect(() => {
     if (!disponible) return;
     let annule = false;
-    void lireJournal().then((journal) => {
-      if (annule || !journal || !miseAJourObligatoire(journal, VERSION)) return;
+    void Promise.all([lireJournal(), chargerPermissions().catch(() => null)]).then(([journal, droits]) => {
+      if (annule || !journal) return;
+      setApercu({
+        versionCible: journal.versions[0]?.version ?? '',
+        nouveautes: apercuAvantMiseAJour(journal, VERSION, droits),
+      });
+      if (!miseAJourObligatoire(journal, VERSION)) return;
       // L'échéance est gardée : fermer et rouvrir la page ne relance pas les dix minutes.
       const version = journal.versions[0]?.version ?? '';
       let fin = Date.now() + DELAI_OBLIGATOIRE_MS;
@@ -117,7 +126,7 @@ export function MiseAJour({ chargerPermissions }: { chargerPermissions: Chargeur
     return () => {
       annule = true;
     };
-  }, [disponible]);
+  }, [disponible, chargerPermissions]);
 
   useEffect(() => {
     if (echeance === null) return;
@@ -128,6 +137,7 @@ export function MiseAJour({ chargerPermissions }: { chargerPermissions: Chargeur
   async function lancer() {
     if (enCours.current) return;
     enCours.current = true;
+    setDetails(false);
     cible.current = ETAPES_MISE_A_JOUR[0].jusqua;
     setProgression({ pourcent: 0, etape: 0 });
     const animation = window.setInterval(
@@ -170,6 +180,8 @@ export function MiseAJour({ chargerPermissions }: { chargerPermissions: Chargeur
     if (echeance !== null && maintenant >= echeance) void lancer();
   }, [echeance, maintenant]);
 
+  const titreMaj = apercu?.nouveautes[0]?.titre;
+
   return (
     <>
       {disponible && (
@@ -201,11 +213,17 @@ export function MiseAJour({ chargerPermissions }: { chargerPermissions: Chargeur
                 ⟳
               </span>
               <span>
-                <strong>Une mise à jour de SIGP est disponible.</strong>{' '}
+                <strong>
+                  Une mise à jour de SIGP est disponible
+                  {titreMaj ? ` : ${titreMaj}` : ''}.
+                </strong>{' '}
                 {echeance !== null
                   ? `Correctif important : la mise à jour se fera automatiquement dans ${compteARebours(echeance - maintenant)}.`
                   : 'Vous gardez votre version actuelle tant que vous ne cliquez pas.'}
               </span>
+              <button type="button" className="bandeau-mise-a-jour-details" onClick={() => setDetails(true)}>
+                Voir ce qui change
+              </button>
               <button type="button" className="bandeau-mise-a-jour-bouton" onClick={() => void lancer()}>
                 Mettre à jour maintenant
               </button>
@@ -213,8 +231,97 @@ export function MiseAJour({ chargerPermissions }: { chargerPermissions: Chargeur
           )}
         </div>
       )}
+      {disponible && details && !progression && (
+        <AvantMiseAJour
+          versionCible={apercu?.versionCible ?? ''}
+          nouveautes={apercu?.nouveautes ?? []}
+          resteObligatoire={echeance !== null ? compteARebours(echeance - maintenant) : null}
+          onPlusTard={() => setDetails(false)}
+          onMettreAJour={() => void lancer()}
+        />
+      )}
       <MiseAJourTerminee chargerPermissions={chargerPermissions} />
     </>
+  );
+}
+
+/** Avant le clic : ce que la mise à jour change pour la personne, sa durée, et quoi faire avant. */
+function AvantMiseAJour({
+  versionCible,
+  nouveautes,
+  resteObligatoire,
+  onPlusTard,
+  onMettreAJour,
+}: {
+  versionCible: string;
+  nouveautes: NouveauteVisible[];
+  resteObligatoire: string | null;
+  onPlusTard: () => void;
+  onMettreAJour: () => void;
+}) {
+  useEffect(() => {
+    const echap = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onPlusTard();
+    };
+    window.addEventListener('keydown', echap);
+    return () => window.removeEventListener('keydown', echap);
+  }, [onPlusTard]);
+
+  return (
+    <div className="maj-terminee-fond" role="presentation" onClick={onPlusTard}>
+      <div
+        className="maj-terminee"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="maj-avant-titre"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <span className="maj-terminee-coche maj-avant-icone" aria-hidden="true">
+          ⟳
+        </span>
+        <h2 id="maj-avant-titre">Nouvelle version de SIGP</h2>
+        {versionCible && versionCible !== VERSION && (
+          <p className="maj-terminee-version maj-avant-version">
+            Vous passerez de la version <strong>{VERSION}</strong> à la version{' '}
+            <strong>{versionCible}</strong>.
+          </p>
+        )}
+        {nouveautes.length > 0 ? (
+          <>
+            <p className="maj-terminee-sous">Ce qui change pour vous :</p>
+            {nouveautes.map((v) => (
+              <section key={v.version}>
+                {v.titre && <h3>{v.titre}</h3>}
+                <ul>
+                  {v.points.map((p) => (
+                    <li key={p}>{p}</li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </>
+        ) : (
+          <p className="maj-terminee-sous">
+            Améliorations de fiabilité et corrections : rien ne change dans votre façon de travailler.
+          </p>
+        )}
+        <div className="maj-avant-infos">
+          <p>⏱ Durée : quelques secondes. La page se recharge ensuite toute seule.</p>
+          <p>💾 Enregistrez d’abord ce que vous êtes en train de saisir.</p>
+          {resteObligatoire !== null && (
+            <p>⚠ Correctif important : il s’installera automatiquement dans {resteObligatoire}.</p>
+          )}
+        </div>
+        <div className="maj-avant-boutons">
+          <button type="button" className="maj-terminee-bouton secondaire" onClick={onPlusTard}>
+            Plus tard
+          </button>
+          <button type="button" className="maj-terminee-bouton" onClick={onMettreAJour}>
+            Mettre à jour maintenant
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 
+import {
+  deplacerDUnCran,
+  deplacerVers,
+  fusionnerBlocs,
+  NB_MAX_CHIFFRES,
+  TITRES_BLOCS,
+  type BlocAccueil,
+  type DispositionAccueil,
+  type IdBloc,
+  type TailleBloc,
+} from './accueil-disposition.js';
 import { ActionsAccueil, GuideDemarrage } from './accueil-simple.js';
 import {
   appeler,
@@ -394,6 +405,45 @@ export function TableauDeBordPage({
   const [message, setMessage] = useState<string | null>(null);
   const [chargement, setChargement] = useState(true);
   const [exportEnCours, setExportEnCours] = useState(false);
+  const [disposition, setDisposition] = useState<DispositionAccueil>(() => ({
+    blocs: fusionnerBlocs(null),
+    chiffres: null,
+  }));
+  const [edition, setEdition] = useState(false);
+  const [glisse, setGlisse] = useState<IdBloc | null>(null);
+  const [survol, setSurvol] = useState<IdBloc | null>(null);
+
+  useEffect(() => {
+    let actif = true;
+    void appeler<{ disposition: DispositionAccueil | null }>('/api/v1/moi/accueil', { entiteId })
+      .then((r) => {
+        if (!actif) return;
+        setDisposition({
+          blocs: fusionnerBlocs(r.disposition?.blocs ?? null),
+          chiffres: r.disposition?.chiffres ?? null,
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      actif = false;
+    };
+  }, [entiteId]);
+
+  function changerDisposition(suivante: DispositionAccueil) {
+    setDisposition(suivante);
+    void appeler('/api/v1/moi/accueil', { entiteId, method: 'PUT', corps: suivante }).catch(() =>
+      setMessage('Votre accueil n’a pas pu être enregistré. Réessayez.'),
+    );
+  }
+
+  async function remettreParDefaut() {
+    setDisposition({ blocs: fusionnerBlocs(null), chiffres: null });
+    try {
+      await appeler('/api/v1/moi/accueil', { entiteId, method: 'DELETE' });
+    } catch {
+      setMessage('L’accueil d’origine n’a pas pu être enregistré. Réessayez.');
+    }
+  }
 
   useEffect(() => {
     void appeler<PageLocalisation>('/api/v1/referentiels/localisations?taille=200&statut=ACTIF', {
@@ -470,15 +520,27 @@ export function TableauDeBordPage({
   // Chez un particulier, un bien sans responsable ni étiquette est normal.
   const alertes = (tableau?.alertes ?? []).filter((al) => !particulier || !/SANS_/.test(al.code ?? ''));
   const aucunBien = indicateurs.every((i) => i.valeur === '0' || i.valeur === '0.0');
-  const principaux = modeAvance
-    ? indicateurs.slice(0, 4)
-    : choisirIndicateurs(indicateurs, particulier ? RECAP_PARTICULIER : RECAP_PAR_PROFIL[profilDefaut]);
-  const secondaires = modeAvance ? indicateurs.slice(4) : [];
+  const chiffresPerso = disposition.chiffres;
+  const principaux = chiffresPerso
+    ? choisirIndicateurs(indicateurs, chiffresPerso)
+    : modeAvance
+      ? indicateurs.slice(0, 4)
+      : choisirIndicateurs(indicateurs, particulier ? RECAP_PARTICULIER : RECAP_PAR_PROFIL[profilDefaut]);
+  const codesPrincipaux = new Set(principaux.map((i) => i.code));
+  const secondaires = modeAvance ? indicateurs.filter((i) => !codesPrincipaux.has(i.code)) : [];
   const registreVide = indicateurs.find((i) => i.code === 'NB_BIENS_ACTIFS')?.valeur === '0';
-  const sections =
+  const sections = (
     modeAvance || registreVide || particulier
       ? []
-      : sectionsPourProfil(indicateurs, profilDefaut, permissions);
+      : sectionsPourProfil(indicateurs, profilDefaut, permissions)
+  )
+    .map((s) => ({ ...s, indicateurs: s.indicateurs.filter((i) => !codesPrincipaux.has(i.code)) }))
+    .filter((s) => s.indicateurs.length > 0);
+  // Chiffres qu'on peut ajouter en haut : tous ceux que le tableau connaît et qui n'y sont pas déjà.
+  const chiffresAjoutables = choisirIndicateurs(
+    indicateurs,
+    indicateurs.map((i) => i.code),
+  ).filter((i) => !codesPrincipaux.has(i.code));
   const graphiques = modeAvance
     ? profil === 'DIRECTION' || profil === 'FINANCES'
     : permissions.includes('bien:lire-valorisation') && !registreVide;
@@ -542,15 +604,32 @@ export function TableauDeBordPage({
     },
   ];
 
-  const carteIndicateur = (ind: Indicateur, grand: boolean): ReactNode => {
+  /** Change les chiffres du haut (la première fois, on part de ceux affichés). */
+  function changerChiffres(modifier: (codes: string[]) => string[]) {
+    const codes = modifier(principaux.map((i) => i.code)).slice(0, NB_MAX_CHIFFRES);
+    changerDisposition({ ...disposition, chiffres: codes });
+  }
+
+  function decalerChiffre(code: string, sens: -1 | 1) {
+    changerChiffres((c) =>
+      deplacerDUnCran(
+        c.map((id) => ({ id })),
+        code,
+        sens,
+        new Set(c),
+      ).map((x) => x.id),
+    );
+  }
+
+  const carteIndicateur = (ind: Indicateur, grand: boolean, editable = false): ReactNode => {
     const ton = tonIndicateur(ind);
     const v = valeurAffichee(ind);
     return (
-      <li key={ind.code}>
+      <li key={ind.code} className={editable ? 'accueil-chiffre-editable' : undefined}>
         <button
           type="button"
           className={`dash2-kpi ton-${ton}${grand ? ' grand' : ''}`}
-          disabled={!ind.lien}
+          disabled={!ind.lien || edition}
           onClick={() => ouvrirLien(ind.lien)}
           title={v.complet}
         >
@@ -564,15 +643,392 @@ export function TableauDeBordPage({
             {v.principal}
             {v.unite && <small>{v.unite}</small>}
           </span>
-          {ind.lien && (
+          {ind.lien && !edition && (
             <span className="dash2-kpi-lien">
               Voir le détail <Trait trace="fleche" />
             </span>
           )}
         </button>
+        {editable && (
+          <span className="accueil-chiffre-outils">
+            <button
+              type="button"
+              aria-label={`Avancer « ${ind.libelle} »`}
+              title="Avancer"
+              onClick={() => decalerChiffre(ind.code, -1)}
+            >
+              ←
+            </button>
+            <button
+              type="button"
+              aria-label={`Reculer « ${ind.libelle} »`}
+              title="Reculer"
+              onClick={() => decalerChiffre(ind.code, 1)}
+            >
+              →
+            </button>
+            <button
+              type="button"
+              aria-label={`Retirer « ${ind.libelle} »`}
+              title="Retirer ce chiffre"
+              onClick={() => changerChiffres((c) => c.filter((x) => x !== ind.code))}
+            >
+              ✕
+            </button>
+          </span>
+        )}
       </li>
     );
   };
+
+  // Contenu de chaque bloc ; un bloc absent ici n'a pas lieu d'être (droits, mode, données).
+  const contenus: Partial<Record<IdBloc, ReactNode>> = {
+    actions: (
+      <ActionsAccueil
+        permissions={permissions}
+        particulier={particulier}
+        onNaviguer={(vue, filtres) => onNaviguer({ vue, filtres })}
+      />
+    ),
+    guide: (
+      <>
+        <button type="button" className="bandeau-tutoriel" onClick={() => onNaviguer({ vue: 'tutoriel' })}>
+          <img src="/pictos/tutoriel.svg" alt="" width={32} height={32} />
+          <span>
+            <strong>Guide pas à pas</strong>
+            <small>Les étapes de A à Z, dans l’ordre, avec ce qui reste à faire.</small>
+          </span>
+        </button>
+        <GuideDemarrage
+          key={entiteId}
+          particulier={particulier}
+          entiteId={entiteId}
+          permissions={permissions}
+          onNaviguer={(vue, filtres) => onNaviguer({ vue, filtres })}
+        />
+      </>
+    ),
+  };
+
+  if (recapPersonnel) {
+    contenus['mon-recap'] = <RecapDetenteur entiteId={entiteId} onNaviguer={(vue) => onNaviguer({ vue })} />;
+  } else if (chargement && !tableau) {
+    contenus.chiffres = (
+      <div className="dash2-squelette" aria-busy="true" aria-label="Chargement du tableau de bord">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} />
+        ))}
+      </div>
+    );
+  } else {
+    contenus.chiffres = (
+      <>
+        {modeAvance && aucunBien && (profil === 'PATRIMOINE' || profil === 'DIRECTION') && (
+          <div className="dash2-demarrage">
+            <span>
+              <Picto vue="biens" />
+            </span>
+            <div>
+              <strong>Aucun bien enregistré pour l’instant</strong>
+              <p>Commencez par une réception, une reprise de l’existant ou un import Excel.</p>
+            </div>
+            {permissions.includes('piece-entree:lire') && (
+              <button type="button" className="bouton" onClick={() => onNaviguer({ vue: 'pieces-entree' })}>
+                Nouvelle réception
+              </button>
+            )}
+          </div>
+        )}
+        <ul className={`dash2-kpis${chargement ? ' recharge' : ''}`}>
+          {principaux.map((i) => carteIndicateur(i, true, edition))}
+        </ul>
+        {edition && (
+          <div className="accueil-ajout-chiffre">
+            {principaux.length >= NB_MAX_CHIFFRES ? (
+              <small>{NB_MAX_CHIFFRES} chiffres au plus : retirez-en un pour en ajouter un autre.</small>
+            ) : chiffresAjoutables.length > 0 ? (
+              <label>
+                <span>Ajouter un chiffre :</span>
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const code = e.target.value;
+                    if (code) changerChiffres((c) => [...c, code]);
+                  }}
+                >
+                  <option value="">Choisir…</option>
+                  {chiffresAjoutables.map((i) => (
+                    <option key={i.code} value={i.code}>
+                      {i.libelle}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            {chiffresPerso && (
+              <button
+                type="button"
+                className="accueil-lien"
+                onClick={() => changerDisposition({ ...disposition, chiffres: null })}
+              >
+                Chiffres d’origine
+              </button>
+            )}
+          </div>
+        )}
+        {modeAvance && secondaires.length > 0 && (
+          <ul className={`dash2-kpis secondaires${chargement ? ' recharge' : ''}`}>
+            {secondaires.map((i) => carteIndicateur(i, false))}
+          </ul>
+        )}
+      </>
+    );
+
+    if (sections.length > 0) {
+      contenus.themes = (
+        <div className="accueil-themes">
+          {sections.map((s) => (
+            <section key={s.titre} className="dash2-section">
+              <h2>
+                <Picto vue={s.picto} />
+                {s.titre}
+              </h2>
+              <ul className={`dash2-kpis secondaires${chargement ? ' recharge' : ''}`}>
+                {s.indicateurs.map((i) => carteIndicateur(i, false))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      );
+    }
+
+    if (graphiques && tableau?.evolution && tableau.evolution.length > 0) {
+      contenus.evolution = (
+        <article className="dash2-carte">
+          <header>
+            <h2>
+              <Picto vue="hausse" />
+              Évolution du patrimoine
+            </h2>
+            <p>Valeur brute et valeur nette comptable en fin d’exercice (XOF)</p>
+          </header>
+          <GraphiqueEvolution points={tableau.evolution} />
+        </article>
+      );
+    }
+
+    if (graphiques && tableau?.repartitions) {
+      contenus.repartition = (
+        <article className="dash2-carte">
+          <header>
+            <h2>
+              <Picto vue="rapports" />
+              Répartition de la valeur
+            </h2>
+            <p>Valeur brute par catégorie et par site</p>
+          </header>
+          <div className="dash2-repartitions">
+            <Repartition titre="Par catégorie" segments={tableau.repartitions.parFamille} />
+            <Repartition titre="Par site" segments={tableau.repartitions.parSite} />
+          </div>
+        </article>
+      );
+    }
+
+    if (!modeAvance && tableau?.recents) {
+      contenus.mouvements = (
+        <article className="dash2-carte">
+          <header>
+            <h2>
+              <Picto vue="deplacer-bien" />
+              Derniers mouvements
+            </h2>
+            <p>Affectations, déplacements et retours</p>
+          </header>
+          <ul className="dash2-recents">
+            {tableau.recents.mouvements.map((m) => (
+              <li key={m.id}>
+                <button
+                  type="button"
+                  onClick={() => onNaviguer({ vue: 'biens', filtres: { bienId: m.bienId } })}
+                >
+                  <Picto vue={PICTOS_MOUVEMENT[m.typePiece] ?? 'deplacer-bien'} />
+                  <span>
+                    <strong>
+                      {m.bien}
+                      {m.nbBiens > 1 ? ` et ${m.nbBiens - 1} autre${m.nbBiens > 2 ? 's' : ''}` : ''}
+                    </strong>
+                    <small>
+                      {LIBELLES_MOUVEMENT[m.typePiece] ?? 'Mouvement'}
+                      {m.destination ? ` ${m.destination}` : ''}
+                      {m.statut === 'CLOTURE' ? '' : ` (${LIBELLES_STATUT[m.statut] ?? 'en cours'})`}
+                    </small>
+                  </span>
+                  <time dateTime={m.creeLe}>{new Date(m.creeLe).toLocaleDateString('fr-FR')}</time>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {tableau.recents.mouvements.length === 0 && (
+            <p className="dash2-muet">Aucun mouvement pour l’instant.</p>
+          )}
+        </article>
+      );
+    }
+
+    if (!modeAvance && tableau?.recents && tableau.recents.biens.length > 0) {
+      contenus['biens-recents'] = (
+        <article className="dash2-carte">
+          <header>
+            <h2>
+              <Picto vue="biens" />
+              Derniers biens ajoutés
+            </h2>
+          </header>
+          <ul className="dash2-recents">
+            {tableau.recents.biens.map((b) => (
+              <li key={b.id}>
+                <button type="button" onClick={() => onNaviguer({ vue: 'biens', filtres: { bienId: b.id } })}>
+                  <Picto vue="biens" />
+                  <span>
+                    <strong>{b.libelle}</strong>
+                    <small>{b.codeBien}</small>
+                  </span>
+                  <time dateTime={b.creeLe}>{new Date(b.creeLe).toLocaleDateString('fr-FR')}</time>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </article>
+      );
+    }
+
+    if (modeAvance) {
+      contenus.raccourcis = (
+        <article className="dash2-carte">
+          <header>
+            <h2>
+              <Picto vue="rapide" />
+              Accès rapides
+            </h2>
+          </header>
+          <div className="dash2-raccourcis">
+            {raccourcis
+              .filter((r) => r.visible)
+              .map((r) => (
+                <button key={r.cle} type="button" onClick={() => onNaviguer({ vue: r.vue })}>
+                  <span className="dash2-raccourci-picto">
+                    <Picto vue={r.vue} />
+                  </span>
+                  <span>
+                    <strong>{r.titre}</strong>
+                    <small>{r.sous}</small>
+                  </span>
+                </button>
+              ))}
+          </div>
+        </article>
+      );
+    }
+
+    contenus['a-traiter'] = (
+      <article className="dash2-carte">
+        <header>
+          <h2>
+            <Picto vue="taches" />À traiter
+          </h2>
+          <p>Ce qui attend une action de votre part</p>
+        </header>
+        <div className="dash2-compteurs">
+          <button type="button" onClick={() => onNaviguer({ vue: 'taches' })}>
+            <span className="dash2-compteur-picto ton-bleu">
+              <Picto vue="taches" />
+            </span>
+            <span>
+              <strong>{nbTaches}</strong>
+              <small>tâche{nbTaches > 1 ? 's' : ''} en attente</small>
+            </span>
+          </button>
+          <button type="button" onClick={() => onNaviguer({ vue: 'notifications' })}>
+            <span className="dash2-compteur-picto ton-violet">
+              <Picto vue="notifications" />
+            </span>
+            <span>
+              <strong>{nonLues}</strong>
+              <small>
+                notification{nonLues > 1 ? 's' : ''} non lue{nonLues > 1 ? 's' : ''}
+              </small>
+            </span>
+          </button>
+        </div>
+      </article>
+    );
+
+    contenus.alertes = (
+      <article className="dash2-carte">
+        <header>
+          <h2>
+            <Picto vue="declarer" />
+            Alertes
+            {alertes.length > 0 && <span className="dash2-pastille">{alertes.length}</span>}
+          </h2>
+          <p>Points de contrôle du patrimoine</p>
+        </header>
+        {alertes.length === 0 ? (
+          <div className="dash2-ok">
+            <span aria-hidden>✓</span>
+            Aucune alerte active : tout est en ordre.
+          </div>
+        ) : (
+          <ul className="dash2-alertes">
+            {alertes.map((alerte, index) => (
+              <li key={`${alerte.code ?? 'a'}-${index}`}>
+                <button type="button" onClick={() => ouvrirLien(alerte.lien)} disabled={!alerte.lien}>
+                  <span className="dash2-alerte-picto">
+                    <Picto vue="declarer" />
+                  </span>
+                  <span className="dash2-alerte-texte">
+                    <strong>{alerte.message ?? alerte.code ?? 'Alerte'}</strong>
+                    {alerte.nombre != null && (
+                      <small>
+                        {alerte.nombre} élément{Number(alerte.nombre) > 1 ? 's' : ''} concerné
+                        {Number(alerte.nombre) > 1 ? 's' : ''}
+                      </small>
+                    )}
+                  </span>
+                  {alerte.lien && <Trait trace="fleche" className="dash2-alerte-fleche" />}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </article>
+    );
+  }
+
+  const disponibles = disposition.blocs.filter((b) => contenus[b.id] !== undefined);
+  const affiches = disponibles.filter((b) => !b.masque);
+  const masques = disponibles.filter((b) => b.masque);
+  const idsAffiches = new Set<string>(affiches.map((b) => b.id));
+
+  function modifierBloc(id: IdBloc, changement: Partial<BlocAccueil>) {
+    changerDisposition({
+      ...disposition,
+      blocs: disposition.blocs.map((b) => (b.id === id ? { ...b, ...changement } : b)),
+    });
+  }
+
+  function decalerBloc(id: IdBloc, sens: -1 | 1) {
+    changerDisposition({ ...disposition, blocs: deplacerDUnCran(disposition.blocs, id, sens, idsAffiches) });
+  }
+
+  function deposerSur(cibleId: IdBloc) {
+    if (glisse && glisse !== cibleId) {
+      changerDisposition({ ...disposition, blocs: deplacerVers(disposition.blocs, glisse, cibleId) });
+    }
+    setGlisse(null);
+    setSurvol(null);
+  }
 
   return (
     <section className="dash2">
@@ -598,17 +1054,25 @@ export function TableauDeBordPage({
               onOuvrir={onVoirAbonnement}
             />
           )}
-          {!recapPersonnel && (
-            <div className="dash2-actions">
-              {modeAvance && permissions.includes('bien:lire') && (
-                <button
-                  type="button"
-                  className="bouton bouton-secondaire"
-                  onClick={() => onNaviguer({ vue: 'biens' })}
-                >
-                  Voir les biens
-                </button>
-              )}
+          <div className="dash2-actions">
+            <button
+              type="button"
+              className={`bouton${edition ? '' : ' bouton-secondaire'}`}
+              aria-pressed={edition}
+              onClick={() => setEdition((e) => !e)}
+            >
+              {edition ? '✓ Terminer' : '✎ Personnaliser'}
+            </button>
+            {!recapPersonnel && modeAvance && permissions.includes('bien:lire') && (
+              <button
+                type="button"
+                className="bouton bouton-secondaire"
+                onClick={() => onNaviguer({ vue: 'biens' })}
+              >
+                Voir les biens
+              </button>
+            )}
+            {!recapPersonnel && (
               <button
                 type="button"
                 className={`bouton dash2-bouton-picto${modeAvance ? '' : ' bouton-secondaire'}`}
@@ -618,30 +1082,50 @@ export function TableauDeBordPage({
                 <Trait trace="pdf" />
                 {exportEnCours ? 'Export…' : 'Exporter en PDF'}
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </header>
 
-      <ActionsAccueil
-        permissions={permissions}
-        particulier={particulier}
-        onNaviguer={(vue, filtres) => onNaviguer({ vue, filtres })}
-      />
-      <button type="button" className="bandeau-tutoriel" onClick={() => onNaviguer({ vue: 'tutoriel' })}>
-        <img src="/pictos/tutoriel.svg" alt="" width={32} height={32} />
-        <span>
-          <strong>Guide pas à pas</strong>
-          <small>Les étapes de A à Z, dans l’ordre, avec ce qui reste à faire.</small>
-        </span>
-      </button>
-      <GuideDemarrage
-        key={entiteId}
-        particulier={particulier}
-        entiteId={entiteId}
-        permissions={permissions}
-        onNaviguer={(vue, filtres) => onNaviguer({ vue, filtres })}
-      />
+      {edition && (
+        <div className="accueil-barre-edition" role="region" aria-label="Personnaliser l’accueil">
+          <p>
+            <strong>Personnalisez votre accueil.</strong> Glissez un bloc pour le déplacer (ou utilisez ↑ ↓),
+            changez sa taille, masquez ce qui ne vous sert pas. Vos choix sont enregistrés pour vous seul.
+          </p>
+          <div className="accueil-barre-actions">
+            {masques.length > 0 && (
+              <label>
+                <span>Réafficher :</span>
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const id = e.target.value as IdBloc;
+                    if (id) modifierBloc(id, { masque: false });
+                  }}
+                >
+                  <option value="">Choisir un bloc…</option>
+                  {masques.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {TITRES_BLOCS[b.id]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <button
+              type="button"
+              className="bouton bouton-secondaire"
+              onClick={() => void remettreParDefaut()}
+            >
+              Remettre par défaut
+            </button>
+            <button type="button" className="bouton" onClick={() => setEdition(false)}>
+              Terminer
+            </button>
+          </div>
+        </div>
+      )}
 
       {!recapPersonnel && (
         <div className="dash2-filtres">
@@ -693,253 +1177,96 @@ export function TableauDeBordPage({
 
       <AlerteFlash message={message} />
 
-      {recapPersonnel ? (
-        <RecapDetenteur entiteId={entiteId} onNaviguer={(vue) => onNaviguer({ vue })} />
-      ) : chargement && !tableau ? (
-        <div className="dash2-squelette" aria-busy="true" aria-label="Chargement du tableau de bord">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} />
-          ))}
-        </div>
-      ) : (
-        <>
-          {modeAvance && aucunBien && (profil === 'PATRIMOINE' || profil === 'DIRECTION') && (
-            <div className="dash2-demarrage">
-              <span>
-                <Picto vue="biens" />
-              </span>
-              <div>
-                <strong>Aucun bien enregistré pour l’instant</strong>
-                <p>Commencez par une réception, une reprise de l’existant ou un import Excel.</p>
+      <div className={`accueil-blocs${edition ? ' edition' : ''}`}>
+        {affiches.map((b, i) => (
+          <div
+            key={b.id}
+            className={[
+              'accueil-bloc',
+              `taille-${b.taille}`,
+              glisse === b.id ? 'glisse' : '',
+              glisse && survol === b.id && glisse !== b.id ? 'cible' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            draggable={edition}
+            onDragStart={(e) => {
+              setGlisse(b.id);
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData('text/plain', b.id);
+            }}
+            onDragOver={(e) => {
+              if (!glisse) return;
+              e.preventDefault();
+              if (survol !== b.id) setSurvol(b.id);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              deposerSur(b.id);
+            }}
+            onDragEnd={() => {
+              setGlisse(null);
+              setSurvol(null);
+            }}
+          >
+            {edition && (
+              <div className="accueil-bloc-outils">
+                <span className="accueil-poignee" aria-hidden="true" title="Glisser pour déplacer">
+                  ⠿
+                </span>
+                <strong>{TITRES_BLOCS[b.id]}</strong>
+                <span className="accueil-bloc-boutons">
+                  <button
+                    type="button"
+                    aria-label={`Monter « ${TITRES_BLOCS[b.id]} »`}
+                    title="Monter"
+                    disabled={i === 0}
+                    onClick={() => decalerBloc(b.id, -1)}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Descendre « ${TITRES_BLOCS[b.id]} »`}
+                    title="Descendre"
+                    disabled={i === affiches.length - 1}
+                    onClick={() => decalerBloc(b.id, 1)}
+                  >
+                    ↓
+                  </button>
+                  <select
+                    aria-label={`Taille de « ${TITRES_BLOCS[b.id]} »`}
+                    value={b.taille}
+                    onChange={(e) => modifierBloc(b.id, { taille: e.target.value as TailleBloc })}
+                  >
+                    <option value="petit">Petit</option>
+                    <option value="moyen">Moyen</option>
+                    <option value="large">Toute la largeur</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="accueil-masquer"
+                    aria-label={`Masquer « ${TITRES_BLOCS[b.id]} »`}
+                    title="Masquer ce bloc"
+                    onClick={() => modifierBloc(b.id, { masque: true })}
+                  >
+                    ✕ Masquer
+                  </button>
+                </span>
               </div>
-              {permissions.includes('piece-entree:lire') && (
-                <button type="button" className="bouton" onClick={() => onNaviguer({ vue: 'pieces-entree' })}>
-                  Nouvelle réception
-                </button>
-              )}
-            </div>
-          )}
-
-          <ul className={`dash2-kpis${chargement ? ' recharge' : ''}`}>
-            {principaux.map((i) => carteIndicateur(i, true))}
-          </ul>
-          {modeAvance && secondaires.length > 0 && (
-            <ul className={`dash2-kpis secondaires${chargement ? ' recharge' : ''}`}>
-              {secondaires.map((i) => carteIndicateur(i, false))}
-            </ul>
-          )}
-
-          {sections.map((s) => (
-            <section key={s.titre} className="dash2-section">
-              <h2>
-                <Picto vue={s.picto} />
-                {s.titre}
-              </h2>
-              <ul className={`dash2-kpis secondaires${chargement ? ' recharge' : ''}`}>
-                {s.indicateurs.map((i) => carteIndicateur(i, false))}
-              </ul>
-            </section>
-          ))}
-
-          <div className="dash2-grille">
-            <div className="dash2-colonne">
-              {graphiques && tableau?.evolution && tableau.evolution.length > 0 && (
-                <article className="dash2-carte">
-                  <header>
-                    <h2>
-                      <Picto vue="hausse" />
-                      Évolution du patrimoine
-                    </h2>
-                    <p>Valeur brute et valeur nette comptable en fin d’exercice (XOF)</p>
-                  </header>
-                  <GraphiqueEvolution points={tableau.evolution} />
-                </article>
-              )}
-
-              {graphiques && tableau?.repartitions && (
-                <article className="dash2-carte">
-                  <header>
-                    <h2>
-                      <Picto vue="rapports" />
-                      Répartition de la valeur
-                    </h2>
-                    <p>Valeur brute par catégorie et par site</p>
-                  </header>
-                  <div className="dash2-repartitions">
-                    <Repartition titre="Par catégorie" segments={tableau.repartitions.parFamille} />
-                    <Repartition titre="Par site" segments={tableau.repartitions.parSite} />
-                  </div>
-                </article>
-              )}
-
-              {!modeAvance && tableau?.recents && (
-                <article className="dash2-carte">
-                  <header>
-                    <h2>
-                      <Picto vue="deplacer-bien" />
-                      Derniers mouvements
-                    </h2>
-                    <p>Affectations, déplacements et retours</p>
-                  </header>
-                  <ul className="dash2-recents">
-                    {tableau.recents.mouvements.map((m) => (
-                      <li key={m.id}>
-                        <button
-                          type="button"
-                          onClick={() => onNaviguer({ vue: 'biens', filtres: { bienId: m.bienId } })}
-                        >
-                          <Picto vue={PICTOS_MOUVEMENT[m.typePiece] ?? 'deplacer-bien'} />
-                          <span>
-                            <strong>
-                              {m.bien}
-                              {m.nbBiens > 1 ? ` et ${m.nbBiens - 1} autre${m.nbBiens > 2 ? 's' : ''}` : ''}
-                            </strong>
-                            <small>
-                              {LIBELLES_MOUVEMENT[m.typePiece] ?? 'Mouvement'}
-                              {m.destination ? ` ${m.destination}` : ''}
-                              {m.statut === 'CLOTURE' ? '' : ` (${LIBELLES_STATUT[m.statut] ?? 'en cours'})`}
-                            </small>
-                          </span>
-                          <time dateTime={m.creeLe}>{new Date(m.creeLe).toLocaleDateString('fr-FR')}</time>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                  {tableau.recents.mouvements.length === 0 && (
-                    <p className="dash2-muet">Aucun mouvement pour l’instant.</p>
-                  )}
-                </article>
-              )}
-
-              {!modeAvance && tableau?.recents && tableau.recents.biens.length > 0 && (
-                <article className="dash2-carte">
-                  <header>
-                    <h2>
-                      <Picto vue="biens" />
-                      Derniers biens ajoutés
-                    </h2>
-                  </header>
-                  <ul className="dash2-recents">
-                    {tableau.recents.biens.map((b) => (
-                      <li key={b.id}>
-                        <button
-                          type="button"
-                          onClick={() => onNaviguer({ vue: 'biens', filtres: { bienId: b.id } })}
-                        >
-                          <Picto vue="biens" />
-                          <span>
-                            <strong>{b.libelle}</strong>
-                            <small>{b.codeBien}</small>
-                          </span>
-                          <time dateTime={b.creeLe}>{new Date(b.creeLe).toLocaleDateString('fr-FR')}</time>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </article>
-              )}
-
-              {modeAvance && (
-                <article className="dash2-carte">
-                  <header>
-                    <h2>
-                      <Picto vue="rapide" />
-                      Accès rapides
-                    </h2>
-                  </header>
-                  <div className="dash2-raccourcis">
-                    {raccourcis
-                      .filter((r) => r.visible)
-                      .map((r) => (
-                        <button key={r.cle} type="button" onClick={() => onNaviguer({ vue: r.vue })}>
-                          <span className="dash2-raccourci-picto">
-                            <Picto vue={r.vue} />
-                          </span>
-                          <span>
-                            <strong>{r.titre}</strong>
-                            <small>{r.sous}</small>
-                          </span>
-                        </button>
-                      ))}
-                  </div>
-                </article>
-              )}
-            </div>
-
-            <aside className="dash2-colonne">
-              <article className="dash2-carte">
-                <header>
-                  <h2>
-                    <Picto vue="taches" />À traiter
-                  </h2>
-                  <p>Ce qui attend une action de votre part</p>
-                </header>
-                <div className="dash2-compteurs">
-                  <button type="button" onClick={() => onNaviguer({ vue: 'taches' })}>
-                    <span className="dash2-compteur-picto ton-bleu">
-                      <Picto vue="taches" />
-                    </span>
-                    <span>
-                      <strong>{nbTaches}</strong>
-                      <small>tâche{nbTaches > 1 ? 's' : ''} en attente</small>
-                    </span>
-                  </button>
-                  <button type="button" onClick={() => onNaviguer({ vue: 'notifications' })}>
-                    <span className="dash2-compteur-picto ton-violet">
-                      <Picto vue="notifications" />
-                    </span>
-                    <span>
-                      <strong>{nonLues}</strong>
-                      <small>
-                        notification{nonLues > 1 ? 's' : ''} non lue{nonLues > 1 ? 's' : ''}
-                      </small>
-                    </span>
-                  </button>
-                </div>
-              </article>
-
-              <article className="dash2-carte">
-                <header>
-                  <h2>
-                    <Picto vue="declarer" />
-                    Alertes
-                    {alertes.length > 0 && <span className="dash2-pastille">{alertes.length}</span>}
-                  </h2>
-                  <p>Points de contrôle du patrimoine</p>
-                </header>
-                {alertes.length === 0 ? (
-                  <div className="dash2-ok">
-                    <span aria-hidden>✓</span>
-                    Aucune alerte active : tout est en ordre.
-                  </div>
-                ) : (
-                  <ul className="dash2-alertes">
-                    {alertes.map((alerte, index) => (
-                      <li key={`${alerte.code ?? 'a'}-${index}`}>
-                        <button type="button" onClick={() => ouvrirLien(alerte.lien)} disabled={!alerte.lien}>
-                          <span className="dash2-alerte-picto">
-                            <Picto vue="declarer" />
-                          </span>
-                          <span className="dash2-alerte-texte">
-                            <strong>{alerte.message ?? alerte.code ?? 'Alerte'}</strong>
-                            {alerte.nombre != null && (
-                              <small>
-                                {alerte.nombre} élément{Number(alerte.nombre) > 1 ? 's' : ''} concerné
-                                {Number(alerte.nombre) > 1 ? 's' : ''}
-                              </small>
-                            )}
-                          </span>
-                          {alerte.lien && <Trait trace="fleche" className="dash2-alerte-fleche" />}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </article>
-            </aside>
+            )}
+            <div className="accueil-bloc-contenu">{contenus[b.id]}</div>
           </div>
-        </>
-      )}
+        ))}
+        {affiches.length === 0 && (
+          <p className="dash2-muet">
+            Tous les blocs sont masqués.{' '}
+            <button type="button" className="accueil-lien" onClick={() => setEdition(true)}>
+              Personnaliser l’accueil
+            </button>
+          </p>
+        )}
+      </div>
     </section>
   );
 }

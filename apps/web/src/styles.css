@@ -11209,6 +11209,62 @@ td > .bouton svg {
   }
 }
 
+/* Mise à jour : ce qui change, montré avant le clic */
+.bandeau-mise-a-jour-details {
+  flex-shrink: 0;
+  min-height: 0;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid rgb(255 255 255 / 55%);
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.bandeau-mise-a-jour-details:hover {
+  background: rgb(255 255 255 / 12%);
+}
+.maj-avant-icone {
+  background: #2563eb;
+}
+.maj-avant-version {
+  background: #eff6ff;
+  color: #1e3a8a;
+}
+.maj-avant-infos {
+  display: grid;
+  gap: 0.3rem;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.9rem;
+}
+.maj-avant-boutons {
+  /* Toujours visibles, même quand la liste des nouveautés fait défiler la fenêtre. */
+  position: sticky;
+  bottom: -1.4rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  justify-self: stretch;
+  margin: 0 -1.5rem -1.4rem;
+  padding: 0 1.5rem 1.2rem;
+  border-top: 1px solid #e2e8f0;
+  background: #fff;
+}
+.maj-terminee-bouton.secondaire {
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #10213a;
+}
+
 /* Assistant d'aide (IA) */
 .assistant-bouton {
   position: fixed;
@@ -11445,4 +11501,199 @@ td > .bouton svg {
     right: 0.9rem;
     bottom: 0.9rem;
   }
+}
+
+/* Accueil personnalisé : blocs déplaçables, trois tailles */
+.accueil-blocs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: row dense;
+  gap: 1.25rem;
+  align-items: start;
+}
+.accueil-bloc {
+  min-width: 0;
+}
+.accueil-bloc.taille-petit {
+  grid-column: span 1;
+}
+.accueil-bloc.taille-moyen {
+  grid-column: span 2;
+}
+.accueil-bloc.taille-large {
+  grid-column: 1 / -1;
+}
+.accueil-bloc-contenu > :first-child {
+  margin-top: 0;
+}
+.accueil-bloc-contenu > .dash2-kpis {
+  margin-bottom: 0;
+}
+.accueil-themes {
+  display: grid;
+  gap: 1.25rem;
+}
+@media (max-width: 1100px) {
+  .accueil-blocs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .accueil-bloc.taille-moyen {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 700px) {
+  .accueil-blocs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .accueil-bloc.taille-petit {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Mode personnalisation */
+.accueil-barre-edition {
+  position: sticky;
+  top: 4.5rem;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  margin-bottom: 1.25rem;
+  padding: 0.85rem 1.1rem;
+  border: 1px solid #bcd0f7;
+  border-radius: 12px;
+  background: #eef4ff;
+  box-shadow: var(--sigp-shadow);
+}
+.accueil-barre-edition p {
+  flex: 1 1 22rem;
+  margin: 0;
+  color: var(--sigp-heading);
+  font-size: 0.92rem;
+}
+.accueil-barre-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.accueil-barre-actions label,
+.accueil-ajout-chiffre label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.88rem;
+  color: var(--sigp-heading);
+}
+.accueil-barre-actions select,
+.accueil-ajout-chiffre select,
+.accueil-bloc-outils select {
+  padding: 0.35rem 0.5rem;
+  border: 1px solid #b9c2cc;
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  font-size: 0.86rem;
+}
+.accueil-blocs.edition .accueil-bloc {
+  padding: 0.6rem;
+  border: 2px dashed #9db8ec;
+  border-radius: 14px;
+  background: rgb(238 244 255 / 55%);
+  cursor: grab;
+  transition:
+    opacity 0.15s,
+    border-color 0.15s,
+    transform 0.15s;
+}
+.accueil-blocs.edition .accueil-bloc.glisse {
+  opacity: 0.4;
+}
+.accueil-blocs.edition .accueil-bloc.cible {
+  border-color: var(--sigp-primary);
+  border-style: solid;
+  transform: scale(1.01);
+}
+.accueil-blocs.edition .accueil-bloc-contenu {
+  pointer-events: none;
+  user-select: none;
+}
+.accueil-blocs.edition .accueil-chiffre-outils,
+.accueil-blocs.edition .accueil-ajout-chiffre {
+  pointer-events: auto;
+}
+.accueil-bloc-outils {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+  color: var(--sigp-heading);
+  font-size: 0.9rem;
+}
+.accueil-poignee {
+  color: var(--sigp-primary);
+  font-size: 1.2rem;
+  line-height: 1;
+}
+.accueil-bloc-boutons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: auto;
+}
+.accueil-bloc-boutons button,
+.accueil-chiffre-outils button {
+  min-width: 2rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid #b9c2cc;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--sigp-heading);
+  font: inherit;
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+.accueil-bloc-boutons button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.accueil-bloc-boutons .accueil-masquer {
+  border-color: #f0b8ae;
+  color: #a3321f;
+}
+.accueil-chiffre-editable {
+  position: relative;
+}
+.accueil-chiffre-outils {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  display: flex;
+  gap: 0.25rem;
+}
+.accueil-chiffre-outils button {
+  min-width: 1.8rem;
+  padding: 0.15rem 0.35rem;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 12%);
+}
+.accueil-ajout-chiffre {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+.accueil-lien {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sigp-primary);
+  font: inherit;
+  font-size: 0.88rem;
+  text-decoration: underline;
+  cursor: pointer;
 }

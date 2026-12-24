@@ -1621,7 +1621,8 @@ button:disabled {
 .bandeau-mise-a-jour-icone {
   font-size: 1.3rem;
 }
-.bandeau-mise-a-jour .bandeau-mise-a-jour-bouton {
+.bandeau-mise-a-jour .bandeau-mise-a-jour-bouton,
+.bandeau-mise-a-jour .bandeau-mise-a-jour-details {
   width: 100%;
   margin: 0;
 }
@@ -1957,6 +1958,62 @@ label.signalement-photo {
   font-weight: 600;
   cursor: pointer;
 }
+/* Mise à jour : ce qui change, montré avant le clic */
+.bandeau-mise-a-jour-details {
+  flex-shrink: 0;
+  min-height: 0;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid rgb(255 255 255 / 55%);
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.bandeau-mise-a-jour-details:hover {
+  background: rgb(255 255 255 / 12%);
+}
+.maj-avant-icone {
+  background: #2563eb;
+}
+.maj-avant-version {
+  background: #eff6ff;
+  color: #1e3a8a;
+}
+.maj-avant-infos {
+  display: grid;
+  gap: 0.3rem;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.9rem;
+}
+.maj-avant-boutons {
+  /* Toujours visibles, même quand la liste des nouveautés fait défiler la fenêtre. */
+  position: sticky;
+  bottom: -1.4rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  justify-self: stretch;
+  margin: 0 -1.5rem -1.4rem;
+  padding: 0 1.5rem 1.2rem;
+  border-top: 1px solid #e2e8f0;
+  background: #fff;
+}
+.maj-terminee-bouton.secondaire {
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #10213a;
+}
+
 @keyframes maj-apparition {
   from {
     opacity: 0;

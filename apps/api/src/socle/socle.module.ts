@@ -34,6 +34,7 @@ import { SmsService } from './notifications/sms.service.js';
 import { NumerotationService } from './numerotation/numerotation.service.js';
 import { OutboxService } from './outbox/outbox.service.js';
 import { RelaisOutbox } from './outbox/relais-outbox.service.js';
+import { DispositionAccueilController } from './pilotage/disposition-accueil.controller.js';
 import { TableauDeBordController } from './pilotage/tableau-de-bord.controller.js';
 import { TableauDeBordService } from './pilotage/tableau-de-bord.service.js';
 import { ReprisesController } from './reprises/reprises.controller.js';
@@ -59,6 +60,7 @@ import { WorkflowService } from './workflow/workflow.service.js';
     NotificationsController,
     TachesController,
     TableauDeBordController,
+    DispositionAccueilController,
     ImportsController,
     TachesAsynchronesController,
     CircuitsController,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  apercuAvantMiseAJour,
   avancer,
   compteARebours,
   nouveautesPour,
@@ -72,5 +73,23 @@ describe('mise à jour', () => {
     expect(p).toBe(35);
     expect(avancer(10, 35)).toBeGreaterThan(10);
     expect(avancer(50, 35)).toBe(35);
+  });
+
+  it('annonce avant le clic ce que la mise à jour apporte à la personne', () => {
+    const j = {
+      versions: [
+        { version: 'v3', titre: 'Compta', points: [{ texte: 'Dotations', permissions: ['dotation:creer'] }] },
+        { version: 'v2', titre: 'Pour tous', points: ['Accueil'] },
+        { version: 'v1', titre: 'Ancienne', points: ['Déjà vue'] },
+      ],
+    };
+    expect(apercuAvantMiseAJour(j, 'v1', ['dotation:creer']).map((v) => v.titre)).toEqual([
+      'Compta',
+      'Pour tous',
+    ]);
+    expect(apercuAvantMiseAJour(j, 'v1', null).map((v) => v.titre)).toEqual(['Pour tous']);
+    expect(apercuAvantMiseAJour(j, 'v3', null)).toEqual([]);
+    const longue = { versions: Array.from({ length: 9 }, (_, i) => ({ version: `x${i}`, points: ['p'] })) };
+    expect(apercuAvantMiseAJour(longue, 'inconnue', null)).toHaveLength(5);
   });
 });
