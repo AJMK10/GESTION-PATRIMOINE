@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { ComptabiliteModule } from '../comptabilite/comptabilite.module.js';
 import { SocleModule } from '../socle/socle.module.js';
 import { CommissionsReformeController } from './commissions-reforme.controller.js';
 import { CommissionsReformeService } from './commissions-reforme.service.js';
@@ -12,7 +13,7 @@ import { ExecutionsSortieService } from './executions-sortie.service.js';
 
 /** Sortie / réforme (US-080+). */
 @Module({
-  imports: [SocleModule],
+  imports: [SocleModule, ComptabiliteModule],
   controllers: [
     DossiersSortieController,
     CommissionsReformeController,

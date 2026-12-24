@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 
 import { SocleModule } from '../socle/socle.module.js';
 import { CoefficientsDegressifsController } from './coefficients-degressifs.controller.js';
+import { ReglagesAmortissementController } from './reglages-amortissement.controller.js';
+import { ReglagesAmortissementService } from './reglages-amortissement.service.js';
 import { CoefficientsDegressifsService } from './coefficients-degressifs.service.js';
 import { DerogatoiresController } from './derogatoires.controller.js';
 import { DerogatoiresService } from './derogatoires.service.js';
@@ -36,6 +38,7 @@ import { TraitementsDotationService } from './traitements-dotation.service.js';
     OperationsValorisationController,
     SchemasComptablesController,
     CoefficientsDegressifsController,
+    ReglagesAmortissementController,
     EcrituresController,
     LotsExportController,
     RapprochementsComptablesController,
@@ -50,6 +53,7 @@ import { TraitementsDotationService } from './traitements-dotation.service.js';
     OperationsValorisationService,
     SchemasComptablesService,
     CoefficientsDegressifsService,
+    ReglagesAmortissementService,
     EcrituresService,
     LotsExportService,
     RapprochementsComptablesService,

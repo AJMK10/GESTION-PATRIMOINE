@@ -144,11 +144,12 @@ function creation(corps: unknown): CreationOperationValorisation {
     'REPRISE_DEPRECIATION',
     'REEVALUATION',
     'DEPENSE_ULTERIEURE',
+    'REVISION_BASE',
   ]);
   if (!typesOk.has(type)) {
     throw new ErreurMetier(
       'REQUETE_INVALIDE',
-      'Type invalide (REVISION_DUREE | DEPRECIATION | REPRISE_DEPRECIATION | REEVALUATION | DEPENSE_ULTERIEURE | VALORISATION_BIEN_ANCIEN).',
+      'Type invalide (REVISION_DUREE | REVISION_BASE | DEPRECIATION | REPRISE_DEPRECIATION | REEVALUATION | DEPENSE_ULTERIEURE | VALORISATION_BIEN_ANCIEN).',
     );
   }
   const montant =

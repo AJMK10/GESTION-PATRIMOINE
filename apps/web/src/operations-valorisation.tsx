@@ -33,6 +33,8 @@ export function OperationsValorisation({
   const [biens, setBiens] = useState<BienResume[]>([]);
   const [bienId, setBienId] = useState('');
   const [duree, setDuree] = useState('48');
+  const [nature, setNature] = useState<'REVISION_DUREE' | 'REVISION_BASE'>('REVISION_DUREE');
+  const [residuelle, setResiduelle] = useState('0');
   const [justification, setJustification] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [modalOuvert, setModalOuvert] = useState(false);
@@ -85,15 +87,22 @@ export function OperationsValorisation({
       setMessage('Bien et justification requis.');
       return;
     }
+    const montantResiduel = Number(residuelle.replace(/\s/g, '').replace(',', '.'));
+    if (nature === 'REVISION_BASE' && !(Number.isFinite(montantResiduel) && montantResiduel >= 0)) {
+      setMessage('Valeur résiduelle invalide.');
+      return;
+    }
     try {
       let op = await appeler<OperationValorisation>('/api/v1/operations-valorisation', {
         entiteId,
         method: 'POST',
         corps: {
           bienId,
-          type: 'REVISION_DUREE',
+          type: nature,
           dateEffet: new Date().toISOString().slice(0, 10),
-          nouvelleDureeMois: Number.parseInt(duree, 10),
+          ...(nature === 'REVISION_DUREE'
+            ? { nouvelleDureeMois: Number.parseInt(duree, 10) }
+            : { montant: montantResiduel }),
           justification: justification.trim(),
           typePlans: ['COMPTABLE'],
         },
@@ -278,9 +287,18 @@ export function OperationsValorisation({
         ouvert={modalOuvert}
         onFermer={() => setModalOuvert(false)}
         titre="Nouvelle opération"
-        sousTitre="Révision de durée d’amortissement"
+        sousTitre="Révision du plan d’amortissement"
       >
         <div className="formulaire">
+          <label>
+            Que voulez-vous réviser ?
+            <select value={nature} onChange={(e) => setNature(e.target.value as typeof nature)}>
+              <option value="REVISION_DUREE">La durée d’amortissement</option>
+              <option value="REVISION_BASE">
+                La valeur résiduelle (valeur de revente en fin d’utilisation)
+              </option>
+            </select>
+          </label>
           <label>
             Bien EN_SERVICE
             <select value={bienId} onChange={(e) => setBienId(e.target.value)}>
@@ -291,10 +309,17 @@ export function OperationsValorisation({
               ))}
             </select>
           </label>
-          <label>
-            Durée restante (mois, à partir de la date d’effet)
-            <input value={duree} onChange={(e) => setDuree(e.target.value)} />
-          </label>
+          {nature === 'REVISION_DUREE' ? (
+            <label>
+              Durée restante (mois, à partir de la date d’effet)
+              <input value={duree} onChange={(e) => setDuree(e.target.value)} />
+            </label>
+          ) : (
+            <label>
+              Valeur résiduelle (FCFA) — déduite de la base amortissable, répartie sur la durée restante
+              <input inputMode="numeric" value={residuelle} onChange={(e) => setResiduelle(e.target.value)} />
+            </label>
+          )}
           <label>
             Justification
             <textarea value={justification} onChange={(e) => setJustification(e.target.value)} rows={3} />

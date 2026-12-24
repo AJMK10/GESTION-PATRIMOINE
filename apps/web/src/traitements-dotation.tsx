@@ -13,6 +13,7 @@ import {
 } from './api.js';
 import { BoutonIcone } from './icones.js';
 import { AlerteFlash } from './flash.js';
+import { ReglesAmortissement } from './regles-amortissement.js';
 import { useActualisation } from './use-actualisation.js';
 
 type Proprietes = {
@@ -291,6 +292,7 @@ export function TraitementsDotation({
           )}
         </div>
       </div>
+      <ReglesAmortissement entiteId={entiteId} />
     </div>
   );
 }

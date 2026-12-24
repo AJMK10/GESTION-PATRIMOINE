@@ -96,12 +96,13 @@ describe('US-052 : simulation de plan', () => {
     const parAnnee: Record<string, number> = {};
     for (const l of sim.lignes) parAnnee[l.exercice!] = (parAnnee[l.exercice!] ?? 0) + Number(l.dotation);
     // 2026 : 35 % × 9/12 ; 2027-2028 : 35 % de la valeur restante ; 2029 : passage au linéaire.
+    // Francs CFA entiers (0 décimale) : la dernière année absorbe l'arrondi, total = 10 000 000.
     const attendu = {
       '2026': 2_625_000,
       '2027': 2_581_250,
-      '2028': 1_677_812.5,
-      '2029': 1_557_968.75,
-      '2030': 1_557_968.75,
+      '2028': 1_677_813,
+      '2029': 1_557_969,
+      '2030': 1_557_968,
     };
     expect(Object.keys(parAnnee)).toEqual(Object.keys(attendu));
     for (const [annee, montant] of Object.entries(attendu)) expect(parAnnee[annee]).toBeCloseTo(montant, 2);

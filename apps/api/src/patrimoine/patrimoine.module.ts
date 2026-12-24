@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { ComptabiliteModule } from '../comptabilite/comptabilite.module.js';
 import { ReferentielModule } from '../referentiel/referentiel.module.js';
 import { SocleModule } from '../socle/socle.module.js';
 import { BiensController } from './biens/biens.controller.js';
@@ -17,7 +18,7 @@ import { ImmobilisationsEnCoursService } from './immobilisations-en-cours/iec.se
 
 /** Patrimoine : biens, étiquetage, IEC, décompositions, éclatements, corrections. */
 @Module({
-  imports: [SocleModule, ReferentielModule],
+  imports: [SocleModule, ReferentielModule, ComptabiliteModule],
   controllers: [
     BiensController,
     CycleDeVieController,

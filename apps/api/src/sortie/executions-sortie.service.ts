@@ -5,6 +5,7 @@ import type { CreationExecutionSortie, ExecutionSortieActe } from '@sigp/contrac
 import { ErreurMetier } from '@sigp/shared-kernel';
 import type { PoolClient } from 'pg';
 
+import { TraitementsDotationService } from '../comptabilite/traitements-dotation.service.js';
 import { type ContexteTrace, JournalService } from '../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { MoteurEcritures } from '../socle/comptabilite/moteur-ecritures.service.js';
@@ -112,6 +113,7 @@ export class ExecutionsSortieService {
     @Inject(NumerotationService) private readonly numeros: NumerotationService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
     @Inject(MoteurEcritures) private readonly ecritures: MoteurEcritures,
+    @Inject(TraitementsDotationService) private readonly dotations: TraitementsDotationService,
   ) {}
 
   async lire(entiteId: string, id: string): Promise<ExecutionSortieActe> {
@@ -503,6 +505,23 @@ export class ExecutionsSortieService {
            WHERE id = $1`,
           [l.ligne_dossier_id, utilisateurId],
         );
+        // Amortissement jusqu'à la date de sortie, avant l'arrêt du plan et l'écriture de sortie.
+        const dote = await this.dotations.doterJusquALaSortie(
+          client,
+          entiteId,
+          l.bien_id,
+          dateSortie,
+          utilisateurId,
+        );
+        if (dote > 0) {
+          await client.query(
+            `UPDATE sortie.ligne_execution_sortie
+             SET cumul_amortissements = least(valeur_brute, cumul_amortissements + $3::numeric),
+                 vnc_sortie = greatest(0, vnc_sortie - $3::numeric)
+             WHERE execution_id = $1 AND bien_id = $2`,
+            [id, l.bien_id, dote.toFixed(2)],
+          );
+        }
         await client.query(
           `UPDATE comptabilite.plan_amortissement
            SET statut = 'ARRETE', date_arret = $2::date, courant = false,

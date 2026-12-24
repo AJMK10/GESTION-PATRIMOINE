@@ -14818,7 +14818,7 @@ export interface components {
         /** @enum {string} */
         TypeImport: "STRUCTURES" | "LOCALISATIONS" | "CATEGORIES" | "ATTRIBUTS" | "FOURNISSEURS" | "MARQUES" | "MODELES" | "AGENTS" | "UTILISATEURS" | "VALEURS_REFERENTIEL" | "TAUX_CHANGE" | "COMMANDES";
         /** @enum {string} */
-        TypeOperationValorisation: "REVISION_DUREE" | "DEPRECIATION" | "REPRISE_DEPRECIATION" | "REEVALUATION" | "DEPENSE_ULTERIEURE" | "VALORISATION_BIEN_ANCIEN";
+        TypeOperationValorisation: "REVISION_DUREE" | "REVISION_BASE" | "DEPRECIATION" | "REPRISE_DEPRECIATION" | "REEVALUATION" | "DEPENSE_ULTERIEURE" | "VALORISATION_BIEN_ANCIEN";
         /** @description Type de pièce enregistré par un module propriétaire */
         TypePiece: {
             code: string;

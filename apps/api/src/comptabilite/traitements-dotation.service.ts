@@ -281,10 +281,29 @@ export class TraitementsDotationService {
                 finPeriode: perFin,
                 cumulAvantExercice: cumulDebut - dejaDansExercice,
                 dejaDansExercice,
+                decimales,
                 ...(rangConnu ? { rang: rangConnu } : {}),
               });
             }
             const mode = plan.mode_arrondi ?? 'DEMI_SUPERIEUR';
+            // Rattrapage : un mois sauté depuis la dernière dotation est compté dans celle-ci, pour
+            // que la charge de l'exercice corresponde au temps réellement écoulé.
+            let debutCalcul = perDebut;
+            if (dotationDegressif == null) {
+              const derniere = await client.query<{ fin: string | null }>(
+                `SELECT max(date_fin_periode)::text AS fin FROM comptabilite.ligne_amortissement
+                 WHERE plan_id = $1 AND type_ligne = 'DOTATION' AND date_fin_periode < $2::date
+                   AND (statut IN ('CALCULEE','COMPTABILISEE') OR (statut = 'SIMULEE' AND traitement_id = $3))`,
+                [plan.id, perDebut, id],
+              );
+              const fin = derniere.rows[0]?.fin;
+              if (fin) {
+                const lendemain = new Date(Date.parse(`${fin}T00:00:00Z`) + 24 * 3600 * 1000)
+                  .toISOString()
+                  .slice(0, 10);
+                if (lendemain < debutCalcul) debutCalcul = lendemain;
+              }
+            }
             const dotation =
               dotationDegressif != null
                 ? Math.min(arrondir(restant, decimales), arrondir(dotationDegressif, decimales, mode))
@@ -293,7 +312,7 @@ export class TraitementsDotationService {
                     dateDebutPlan: plan.date_debut.toISOString().slice(0, 10),
                     dureeMois: plan.duree_mois,
                     convention: plan.convention_prorata ?? 'MOIS_ENTIERS',
-                    debutPeriode: perDebut,
+                    debutPeriode: debutCalcul,
                     finPeriode: perFin,
                     decimales,
                     mode,
@@ -485,6 +504,193 @@ export class TraitementsDotationService {
   }
 
   /**
+   * Dotation complémentaire à la sortie d'un bien (cession, mise au rebut, transfert, restitution) :
+   * le bien est amorti jusqu'à sa date de sortie, et la dotation est passée en comptabilité avant
+   * l'écriture de sortie, pour que la valeur nette de sortie et le résultat de cession soient justes.
+   * En mois entiers, le mois de sortie n'est pas compté (le mois de mise en service l'est).
+   * Renvoie le montant doté sur le plan comptable.
+   */
+  async doterJusquALaSortie(
+    client: PoolClient,
+    entiteId: string,
+    bienId: string,
+    dateSortie: string,
+    utilisateurId: string,
+  ): Promise<number> {
+    const per = await client.query<{ id: string; ex_debut: string; ex_fin: string }>(
+      `SELECT p.id, e.date_debut::text AS ex_debut, e.date_fin::text AS ex_fin
+       FROM comptabilite.periode p JOIN comptabilite.exercice e ON e.id = p.exercice_id
+       WHERE p.entite_id = $1 AND p.date_debut <= $2::date AND p.date_fin >= $2::date
+       LIMIT 1`,
+      [entiteId, dateSortie],
+    );
+    const periode = per.rows[0];
+    if (!periode) return 0;
+    const dev = await client.query<{ decimales: number; code: string }>(
+      `SELECT d.decimales, e.code FROM referentiel.entite e JOIN referentiel.devise d ON d.code = e.devise_tenue
+       WHERE e.id = $1`,
+      [entiteId],
+    );
+    const decimales = dev.rows[0]?.decimales ?? 2;
+    const plans = await client.query<{
+      id: string;
+      type_plan: string;
+      methode: string;
+      duree_mois: number | null;
+      base_amortissable: string;
+      valeur_residuelle: string;
+      cumul_initial: string;
+      date_debut: string;
+      convention_prorata: ConventionProrata | null;
+      mode_arrondi: ModeArrondi | null;
+      coefficient_degressif: string | null;
+    }>(
+      `SELECT id, type_plan, methode, duree_mois, base_amortissable::text, valeur_residuelle::text,
+              cumul_initial::text, date_debut::text, convention_prorata, mode_arrondi,
+              coefficient_degressif::text
+       FROM comptabilite.plan_amortissement
+       WHERE bien_id = $1 AND courant AND statut = 'ACTIF' AND methode IN ('LINEAIRE','DEGRESSIF')
+         AND type_plan IN ('COMPTABLE','FISCAL') AND date_debut <= $2::date
+       ORDER BY type_plan`,
+      [bienId, dateSortie],
+    );
+    let totalComptable = 0;
+    for (const plan of plans.rows) {
+      if (!plan.duree_mois || plan.duree_mois <= 0) continue;
+      const deja = await client.query<{ cumul: string; derniere: string | null; dans_exercice: string }>(
+        `SELECT coalesce(sum(dotation), 0)::text AS cumul, max(date_fin_periode)::text AS derniere,
+                coalesce(sum(dotation) FILTER (WHERE date_fin_periode >= $2::date), 0)::text AS dans_exercice
+         FROM comptabilite.ligne_amortissement
+         WHERE plan_id = $1 AND statut IN ('CALCULEE','COMPTABILISEE') AND type_ligne <> 'REPRISE_INITIALE'`,
+        [plan.id, periode.ex_debut],
+      );
+      const derniere = deja.rows[0]?.derniere ?? null;
+      if (derniere && derniere >= dateSortie) continue;
+      const jourSuivant = (d: string) =>
+        new Date(Date.parse(`${d}T00:00:00Z`) + 24 * 3600 * 1000).toISOString().slice(0, 10);
+      const debut = derniere
+        ? jourSuivant(derniere)
+        : plan.date_debut > periode.ex_debut
+          ? plan.date_debut
+          : periode.ex_debut;
+      const convention = plan.convention_prorata ?? 'MOIS_ENTIERS';
+      const finDuMois = (d: string) =>
+        new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0)).toISOString().slice(0, 10);
+      const fin =
+        convention === 'MOIS_ENTIERS' && dateSortie !== finDuMois(dateSortie)
+          ? new Date(Date.UTC(Number(dateSortie.slice(0, 4)), Number(dateSortie.slice(5, 7)) - 1, 0))
+              .toISOString()
+              .slice(0, 10)
+          : dateSortie;
+      if (fin < debut) continue;
+      const base = Number(plan.base_amortissable);
+      const residuelle = Number(plan.valeur_residuelle);
+      const cumulDebut = Number(plan.cumul_initial) + Number(deja.rows[0]?.cumul ?? 0);
+      const restant = arrondir(Math.max(0, base - residuelle - cumulDebut), decimales);
+      if (restant <= 0) continue;
+      const mode = plan.mode_arrondi ?? 'DEMI_SUPERIEUR';
+      let dotation: number;
+      if (plan.methode === 'DEGRESSIF') {
+        const dansExercice = Number(deja.rows[0]?.dans_exercice ?? 0);
+        const annees = Math.max(1, Math.ceil(plan.duree_mois / 12));
+        const coeff = Number(plan.coefficient_degressif ?? 0) || (annees <= 3 ? 1.5 : annees <= 5 ? 2 : 2.5);
+        dotation = Math.min(
+          restant,
+          arrondir(
+            dotationDegressive({
+              amortissable: base - residuelle,
+              dureeMois: plan.duree_mois,
+              coefficient: coeff,
+              dateDebutPlan: plan.date_debut,
+              debutExercice: periode.ex_debut,
+              finExercice: periode.ex_fin,
+              debutPeriode: debut,
+              finPeriode: fin,
+              cumulAvantExercice: cumulDebut - dansExercice,
+              dejaDansExercice: dansExercice,
+              decimales,
+            }),
+            decimales,
+            mode,
+          ),
+        );
+      } else {
+        dotation = dotationLineaire({
+          resteAAmortir: restant,
+          dateDebutPlan: plan.date_debut,
+          dureeMois: plan.duree_mois,
+          convention,
+          debutPeriode: debut,
+          finPeriode: fin,
+          decimales,
+          mode,
+        });
+      }
+      if (dotation <= 0) continue;
+
+      const traitementId = randomUUID();
+      const annee = fin.slice(0, 4);
+      const seq = await this.numeros.prochain(client, entiteId, 'DOT', annee);
+      await client.query(
+        `INSERT INTO comptabilite.traitement_dotation
+           (id, entite_id, numero, periodicite, mode, date_debut, date_fin, type_plan, statut,
+            cle_idempotence, complementaire, lance_par, cree_par, termine_le, nb_biens_traites,
+            total_dotations, rapport, version)
+         VALUES ($1,$2,$3,'MENSUEL','DEFINITIF',$4::date,$5::date,$6,'TERMINE',$7,true,$8,$8,now(),1,$9,$10::jsonb,1)`,
+        [
+          traitementId,
+          entiteId,
+          `DOT-${dev.rows[0]!.code}-${annee}-${seq.padStart(6, '0')}`,
+          debut,
+          fin,
+          plan.type_plan,
+          `sortie:${bienId}:${plan.id}`,
+          utilisateurId,
+          dotation.toFixed(2),
+          JSON.stringify({ sortie: true, bienId, dateSortie, validePar: utilisateurId }),
+        ],
+      );
+      const cumulFin = cumulDebut + dotation;
+      await client.query(
+        `INSERT INTO comptabilite.ligne_amortissement
+           (id, date_fin_periode, entite_id, plan_id, bien_id, type_plan, periode_id,
+            date_debut_periode, nb_jours, base, dotation, cumul_debut, cumul_fin, vnc_fin,
+            type_ligne, statut, traitement_id, cree_par)
+         VALUES ($1,$2::date,$3,$4,$5,$6,$7,$8::date,$9,$10,$11,$12,$13,$14,'DOTATION','COMPTABILISEE',$15,$16)`,
+        [
+          randomUUID(),
+          fin,
+          entiteId,
+          plan.id,
+          bienId,
+          plan.type_plan,
+          periode.id,
+          debut,
+          Math.round((Date.parse(fin) - Date.parse(debut)) / (24 * 3600 * 1000)) + 1,
+          base.toFixed(2),
+          dotation.toFixed(2),
+          cumulDebut.toFixed(2),
+          cumulFin.toFixed(2),
+          Math.max(0, base - cumulFin).toFixed(2),
+          traitementId,
+          utilisateurId,
+        ],
+      );
+      // Écriture datée du jour de sortie (période ouverte), même pour un rattrapage de mois passés.
+      await this.genererEcrituresDotation(
+        client,
+        entiteId,
+        traitementId,
+        utilisateurId,
+        plan.type_plan,
+        dateSortie,
+      );
+      if (plan.type_plan === 'COMPTABLE') totalComptable += dotation;
+    }
+    return totalComptable;
+  }
+
+  /**
    * Plan COMPTABLE : une écriture DOTATION par bien (somme des lignes comptabilisées du traitement),
    * puis reprise des subventions d'investissement au même rythme (AJ-01).
    * Plan FISCAL : pas de dotation au journal ; l'écart avec le plan comptable des mêmes périodes
@@ -496,6 +702,7 @@ export class TraitementsDotationService {
     traitementId: string,
     utilisateurId: string,
     typePlan: string,
+    dateComptableForcee?: string,
   ): Promise<number> {
     const agregats = await client.query<{
       bien_id: string;
@@ -524,7 +731,7 @@ export class TraitementsDotationService {
 
     let nb = 0;
     for (const ag of agregats.rows) {
-      const dateComptable = jour(ag.date_fin);
+      const dateComptable = dateComptableForcee ?? jour(ag.date_fin);
       const commun = {
         entiteId,
         categorieId: ag.categorie_id,

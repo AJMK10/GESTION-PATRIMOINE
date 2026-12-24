@@ -105,6 +105,8 @@ export class OperationsValorisationService {
           'REPRISE_DEPRECIATION',
           'REEVALUATION',
           'DEPENSE_ULTERIEURE',
+          // Révision de la base amortissable par la valeur résiduelle (changement d'estimation).
+          'REVISION_BASE',
         ]);
         if (!typesOk.has(demande.type)) {
           throw new ErreurMetier('REQUETE_INVALIDE', `Type « ${demande.type} » non supporté.`);
@@ -126,9 +128,17 @@ export class OperationsValorisationService {
         if (besoinMontant && !(Number.isFinite(montantNum) && montantNum > 0)) {
           throw new ErreurMetier('REQUETE_INVALIDE', 'montant / valeurEstimee obligatoire.');
         }
+        if (demande.type === 'REVISION_BASE' && !(Number.isFinite(montantNum) && montantNum >= 0)) {
+          throw new ErreurMetier('REQUETE_INVALIDE', 'Nouvelle valeur résiduelle obligatoire (0 ou plus).');
+        }
         const valeur =
           demande.type === 'VALORISATION_BIEN_ANCIEN' || demande.type === 'REEVALUATION' ? montantNum : null;
-        const montant = ['DEPRECIATION', 'REPRISE_DEPRECIATION', 'DEPENSE_ULTERIEURE'].includes(demande.type)
+        const montant = [
+          'DEPRECIATION',
+          'REPRISE_DEPRECIATION',
+          'DEPENSE_ULTERIEURE',
+          'REVISION_BASE',
+        ].includes(demande.type)
           ? montantNum
           : null;
         const bien = await client.query<{ id: string; statut: string }>(
@@ -364,6 +374,16 @@ export class OperationsValorisationService {
             nouvelleBase = nouvelleValeur;
             nouveauCumul = 0;
           }
+          let nouvelleResiduelle = Number(p['valeur_residuelle'] ?? 0);
+          if (typeOp === 'REVISION_BASE' && montantOp != null) {
+            if (montantOp + nouveauCumul > nouvelleBase) {
+              throw new ErreurMetier(
+                'REQUETE_INVALIDE',
+                'La valeur résiduelle dépasse la valeur nette comptable du bien.',
+              );
+            }
+            nouvelleResiduelle = montantOp;
+          }
           const dateFin = ajouterMois(dateEffet, nouvelleDuree);
           await client.query(
             `UPDATE comptabilite.plan_amortissement
@@ -390,7 +410,7 @@ export class OperationsValorisationService {
               p['methode'],
               nouvelleDuree,
               nouvelleBase,
-              p['valeur_residuelle'],
+              nouvelleResiduelle,
               nouveauCumul,
               dateEffet,
               dateFin,
@@ -430,7 +450,12 @@ export class OperationsValorisationService {
       }
 
       const etat = avantOp.rows[0];
-      if (etat && typesPlan.includes('COMPTABLE') && typeOp !== 'REVISION_DUREE') {
+      if (
+        etat &&
+        typesPlan.includes('COMPTABLE') &&
+        typeOp !== 'REVISION_DUREE' &&
+        typeOp !== 'REVISION_BASE'
+      ) {
         const brut = Number(etat.valeur_origine);
         const cumul = Math.min(Number(etat.cumul), brut);
         const montants =

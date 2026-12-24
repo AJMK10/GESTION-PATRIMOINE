@@ -318,9 +318,16 @@ export class PlansAmortissementService {
           coeff = Number(c.rows[0]?.coefficient ?? (annees <= 3 ? 1.5 : annees <= 5 ? 2 : 2.5));
         }
         coeffUtilise = coeff ?? undefined;
+        // Lignes arrondies aux décimales de la devise de tenue (0 pour le XOF).
+        const dev = await client.query<{ decimales: number }>(
+          `SELECT d.decimales FROM referentiel.entite e JOIN referentiel.devise d ON d.code = e.devise_tenue
+           WHERE e.id = $1`,
+          [entiteId],
+        );
+        const decimales = dev.rows[0]?.decimales ?? 2;
         if (methode === 'DEGRESSIF') {
           // Exercices civils (cas général OHADA) : annuité fixe par exercice, passage au linéaire.
-          for (const m of echeancierDegressif(amortissable, duree, coeff ?? 1, dateDebut)) {
+          for (const m of echeancierDegressif(amortissable, duree, coeff ?? 1, dateDebut, 1, decimales)) {
             cumul = m.cumul;
             lignes.push({
               planId: PLAN_SIMULE,
@@ -337,14 +344,7 @@ export class PlansAmortissementService {
           }
         }
         if (methode === 'LINEAIRE') {
-          // Prorata selon la convention, valeur résiduelle déduite, bien soldé à la fin du plan,
-          // lignes arrondies aux décimales de la devise (0 pour le XOF).
-          const dev = await client.query<{ decimales: number }>(
-            `SELECT d.decimales FROM referentiel.entite e JOIN referentiel.devise d ON d.code = e.devise_tenue
-             WHERE e.id = $1`,
-            [entiteId],
-          );
-          const decimales = dev.rows[0]?.decimales ?? 2;
+          // Prorata selon la convention, valeur résiduelle déduite, bien soldé à la fin du plan.
           for (const m of echeancierLineaire(amortissable, duree, dateDebut, convention, decimales)) {
             cumul = m.cumul;
             lignes.push({

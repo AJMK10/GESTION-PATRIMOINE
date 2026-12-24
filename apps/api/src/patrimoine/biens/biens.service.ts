@@ -1,3 +1,4 @@
+import { TraitementsDotationService } from '../../comptabilite/traitements-dotation.service.js';
 import { createHash } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
@@ -107,6 +108,7 @@ export class BiensService {
     @Inject(BaseDeDonnees) private readonly base: BaseDeDonnees,
     @Inject(JournalService) private readonly journal: JournalService,
     @Inject(MoteurEcritures) private readonly ecritures: MoteurEcritures,
+    @Inject(TraitementsDotationService) private readonly dotations: TraitementsDotationService,
   ) {}
 
   async lister(entiteIds: string[], filtres: FiltresListeBiens): Promise<PageBienResume> {
@@ -531,6 +533,8 @@ export class BiensService {
           regle: 'RG-T06',
         });
       }
+      // Amortissement jusqu'à la date de restitution, avant la sortie de l'actif.
+      await this.dotations.doterJusquALaSortie(client, entiteId, id, demande.dateRestitution, utilisateurId);
       const compta = await client.query<{ cumul: string }>(
         `SELECT coalesce((SELECT p.cumul_initial + coalesce((
                    SELECT sum(l.dotation) FROM comptabilite.ligne_amortissement l

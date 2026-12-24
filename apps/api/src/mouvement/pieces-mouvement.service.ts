@@ -14,6 +14,7 @@ import { ErreurMetier } from '@sigp/shared-kernel';
 import type { PoolClient } from 'pg';
 
 import { PlansAmortissementService } from '../comptabilite/plans-amortissement.service.js';
+import { TraitementsDotationService } from '../comptabilite/traitements-dotation.service.js';
 import { type ContexteTrace, JournalService } from '../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { MoteurEcritures } from '../socle/comptabilite/moteur-ecritures.service.js';
@@ -213,6 +214,7 @@ export class PiecesMouvementService {
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
     @Inject(MoteurEcritures) private readonly ecritures: MoteurEcritures,
     @Inject(DocumentsMouvementService) private readonly documents: DocumentsMouvementService,
+    @Inject(TraitementsDotationService) private readonly dotations: TraitementsDotationService,
   ) {}
 
   /** Pièce non terminée qui engage le bien (PV / bordereau / décharge). */
@@ -1771,6 +1773,8 @@ export class PiecesMouvementService {
           continue;
         }
         // Inter-entités : sortie de l'actif d'origine (T22) et écriture de liaison.
+        // Amortissement jusqu'à la date du transfert, avant la sortie de l'actif.
+        await this.dotations.doterJusquALaSortie(client, entiteId, bien.id, date, utilisateurId);
         const compta = await client.query<{ categorie_id: string; valeur_origine: string; cumul: string }>(
           `SELECT b.categorie_id, coalesce(b.valeur_origine, 0)::text AS valeur_origine,
                   coalesce((SELECT p.cumul_initial + coalesce((

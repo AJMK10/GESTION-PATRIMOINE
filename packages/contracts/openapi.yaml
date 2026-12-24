@@ -33742,6 +33742,7 @@ components:
       type: string
       enum:
         - REVISION_DUREE
+        - REVISION_BASE
         - DEPRECIATION
         - REPRISE_DEPRECIATION
         - REEVALUATION

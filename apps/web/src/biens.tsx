@@ -2659,6 +2659,7 @@ export function Biens({
                           <th>Type</th>
                           <th>Durée</th>
                           <th>Début</th>
+                          <th>Valeur résiduelle</th>
                           <th>Statut</th>
                           <th>Motif / révision</th>
                         </tr>
@@ -2672,6 +2673,7 @@ export function Biens({
                               <strong>{p.dureeMois} mois</strong>
                             </td>
                             <td>{p.dateDebut}</td>
+                            <td>{Number(p.valeurResiduelle ?? 0).toLocaleString('fr-FR')} F</td>
                             <td>
                               <span className="badge">{p.statut}</span>
                             </td>

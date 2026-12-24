@@ -13,7 +13,7 @@
  *   arrondis, pour que la somme des mois égale exactement l'annuité.
  */
 
-const arrondi = (n: number) => Math.round(n * 100) / 100;
+import { arrondir } from './lineaire.js';
 
 /** Mois absolu (année × 12 + mois) d'une date « AAAA-MM-JJ ». */
 function mois(date: string): number {
@@ -43,6 +43,8 @@ export interface SituationDegressive {
    * connus ; sinon il est déduit des dates, en supposant des exercices de même durée.
    */
   rang?: number;
+  /** Décimales de la devise : 0 pour le XOF (RG-T05) ; 2 par défaut. */
+  decimales?: number;
 }
 
 export function nombreAnnees(dureeMois: number): number {
@@ -71,22 +73,24 @@ export function annuiteDegressive(
   const premierMois = Math.max(debutEx, debutPlan);
   const moisDansExercice = Math.max(0, finEx - premierMois + 1);
   const vncDebut = Math.max(0, s.amortissable - s.cumulAvantExercice);
+  const dec = s.decimales ?? 2;
   if (vncDebut <= 0 || moisDansExercice === 0) return { annuite: 0, rang, moisDansExercice };
-  if (rang >= n) return { annuite: arrondi(vncDebut), rang, moisDansExercice };
+  if (rang >= n) return { annuite: arrondir(vncDebut, dec), rang, moisDansExercice };
   const parDegressif = vncDebut * tauxDegressif(s.dureeMois, s.coefficient);
   const parLineaire = vncDebut / (n - rang + 1);
   let annuite = Math.max(parDegressif, parLineaire);
   // Annuité au prorata de la durée réelle d'amortissement dans l'exercice, rapportée à 12 mois :
   // 9/12 la première année pour un bien du 15 avril, 18/12 pour un exercice de 18 mois.
   annuite = (annuite * moisDansExercice) / 12;
-  return { annuite: arrondi(Math.min(annuite, vncDebut)), rang, moisDansExercice };
+  return { annuite: arrondir(Math.min(annuite, vncDebut), dec), rang, moisDansExercice };
 }
 
 /** Dotation de la période. */
 export function dotationDegressive(s: SituationDegressive): number {
   const { annuite, moisDansExercice } = annuiteDegressive(s);
   if (annuite <= 0) return 0;
-  const restantExercice = arrondi(annuite - s.dejaDansExercice);
+  const dec = s.decimales ?? 2;
+  const restantExercice = arrondir(annuite - s.dejaDansExercice, dec);
   if (restantExercice <= 0) return 0;
   const debutPlan = mois(s.dateDebutPlan);
   const debutPer = Math.max(mois(s.debutPeriode), debutPlan, mois(s.debutExercice));
@@ -95,7 +99,7 @@ export function dotationDegressive(s: SituationDegressive): number {
   // Dernière période de l'exercice : elle solde l'annuité (arrondis compris).
   if (finPer >= mois(s.finExercice)) return restantExercice;
   const moisPeriode = finPer - debutPer + 1;
-  return Math.min(restantExercice, arrondi((annuite * moisPeriode) / moisDansExercice));
+  return Math.min(restantExercice, arrondir((annuite * moisPeriode) / moisDansExercice, dec));
 }
 
 export interface MoisEcheancier {
@@ -122,6 +126,7 @@ export function echeancierDegressif(
   coefficient: number,
   dateDebutPlan: string,
   moisDebutExercice = 1,
+  decimales = 2,
 ): MoisEcheancier[] {
   const lignes: MoisEcheancier[] = [];
   const debutPlan = mois(dateDebutPlan);
@@ -144,9 +149,10 @@ export function echeancierDegressif(
         finPeriode: dateMois(m, true),
         cumulAvantExercice,
         dejaDansExercice: deja,
+        decimales,
       });
-      deja = arrondi(deja + dotation);
-      cumul = arrondi(cumul + dotation);
+      deja = arrondir(deja + dotation, decimales);
+      cumul = arrondir(cumul + dotation, decimales);
       lignes.push({ debut: dateMois(m, false), fin: dateMois(m, true), dotation, cumul });
     }
   }
