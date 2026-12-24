@@ -14,6 +14,7 @@ import type { PoolClient } from 'pg';
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { cumulAvantReprise } from './cumul-reprise.js';
 import { echeancierDegressif } from './degressif.js';
+import { type ConventionProrata, echeancierLineaire } from './lineaire.js';
 import { jour } from '../socle/jour.js';
 
 const PLAN_SIMULE = '00000000-0000-0000-0000-000000000099';
@@ -173,6 +174,7 @@ export class PlansAmortissementService {
               coefficient,
               dateDebut,
               premiereDotation: reprise.premiereDotation,
+              convention: conventionEff as ConventionProrata,
             })
           : 0;
 
@@ -225,6 +227,8 @@ export class PlansAmortissementService {
       const typePlan = demande.parametres?.typePlan ?? 'COMPTABLE';
       const bienId = demande.bienId;
       let coeffPlan: number | null = null;
+      let convention: ConventionProrata =
+        (demande.parametres?.conventionProrata as ConventionProrata | undefined) ?? 'MOIS_ENTIERS';
 
       if (demande.bienId) {
         const bien = await client.query<{
@@ -247,9 +251,10 @@ export class PlansAmortissementService {
           valeur_residuelle: string;
           coefficient_degressif: string | null;
           base_amortissable: string;
+          convention_prorata: ConventionProrata | null;
         }>(
           `SELECT duree_mois, methode, type_plan, valeur_residuelle::text,
-                  coefficient_degressif::text, base_amortissable::text
+                  coefficient_degressif::text, base_amortissable::text, convention_prorata
            FROM comptabilite.plan_amortissement
            WHERE entite_id = $1 AND bien_id = $2 AND courant AND type_plan = $3
            LIMIT 1`,
@@ -263,6 +268,9 @@ export class PlansAmortissementService {
           if (!demande.parametres?.valeurResiduelle) residuelle = Number(plan.rows[0]!.valeur_residuelle);
           if (!demande.parametres?.baseAmortissable) base = Number(plan.rows[0]!.base_amortissable);
           if (plan.rows[0]!.coefficient_degressif) coeffPlan = Number(plan.rows[0]!.coefficient_degressif);
+          if (!demande.parametres?.conventionProrata && plan.rows[0]!.convention_prorata) {
+            convention = plan.rows[0]!.convention_prorata;
+          }
         }
       }
 
@@ -310,10 +318,10 @@ export class PlansAmortissementService {
           coeff = Number(c.rows[0]?.coefficient ?? (annees <= 3 ? 1.5 : annees <= 5 ? 2 : 2.5));
         }
         coeffUtilise = coeff ?? undefined;
-        const mensuelleLin = Math.round((amortissable / duree) * 100) / 100;
         if (methode === 'DEGRESSIF') {
           // Exercices civils (cas général OHADA) : annuité fixe par exercice, passage au linéaire.
           for (const m of echeancierDegressif(amortissable, duree, coeff ?? 1, dateDebut)) {
+            cumul = m.cumul;
             lignes.push({
               planId: PLAN_SIMULE,
               dateDebut: m.debut,
@@ -328,26 +336,23 @@ export class PlansAmortissementService {
             });
           }
         }
-        for (let i = 0; methode !== 'DEGRESSIF' && i < duree; i++) {
-          const debut = ajouterMoisCalendaire(dateDebut, i);
-          const fin = ajouterMoisCalendaire(dateDebut, i + 1, true);
-          const restant = Math.max(0, amortissable - cumul);
-          let dotation = mensuelleLin;
-          if (i === duree - 1 || dotation > restant) dotation = Math.round(restant * 100) / 100;
-          cumul = Math.round((cumul + dotation) * 100) / 100;
-          const vnc = Math.round((amortissable - cumul + residuelle) * 100) / 100;
-          lignes.push({
-            planId: PLAN_SIMULE,
-            dateDebut: debut,
-            dateFin: fin,
-            dotation: dotation.toFixed(2),
-            cumul: cumul.toFixed(2),
-            vnc: vnc.toFixed(2),
-            statut: 'PREVISIONNELLE',
-            type: 'DOTATION',
-            exercice: debut.slice(0, 4),
-            devise: 'XOF',
-          });
+        if (methode === 'LINEAIRE') {
+          // Prorata selon la convention, valeur résiduelle déduite, bien soldé à la fin du plan.
+          for (const m of echeancierLineaire(amortissable, duree, dateDebut, convention)) {
+            cumul = m.cumul;
+            lignes.push({
+              planId: PLAN_SIMULE,
+              dateDebut: m.debut,
+              dateFin: m.fin,
+              dotation: m.dotation.toFixed(2),
+              cumul: m.cumul.toFixed(2),
+              vnc: (Math.round((amortissable - m.cumul + residuelle) * 100) / 100).toFixed(2),
+              statut: 'PREVISIONNELLE',
+              type: 'DOTATION',
+              exercice: m.debut.slice(0, 4),
+              devise: 'XOF',
+            });
+          }
         }
       }
 
@@ -361,9 +366,7 @@ export class PlansAmortissementService {
           valeurResiduelle: residuelle.toFixed(2),
           dateDebut,
           ...(coeffUtilise != null ? { coefficientDegressif: String(coeffUtilise) } : {}),
-          ...(demande.parametres?.conventionProrata
-            ? { conventionProrata: demande.parametres.conventionProrata }
-            : {}),
+          ...(methode === 'LINEAIRE' ? { conventionProrata: convention } : {}),
         },
         devise: 'XOF',
         lignes,
@@ -371,13 +374,6 @@ export class PlansAmortissementService {
       };
     });
   }
-}
-
-function ajouterMoisCalendaire(dateIso: string, mois: number, finPrecedente = false): string {
-  const d = new Date(`${dateIso}T00:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() + mois);
-  if (finPrecedente) d.setUTCDate(d.getUTCDate() - 1);
-  return d.toISOString().slice(0, 10);
 }
 
 function ajouterMois(dateIso: string, mois: number): string {
@@ -398,7 +394,8 @@ function mapPlan(r: Record<string, unknown>): PlanAmortissement {
   const base = String(r['base_amortissable'] ?? '0');
   const residuelle = String(r['valeur_residuelle'] ?? '0');
   const cumul = String(r['cumul_initial'] ?? '0');
-  const vnc = (Number(base) - Number(residuelle) - Number(cumul)).toFixed(2);
+  // Valeur nette comptable : valeur d'origine − amortissements (la valeur résiduelle reste à l'actif).
+  const vnc = (Number(base) - Number(cumul)).toFixed(2);
   return {
     id: String(r['id']),
     entiteId: String(r['entite_id']),

@@ -101,6 +101,12 @@ function demandeSimulation(corps: unknown): DemandeSimulationPlan {
       Number(parametres['coefficientDegressif']) > 0
         ? { coefficientDegressif: parametres['coefficientDegressif'] }
         : {}),
+      // Convention de prorata choisie pour la simulation (sinon celle du plan).
+      ...(parametres['conventionProrata'] === 'MOIS_ENTIERS' ||
+      parametres['conventionProrata'] === 'JOURS_REELS' ||
+      parametres['conventionProrata'] === 'TRENTE_360'
+        ? { conventionProrata: parametres['conventionProrata'] }
+        : {}),
     };
   }
   return out;

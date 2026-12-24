@@ -16,6 +16,7 @@ import { MoteurEcritures } from '../socle/comptabilite/moteur-ecritures.service.
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
 import { jour } from '../socle/jour.js';
 import { dotationDegressive } from './degressif.js';
+import { type ConventionProrata, dotationLineaire } from './lineaire.js';
 
 /** Traitements de dotation (US-053 T1). */
 @Injectable()
@@ -184,9 +185,11 @@ export class TraitementsDotationService {
           methode: string;
           date_debut: Date;
           coefficient_degressif: string | null;
+          convention_prorata: ConventionProrata | null;
         }>(
           `SELECT id, bien_id, base_amortissable::text, valeur_residuelle::text, cumul_initial::text,
-                  duree_mois, methode, date_debut, coefficient_degressif::text AS coefficient_degressif
+                  duree_mois, methode, date_debut, coefficient_degressif::text AS coefficient_degressif,
+                  convention_prorata
            FROM comptabilite.plan_amortissement
            WHERE entite_id = $1 AND type_plan = $2 AND courant AND statut = 'ACTIF'
              AND methode <> 'NON_AMORTISSABLE'
@@ -224,7 +227,6 @@ export class TraitementsDotationService {
             const residuelle = Number(plan.valeur_residuelle);
             const restant = Math.max(0, base - residuelle - cumulDebut);
             if (restant <= 0) continue;
-            const dotationBrute = base / plan.duree_mois;
             let dotationDegressif: number | null = null;
             if (plan.methode === 'DEGRESSIF') {
               let coeff = Number(plan.coefficient_degressif ?? 0);
@@ -274,10 +276,21 @@ export class TraitementsDotationService {
                 ...(rangConnu ? { rang: rangConnu } : {}),
               });
             }
-            const dotation = Math.min(restant, dotationDegressif ?? Math.round(dotationBrute * 100) / 100);
+            const dotation =
+              dotationDegressif != null
+                ? Math.min(restant, dotationDegressif)
+                : dotationLineaire({
+                    resteAAmortir: restant,
+                    dateDebutPlan: plan.date_debut.toISOString().slice(0, 10),
+                    dureeMois: plan.duree_mois,
+                    convention: plan.convention_prorata ?? 'MOIS_ENTIERS',
+                    debutPeriode: perDebut,
+                    finPeriode: perFin,
+                  });
             if (dotation <= 0) continue;
             const cumulFin = cumulDebut + dotation;
-            const vncFin = Math.max(0, base - residuelle - cumulFin);
+            // Valeur nette comptable : valeur d'origine − amortissements (résiduelle comprise).
+            const vncFin = Math.max(0, base - cumulFin);
             await client.query(
               `INSERT INTO comptabilite.ligne_amortissement
                  (id, date_fin_periode, entite_id, plan_id, bien_id, type_plan, periode_id,

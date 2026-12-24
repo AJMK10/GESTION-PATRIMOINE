@@ -15,6 +15,7 @@ import { MoteurEcritures } from '../socle/comptabilite/moteur-ecritures.service.
 import { NotificationsService } from '../socle/notifications/notifications.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
 import { jour } from '../socle/jour.js';
+import { moisRestants } from './lineaire.js';
 
 /** UUID déterministe pour l’idempotence des notifications. */
 function uuidEvenement(cle: string): string {
@@ -324,12 +325,25 @@ export class OperationsValorisationService {
         if (plan.rows[0]) {
           const p = plan.rows[0] as Record<string, unknown>;
           const dureeActuelle = Number(p['duree_mois'] ?? 36);
+          // Sans nouvelle durée, la valeur nette est répartie sur la durée restante du plan.
+          const finPrevue =
+            p['date_fin_prevue'] instanceof Date
+              ? p['date_fin_prevue'].toISOString().slice(0, 10)
+              : p['date_fin_prevue']
+                ? String(p['date_fin_prevue']).slice(0, 10)
+                : null;
           const nouvelleDuree =
             nouvelleDureeBrut != null && Number(nouvelleDureeBrut) > 0
               ? Number(nouvelleDureeBrut)
-              : dureeActuelle;
+              : (moisRestants(dateEffet, finPrevue) ?? dureeActuelle);
           const baseActuelle = Number(p['base_amortissable']);
-          const cumulActuel = Number(p['cumul_initial'] ?? 0);
+          // Cumul réel du plan : repris + dotations déjà calculées ou comptabilisées.
+          const lignesPlan = await client.query<{ cumul: string }>(
+            `SELECT coalesce(sum(dotation), 0)::text AS cumul FROM comptabilite.ligne_amortissement
+             WHERE plan_id = $1 AND statut IN ('CALCULEE','COMPTABILISEE') AND type_ligne <> 'REPRISE_INITIALE'`,
+            [p['id']],
+          );
+          const cumulActuel = Number(p['cumul_initial'] ?? 0) + Number(lignesPlan.rows[0]?.cumul ?? 0);
           let nouvelleBase = nouvelleValeur ?? baseActuelle;
           let nouveauCumul = typeOp === 'VALORISATION_BIEN_ANCIEN' ? 0 : cumulActuel;
           if (typeOp === 'DEPENSE_ULTERIEURE' && montantOp != null) {
