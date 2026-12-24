@@ -64,6 +64,7 @@ tags:
 security:
   - oidc: []
   - oauth2: []
+  - cleAcces: []
 paths:
   /api/v1/moi:
     get:
@@ -3994,6 +3995,126 @@ paths:
           $ref: "#/components/responses/TropDeRequetes"
       x-permission: bien:lire
       x-stories: [US-027]
+  /api/v1/cles-api:
+    get:
+      tags: [identite]
+      operationId: listerClesApi
+      summary: Clés d'accès à l'API de l'organisation
+      description: >-
+        Clés actives d'abord, puis expirées et révoquées. Seul un aperçu (`sigp_<identifiant>_…`) est
+        rendu : la clé complète n'est jamais conservée. Permission : `cle-api:gerer` (module API_BI).
+      x-lot: L2
+      x-permission: cle-api:gerer
+      parameters:
+        - $ref: "#/components/parameters/XEntiteId"
+        - $ref: "#/components/parameters/XCorrelationId"
+      responses:
+        '200':
+          description: Clés d'accès
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CleApi" }
+        '401': { $ref: "#/components/responses/NonAuthentifie" }
+        '403': { $ref: "#/components/responses/Interdit" }
+        '429': { $ref: "#/components/responses/TropDeRequetes" }
+    post:
+      tags: [identite]
+      operationId: creerCleApi
+      summary: Créer une clé d'accès pour un logiciel tiers
+      description: >-
+        La clé complète est rendue une seule fois, dans cette réponse (`Cache-Control: no-store`).
+        Elle agit au nom de son créateur, sur la seule entité de travail, avec les droits cochés, qui
+        doivent figurer parmi `droits-possibles`. Elle expire après 30, 90, 180 ou 365 jours.
+        25 clés actives au plus par entité. Les autres administrateurs sont prévenus.
+        Permission : `cle-api:gerer` (module API_BI).
+      x-lot: L2
+      x-permission: cle-api:gerer
+      parameters:
+        - $ref: "#/components/parameters/XEntiteId"
+        - $ref: "#/components/parameters/XCorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreationCleApi" }
+      responses:
+        '201':
+          description: Clé créée ; la valeur `cle` ne sera plus jamais montrée
+          headers:
+            Cache-Control:
+              schema: { type: string, example: no-store }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CleApiCreee" }
+        '400': { $ref: "#/components/responses/RequeteInvalide" }
+        '401': { $ref: "#/components/responses/NonAuthentifie" }
+        '403': { $ref: "#/components/responses/Interdit" }
+        '422': { $ref: "#/components/responses/RegleViolee" }
+        '429': { $ref: "#/components/responses/TropDeRequetes" }
+  /api/v1/cles-api/droits-possibles:
+    get:
+      tags: [identite]
+      operationId: listerDroitsPossiblesCleApi
+      summary: Droits qu'une clé d'accès peut recevoir
+      description: >-
+        Les droits de l'administrateur sur l'entité, sauf ceux qui restent humains : validations,
+        approbations, signatures, clôtures, administration des comptes et des droits, données
+        personnelles, piste d'audit, export intégral et gestion des clés. Permission : `cle-api:gerer`.
+      x-lot: L2
+      x-permission: cle-api:gerer
+      parameters:
+        - $ref: "#/components/parameters/XEntiteId"
+        - $ref: "#/components/parameters/XCorrelationId"
+      responses:
+        '200':
+          description: Droits possibles
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/DroitCleApi" }
+        '401': { $ref: "#/components/responses/NonAuthentifie" }
+        '403': { $ref: "#/components/responses/Interdit" }
+        '429': { $ref: "#/components/responses/TropDeRequetes" }
+  /api/v1/cles-api/{id}/revocation:
+    post:
+      tags: [identite]
+      operationId: revoquerCleApi
+      summary: Révoquer une clé d'accès (définitif)
+      description: >-
+        La clé est refusée dès l'appel suivant. La révocation est tracée et signalée aux autres
+        administrateurs. Permission : `cle-api:gerer`.
+      x-lot: L2
+      x-permission: cle-api:gerer
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/XEntiteId"
+        - $ref: "#/components/parameters/XCorrelationId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                motif: { type: string, maxLength: 300 }
+      responses:
+        '200':
+          description: Clé révoquée
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CleApi" }
+        '401': { $ref: "#/components/responses/NonAuthentifie" }
+        '403': { $ref: "#/components/responses/Interdit" }
+        '404': { $ref: "#/components/responses/Introuvable" }
+        '422': { $ref: "#/components/responses/RegleViolee" }
+        '429': { $ref: "#/components/responses/TropDeRequetes" }
   /api/v1/biens/carte:
     get:
       tags: [patrimoine]
@@ -21232,6 +21353,19 @@ components:
           tokenUrl: https://sigp.example/auth/realms/sigp/protocol/openid-connect/token
           scopes:
             sigp:erp: "Interface ERP : lecture des lots d'export et dépôt des accusés"
+    cleAcces:
+      type: http
+      scheme: bearer
+      bearerFormat: sigp_<identifiant>_<secret>
+      description: >-
+        Clé d'accès d'un logiciel tiers (ERP, comptabilité, outil décisionnel), créée par un
+        administrateur dans « Clés d'accès à l'API ». À envoyer dans `Authorization: Bearer sigp_…`,
+        uniquement en HTTPS ; `X-Entite-Id` est facultatif (la clé ne sert qu'une entité). Refus par
+        défaut : seules les routes qui exigent un droit accordé à la clé lui sont ouvertes ; les
+        routes réservées aux personnes connectées (notifications, tâches, profil) et toute décision
+        (validation, approbation, signature, clôture) lui restent fermées. 300 appels par minute et
+        par clé. Une clé expirée, révoquée, utilisée hors des adresses IP autorisées, ou dont le
+        créateur n'est plus actif, reçoit 401.
   parameters:
     XEntiteId:
       name: X-Entite-Id
@@ -21690,6 +21824,79 @@ components:
             regle: ENF-SEC
             correlationId: "0b6f4d5e-2c1a-4f7e-9a3b-6d2e1f0c9a11"
   schemas:
+    CleApi:
+      type: object
+      additionalProperties: false
+      required: [id, libelle, prefixe, apercu, permissions, adressesAutorisees, statut, expireLe, creeLe,
+        creePar, revoqueeLe, revoqueePar, motifRevocation, derniereUtilisationLe, derniereAdresseIp,
+        nombreUtilisations]
+      properties:
+        id: { type: string, format: uuid }
+        libelle: { type: string, minLength: 3, maxLength: 80, description: "Logiciel qui l'utilise (ex. ERP Sage)" }
+        prefixe: { type: string, pattern: "^[a-z0-9]{12}$", description: "Identifiant public de la clé" }
+        apercu: { type: string, description: "Début de la clé, pour la reconnaître : sigp_<prefixe>_…" }
+        permissions:
+          type: array
+          items: { type: string }
+        adressesAutorisees:
+          type: array
+          description: Plages CIDR d'où la clé peut être utilisée ; vide = sans restriction
+          items: { type: string }
+        statut: { type: string, enum: [ACTIVE, EXPIREE, REVOQUEE] }
+        expireLe: { type: string, format: date-time }
+        creeLe: { type: string, format: date-time }
+        creePar: { $ref: "#/components/schemas/PersonneCleApi" }
+        revoqueeLe: { type: [string, "null"], format: date-time }
+        revoqueePar:
+          oneOf:
+            - $ref: "#/components/schemas/PersonneCleApi"
+            - type: "null"
+        motifRevocation: { type: [string, "null"] }
+        derniereUtilisationLe: { type: [string, "null"], format: date-time, description: "À la minute près" }
+        derniereAdresseIp: { type: [string, "null"] }
+        nombreUtilisations: { type: integer, minimum: 0 }
+    PersonneCleApi:
+      type: object
+      additionalProperties: false
+      required: [id, nomComplet]
+      properties:
+        id: { type: string, format: uuid }
+        nomComplet: { type: string }
+    CreationCleApi:
+      type: object
+      additionalProperties: false
+      required: [libelle, permissions, dureeJours]
+      properties:
+        libelle: { type: string, minLength: 3, maxLength: 80 }
+        permissions:
+          type: array
+          minItems: 1
+          maxItems: 120
+          items: { type: string }
+        dureeJours: { type: integer, enum: [30, 90, 180, 365] }
+        adressesAutorisees:
+          type: array
+          maxItems: 20
+          description: Adresses IPv4/IPv6 ou plages CIDR (ex. 41.207.12.0/24)
+          items: { type: string }
+    CleApiCreee:
+      type: object
+      additionalProperties: false
+      required: [cleApi, cle]
+      properties:
+        cleApi: { $ref: "#/components/schemas/CleApi" }
+        cle:
+          type: string
+          description: La clé complète, montrée une seule fois. SIGP n'en garde que l'empreinte.
+          pattern: "^sigp_[a-z0-9]{12}_[0-9A-Za-z]{46}$"
+    DroitCleApi:
+      type: object
+      additionalProperties: false
+      required: [code, libelle, lecture]
+      properties:
+        code: { type: string }
+        libelle: { type: string }
+        lecture: { type: boolean, description: "Droit de consultation seulement (aucune modification)" }
     AccuseIntegration:
       type: object
       description: Accusé d'intégration envoyé par l'ERP

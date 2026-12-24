@@ -37,6 +37,11 @@ export interface Acteur {
   modulesParEntite?: Record<string, string[] | null>;
   /** Offre SaaS souscrite, par entité (null = pas d'abonnement). */
   offreParEntite?: Record<string, { code: string; libelle: string } | null>;
+  /**
+   * Appel d'un logiciel tiers avec une clé d'accès (matrice n° 48) : il agit au nom de la personne
+   * qui a créé la clé, limité à une entité et aux droits de la clé.
+   */
+  cleApi?: { id: string; prefixe: string; libelle: string };
 }
 
 /** Regroupe les droits bruts au format du contrat (une entrée par permission et par origine). */

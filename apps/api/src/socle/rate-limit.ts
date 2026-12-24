@@ -5,6 +5,7 @@ import type { FastifyRequest } from 'fastify';
 import { Redis } from 'ioredis';
 
 import { NOM_COOKIE } from './authentification/garde-authentification.js';
+import { analyserCle, estPresentationDeCle } from './cles-api/format-cle.js';
 
 /** Limites alignées sur docs/07-securite/exigences-securite-asvs.md §17. */
 export const LIMITES_DEBIT = {
@@ -15,7 +16,16 @@ export const LIMITES_DEBIT = {
   publicLectureParMinute: 60,
   /** Site vitrine : inscriptions et demandes de démo (compteur séparé, par IP). */
   publicEcritureParMinute: 5,
+  /** Logiciel tiers muni d'une clé d'accès : compteur propre à chaque clé. */
+  cleApiParMinute: 300,
 } as const;
+
+/** Identifiant public de la clé présentée, si la requête en porte une bien formée. */
+function prefixeDeCle(requete: { headers?: Record<string, unknown> }): string | null {
+  const autorisation = requete.headers?.['authorization'];
+  if (typeof autorisation !== 'string' || !estPresentationDeCle(autorisation)) return null;
+  return analyserCle(autorisation.slice('Bearer '.length).trim())?.prefixe ?? null;
+}
 
 const PREFIXE_PUBLIC = '/api/v1/public/';
 const PREFIXE_AUTH_MOBILE = '/api/v1/auth-mobile/';
@@ -48,8 +58,11 @@ export function rateLimitDesactive(): boolean {
   );
 }
 
-export function maxPourRequete(requete: Pick<FastifyRequest, 'url' | 'method' | 'query'>): number {
+export function maxPourRequete(
+  requete: Pick<FastifyRequest, 'url' | 'method' | 'query'> & { headers?: Record<string, unknown> },
+): number {
   const chemin = requete.url.split('?')[0] ?? '';
+  if (!chemin.startsWith(PREFIXE_PUBLIC) && prefixeDeCle(requete)) return LIMITES_DEBIT.cleApiParMinute;
   if (chemin.startsWith(PREFIXE_AUTH_MOBILE)) {
     return LIMITES_DEBIT.authMobileParMinute;
   }
@@ -81,6 +94,7 @@ export function cleDebit(
   requete: Pick<FastifyRequest, 'url' | 'ip'> & {
     method?: string;
     cookies?: Record<string, string | undefined>;
+    headers?: Record<string, unknown>;
   },
 ): string {
   const chemin = requete.url.split('?')[0] ?? '';
@@ -95,6 +109,8 @@ export function cleDebit(
   if (PREFIXES_NON_AUTHENTIFIES.some((prefixe) => chemin.startsWith(prefixe))) {
     return `ip:${requete.ip}`;
   }
+  const prefixeCle = prefixeDeCle(requete);
+  if (prefixeCle) return `cle-api:${prefixeCle}`;
   const cookie = requete.cookies?.[NOM_COOKIE];
   if (typeof cookie === 'string' && cookie.length > 0) {
     return `session:${cookie}`;

@@ -141,6 +141,7 @@ export const RUBRIQUES: Rubriques = {
         ['cycle-de-vie', 'De l’achat à la sortie'],
         ['donnees-personnelles', 'Répondre aux demandes des personnes'],
         ['connecteurs-bi', 'Relier vos tableaux de bord'],
+        ['cles-api', 'Relier un autre logiciel à SIGP'],
       ],
     },
   ],

@@ -1279,6 +1279,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cles-api": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Clés d'accès à l'API de l'organisation
+         * @description Clés actives d'abord, puis expirées et révoquées. Seul un aperçu (`sigp_<identifiant>_…`) est rendu : la clé complète n'est jamais conservée. Permission : `cle-api:gerer` (module API_BI).
+         */
+        get: operations["listerClesApi"];
+        put?: never;
+        /**
+         * Créer une clé d'accès pour un logiciel tiers
+         * @description La clé complète est rendue une seule fois, dans cette réponse (`Cache-Control: no-store`). Elle agit au nom de son créateur, sur la seule entité de travail, avec les droits cochés, qui doivent figurer parmi `droits-possibles`. Elle expire après 30, 90, 180 ou 365 jours. 25 clés actives au plus par entité. Les autres administrateurs sont prévenus. Permission : `cle-api:gerer` (module API_BI).
+         */
+        post: operations["creerCleApi"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cles-api/droits-possibles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Droits qu'une clé d'accès peut recevoir
+         * @description Les droits de l'administrateur sur l'entité, sauf ceux qui restent humains : validations, approbations, signatures, clôtures, administration des comptes et des droits, données personnelles, piste d'audit, export intégral et gestion des clés. Permission : `cle-api:gerer`.
+         */
+        get: operations["listerDroitsPossiblesCleApi"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cles-api/{id}/revocation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Révoquer une clé d'accès (définitif)
+         * @description La clé est refusée dès l'appel suivant. La révocation est tracée et signalée aux autres administrateurs. Permission : `cle-api:gerer`.
+         */
+        post: operations["revoquerCleApi"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/biens/carte": {
         parameters: {
             query?: never;
@@ -8491,6 +8555,61 @@ export interface webhooks {
 }
 export interface components {
     schemas: {
+        CleApi: {
+            /** Format: uuid */
+            id: string;
+            /** @description Logiciel qui l'utilise (ex. ERP Sage) */
+            libelle: string;
+            /** @description Identifiant public de la clé */
+            prefixe: string;
+            /** @description Début de la clé, pour la reconnaître : sigp_<prefixe>_… */
+            apercu: string;
+            permissions: string[];
+            /** @description Plages CIDR d'où la clé peut être utilisée ; vide = sans restriction */
+            adressesAutorisees: string[];
+            /** @enum {string} */
+            statut: "ACTIVE" | "EXPIREE" | "REVOQUEE";
+            /** Format: date-time */
+            expireLe: string;
+            /** Format: date-time */
+            creeLe: string;
+            creePar: components["schemas"]["PersonneCleApi"];
+            /** Format: date-time */
+            revoqueeLe: string | null;
+            revoqueePar: components["schemas"]["PersonneCleApi"] | null;
+            motifRevocation: string | null;
+            /**
+             * Format: date-time
+             * @description À la minute près
+             */
+            derniereUtilisationLe: string | null;
+            derniereAdresseIp: string | null;
+            nombreUtilisations: number;
+        };
+        PersonneCleApi: {
+            /** Format: uuid */
+            id: string;
+            nomComplet: string;
+        };
+        CreationCleApi: {
+            libelle: string;
+            permissions: string[];
+            /** @enum {integer} */
+            dureeJours: 30 | 90 | 180 | 365;
+            /** @description Adresses IPv4/IPv6 ou plages CIDR (ex. 41.207.12.0/24) */
+            adressesAutorisees?: string[];
+        };
+        CleApiCreee: {
+            cleApi: components["schemas"]["CleApi"];
+            /** @description La clé complète, montrée une seule fois. SIGP n'en garde que l'empreinte. */
+            cle: string;
+        };
+        DroitCleApi: {
+            code: string;
+            libelle: string;
+            /** @description Droit de consultation seulement (aucune modification) */
+            lecture: boolean;
+        };
         /** @description Accusé d'intégration envoyé par l'ERP */
         AccuseIntegration: {
             /** Format: uuid */
@@ -18921,6 +19040,135 @@ export interface operations {
             401: components["responses"]["NonAuthentifie"];
             403: components["responses"]["Interdit"];
             404: components["responses"]["Introuvable"];
+            429: components["responses"]["TropDeRequetes"];
+        };
+    };
+    listerClesApi: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entité de travail, transmise explicitement à chaque requête (US-007). Jamais déduite de la session ; hors périmètre → 403 ENTITE_DE_TRAVAIL_NON_AUTORISEE. */
+                "X-Entite-Id": components["parameters"]["XEntiteId"];
+                /** @description Identifiant de corrélation fourni par le client ; généré sinon et renvoyé */
+                "X-Correlation-Id"?: components["parameters"]["XCorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Clés d'accès */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CleApi"][];
+                };
+            };
+            401: components["responses"]["NonAuthentifie"];
+            403: components["responses"]["Interdit"];
+            429: components["responses"]["TropDeRequetes"];
+        };
+    };
+    creerCleApi: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entité de travail, transmise explicitement à chaque requête (US-007). Jamais déduite de la session ; hors périmètre → 403 ENTITE_DE_TRAVAIL_NON_AUTORISEE. */
+                "X-Entite-Id": components["parameters"]["XEntiteId"];
+                /** @description Identifiant de corrélation fourni par le client ; généré sinon et renvoyé */
+                "X-Correlation-Id"?: components["parameters"]["XCorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreationCleApi"];
+            };
+        };
+        responses: {
+            /** @description Clé créée ; la valeur `cle` ne sera plus jamais montrée */
+            201: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CleApiCreee"];
+                };
+            };
+            400: components["responses"]["RequeteInvalide"];
+            401: components["responses"]["NonAuthentifie"];
+            403: components["responses"]["Interdit"];
+            422: components["responses"]["RegleViolee"];
+            429: components["responses"]["TropDeRequetes"];
+        };
+    };
+    listerDroitsPossiblesCleApi: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entité de travail, transmise explicitement à chaque requête (US-007). Jamais déduite de la session ; hors périmètre → 403 ENTITE_DE_TRAVAIL_NON_AUTORISEE. */
+                "X-Entite-Id": components["parameters"]["XEntiteId"];
+                /** @description Identifiant de corrélation fourni par le client ; généré sinon et renvoyé */
+                "X-Correlation-Id"?: components["parameters"]["XCorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Droits possibles */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DroitCleApi"][];
+                };
+            };
+            401: components["responses"]["NonAuthentifie"];
+            403: components["responses"]["Interdit"];
+            429: components["responses"]["TropDeRequetes"];
+        };
+    };
+    revoquerCleApi: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entité de travail, transmise explicitement à chaque requête (US-007). Jamais déduite de la session ; hors périmètre → 403 ENTITE_DE_TRAVAIL_NON_AUTORISEE. */
+                "X-Entite-Id": components["parameters"]["XEntiteId"];
+                /** @description Identifiant de corrélation fourni par le client ; généré sinon et renvoyé */
+                "X-Correlation-Id"?: components["parameters"]["XCorrelationId"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    motif?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Clé révoquée */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CleApi"];
+                };
+            };
+            401: components["responses"]["NonAuthentifie"];
+            403: components["responses"]["Interdit"];
+            404: components["responses"]["Introuvable"];
+            422: components["responses"]["RegleViolee"];
             429: components["responses"]["TropDeRequetes"];
         };
     };

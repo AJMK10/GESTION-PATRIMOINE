@@ -38,6 +38,7 @@ import {
 import { DossiersSortie } from './dossiers-sortie.js';
 import { Sorties } from './sorties.js';
 import { Circuits } from './circuits.js';
+import { ClesApi } from './cles-api.js';
 import { PipelineParcours } from './pipeline.js';
 import { Ecritures } from './ecritures.js';
 import { Reprises } from './reprises.js';
@@ -138,6 +139,7 @@ type Vue =
   | 'prets'
   | 'consolidation'
   | 'connecteurs-bi'
+  | 'cles-api'
   | 'profil'
   | 'notifications'
   | 'utilisateurs'
@@ -220,6 +222,7 @@ const TITRES: Record<Vue, string> = {
   prets: 'Prêts',
   consolidation: 'Vue du groupe',
   'connecteurs-bi': 'Connexion à Metabase',
+  'cles-api': 'Clés d’accès à l’API',
   profil: 'Mon profil',
   notifications: 'Notifications',
   utilisateurs: 'Comptes et accès',
@@ -784,6 +787,7 @@ export function Application() {
     'donnees-personnelles': peutGererDonneesPerso,
     reprises: peutLireReprises,
     'connecteurs-bi': peutLireUtilisateurs && moduleInclus('API_BI'),
+    'cles-api': permissions.includes('cle-api:gerer') && moduleInclus('API_BI'),
     abonnement: peutVoirAbonnement,
     assistance: true,
     tutoriel: true,
@@ -1312,6 +1316,8 @@ export function Application() {
             <Exploitation entiteId={entiteId} key="prets" section="prets" peutGererPret={peutGererPret} />
           ) : vue === 'consolidation' ? (
             <ConsolidationGroupe entiteId={entiteId} />
+          ) : vue === 'cles-api' ? (
+            <ClesApi entiteId={entiteId} />
           ) : vue === 'connecteurs-bi' ? (
             <Exploitation
               entiteId={entiteId}

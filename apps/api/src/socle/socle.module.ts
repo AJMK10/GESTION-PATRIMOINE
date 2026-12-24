@@ -14,6 +14,8 @@ import { OidcService } from './authentification/oidc.service.js';
 import { PremiereConnexionController } from './authentification/premiere-connexion.controller.js';
 import { SessionService } from './authentification/session.service.js';
 import { CircuitsController } from './circuits/circuits.controller.js';
+import { ClesApiController } from './cles-api/cles-api.controller.js';
+import { ClesApiService } from './cles-api/cles-api.service.js';
 import { CircuitsService } from './circuits/circuits.service.js';
 import { DocumentsController } from './documents/documents.controller.js';
 import { DocumentsService } from './documents/documents.service.js';
@@ -65,6 +67,7 @@ import { WorkflowService } from './workflow/workflow.service.js';
     TachesAsynchronesController,
     CircuitsController,
     ReprisesController,
+    ClesApiController,
   ],
   providers: [
     MoteurEcritures,
@@ -97,6 +100,7 @@ import { WorkflowService } from './workflow/workflow.service.js';
     CourrielService,
     GardeAuthentification,
     ImportsService,
+    ClesApiService,
   ],
   exports: [
     MoteurEcritures,
@@ -111,6 +115,7 @@ import { WorkflowService } from './workflow/workflow.service.js';
     SessionService,
     JetonService,
     GardeAuthentification,
+    ClesApiService,
     ImportsService,
     DocumentsService,
     NotificationsService,

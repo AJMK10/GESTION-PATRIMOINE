@@ -35,6 +35,8 @@ export const MODULE_PAR_OBJET: Readonly<Record<string, string>> = {
   immobilier: 'IMMOBILIER',
   assurance: 'ASSURANCE',
   consolidation: 'CONSOLIDATION',
+  // Clés d'accès à l'API pour les logiciels tiers
+  'cle-api': 'API_BI',
 };
 
 /** Droits précis rattachés à un module (l'objet restant au socle pour ses autres actions). */

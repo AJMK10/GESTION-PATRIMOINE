@@ -5,6 +5,11 @@ import type { FastifyRequest } from 'fastify';
 import { ecritureAutoriseeEnLectureSeule } from '../abonnement-etat.js';
 import { AbonnementGardeService } from '../abonnement-garde.service.js';
 import { contexteTrace, JournalService } from '../audit/journal.service.js';
+import { ClesApiService } from '../cles-api/cles-api.service.js';
+import { droitOuvertAuxCles } from '../cles-api/droits-cle.js';
+import { estPresentationDeCle } from '../cles-api/format-cle.js';
+import { aLaPermission } from '../identite/acteur.js';
+import { CLE_PERMISSION } from '../identite/entite-de-travail.js';
 import { IdentiteService } from '../identite/identite.service.js';
 import { routeDeLaPlateforme } from '../plateforme.js';
 import { DoubleAuthentificationService } from './double-authentification.service.js';
@@ -23,11 +28,17 @@ export class GardeAuthentification implements CanActivate {
     @Inject(JournalService) private readonly journal: JournalService,
     @Inject(AbonnementGardeService) private readonly abonnements: AbonnementGardeService,
     @Inject(DoubleAuthentificationService) private readonly mfa: DoubleAuthentificationService,
+    @Inject(ClesApiService) private readonly clesApi: ClesApiService,
   ) {}
 
   async canActivate(contexte: ExecutionContext): Promise<boolean> {
     const requete = contexte.switchToHttp().getRequest<FastifyRequest>();
     const trace = contexteTrace(requete);
+    const autorisation = requete.headers.authorization;
+    if (estPresentationDeCle(autorisation)) {
+      await this.autoriserCle(contexte, requete, autorisation.slice('Bearer '.length).trim(), trace);
+      return true;
+    }
     // Bearer prime sur le cookie BFF : le mobile (et tout client porteur) ne doit pas
     // être écrasé par une session web partagée sur localhost (même host, ports différents).
     const porteur = await this.jetonPresente(requete, trace);
@@ -64,6 +75,37 @@ export class GardeAuthentification implements CanActivate {
     await this.mfa.verifier(requete.acteur);
     await this.verifierAbonnement(requete);
     return true;
+  }
+
+  /**
+   * Logiciel tiers muni d'une clé d'accès (matrice n° 48). Refus par défaut : la route doit
+   * exiger un droit précis, ouvert aux clés, et accordé à la clé. Les routes « tout utilisateur
+   * connecté » (notifications, tâches, profil…) restent réservées aux personnes.
+   */
+  private async autoriserCle(
+    contexte: ExecutionContext,
+    requete: FastifyRequest,
+    cle: string,
+    trace: ReturnType<typeof contexteTrace>,
+  ): Promise<void> {
+    const acteur = await this.clesApi.authentifier(cle, trace);
+    requete.acteur = acteur;
+    const entiteId = acteur.entites[0]!.id;
+    const permission = Reflect.getMetadata(CLE_PERMISSION, contexte.getHandler()) as string | undefined;
+    if (!permission || permission === 'authentifie' || !droitOuvertAuxCles(permission)) {
+      throw new ErreurMetier(
+        'ACCES_REFUSE',
+        'Cette fonction est réservée aux personnes connectées : elle n’est pas ouverte aux clés d’accès.',
+      );
+    }
+    if (!aLaPermission(acteur, permission, entiteId)) {
+      throw new ErreurMetier('ACCES_REFUSE', `La clé d’accès n’a pas le droit « ${permission} ».`, {
+        complements: { permission },
+      });
+    }
+    // Une clé ne sert qu'une entité : l'en-tête X-Entite-Id devient facultatif.
+    if (requete.headers['x-entite-id'] === undefined) requete.headers['x-entite-id'] = entiteId;
+    await this.verifierAbonnement(requete);
   }
 
   /**

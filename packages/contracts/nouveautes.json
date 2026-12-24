@@ -2,6 +2,25 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.24-5",
+      "obligatoire": false,
+      "titre": "Relier un autre logiciel à SIGP",
+      "points": [
+        {
+          "texte": "Nouvelle page « Clés d’accès à l’API » (Réglages › Réglages détaillés) : votre ERP, votre comptabilité ou votre tableau de bord se connecte à SIGP avec une clé que vous créez.",
+          "permissions": ["cle-api:gerer"]
+        },
+        {
+          "texte": "Chaque clé n’a que les droits cochés, s’arrête à sa date de fin, peut être limitée à certaines adresses IP et se coupe en un clic. Les validations et signatures restent réservées aux personnes.",
+          "permissions": ["cle-api:gerer"]
+        },
+        {
+          "texte": "La clé n’est montrée qu’une fois : copiez-la tout de suite dans le logiciel. Vous êtes prévenu quand un autre administrateur crée ou coupe une clé.",
+          "permissions": ["cle-api:gerer"]
+        }
+      ]
+    },
+    {
       "version": "2026.12.24-4",
       "obligatoire": false,
       "titre": "La position GPS de chaque bien",

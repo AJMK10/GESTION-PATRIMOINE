@@ -18,6 +18,8 @@ export interface ContexteTrace {
   adresseIp: string | null;
   agentUtilisateur: string | null;
   correlationId: string | null;
+  /** Clé d'accès qui a agi (logiciel tiers), inscrite dans la colonne « poste » de la piste d'audit. */
+  cleApi?: string | null;
 }
 
 const ADRESSE_IP = /^(?:\d{1,3}\.){3}\d{1,3}$|^[0-9a-f:]+$/i;
@@ -25,11 +27,15 @@ const ADRESSE_IP = /^(?:\d{1,3}\.){3}\d{1,3}$|^[0-9a-f:]+$/i;
 /** Adresse, agent et corrélation de la requête, prêts pour les colonnes du journal. */
 export function contexteTrace(requete: FastifyRequest): ContexteTrace {
   const brute = (requete.ip || requete.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  const agent = typeof requete.headers['user-agent'] === 'string' ? requete.headers['user-agent'] : null;
+  // Appel par clé d'accès : la piste d'audit dit quelle clé a agi, au nom de qui.
+  const cle = requete.acteur?.cleApi;
+  const mention = cle ? `Clé d’accès « ${cle.libelle} » (sigp_${cle.prefixe})` : null;
   return {
     adresseIp: ADRESSE_IP.test(brute) ? brute : null,
-    agentUtilisateur:
-      typeof requete.headers['user-agent'] === 'string' ? requete.headers['user-agent'].slice(0, 500) : null,
+    agentUtilisateur: (mention ? (agent ? `${mention} · ${agent}` : mention) : agent)?.slice(0, 500) ?? null,
     correlationId: /^[0-9a-f-]{36}$/i.test(requete.correlationId) ? requete.correlationId : null,
+    cleApi: mention,
   };
 }
 
@@ -48,6 +54,7 @@ export class JournalService {
     entiteId: string | null,
     contexte: ContexteTrace,
     horodaterConnexion = false,
+    details: Record<string, unknown> = {},
   ): Promise<void> {
     await this.base.avecEntites([], (client) =>
       this.insererConnexion(
@@ -58,6 +65,7 @@ export class JournalService {
         entiteId,
         contexte,
         horodaterConnexion,
+        details,
       ),
     );
   }
@@ -70,6 +78,7 @@ export class JournalService {
     entiteId: string | null,
     contexte: ContexteTrace,
     horodaterConnexion = false,
+    details: Record<string, unknown> = {},
   ): Promise<void> {
     const utilisateur = utilisateurId ?? (await this.identifiantVersUtilisateur(client, identifiant));
     await client.query(
@@ -83,7 +92,7 @@ export class JournalService {
         entiteId,
         contexte.adresseIp,
         contexte.agentUtilisateur,
-        JSON.stringify({ correlationId: contexte.correlationId }),
+        JSON.stringify({ ...details, correlationId: contexte.correlationId }),
       ],
     );
     if (horodaterConnexion && utilisateur) {
@@ -156,8 +165,9 @@ export class JournalService {
   ): Promise<void> {
     await client.query(
       `INSERT INTO audit.journal_audit
-         (entite_id, utilisateur_id, action, objet_type, objet_id, valeur_avant, valeur_apres, motif, adresse_ip, correlation_id)
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9::inet, $10::uuid)`,
+         (entite_id, utilisateur_id, action, objet_type, objet_id, valeur_avant, valeur_apres, motif, adresse_ip, correlation_id,
+          poste)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9::inet, $10::uuid, $11)`,
       [
         entiteId,
         utilisateurId,
@@ -169,6 +179,7 @@ export class JournalService {
         motif ?? null,
         contexte.adresseIp,
         contexte.correlationId,
+        contexte.cleApi ?? null,
       ],
     );
   }
