@@ -20,7 +20,14 @@ export type ConstatLocal = {
   observation?: string;
   horodatage: string;
   numeroComptage: number;
+  /** Photo prise pendant le comptage : identifiant choisi ici, annoncé dans le constat. */
+  photoId?: string;
+  /** Photo à envoyer (JPEG 1600 px) ; effacée une fois envoyée, pour garder de la place. */
   photoDataUrl?: string;
+  /** Petite image gardée pour l'aperçu. */
+  photoMiniature?: string;
+  /** ENVOYEE : reçue par le serveur ; REFUSEE : le serveur ne la prendra jamais (ex. constat refusé). */
+  photoEtat?: 'ENVOYEE' | 'REFUSEE';
   sync: 'pending' | 'sent' | 'failed';
   essaisSync?: number;
   dernierErreur?: string;
@@ -132,6 +139,58 @@ export async function marquerEnvoyes(ids: string[]): Promise<void> {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+}
+
+async function modifierConstat(id: string, changer: (c: ConstatLocal) => ConstatLocal): Promise<void> {
+  const db = await ouvrir();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('constats', 'readwrite');
+    const store = tx.objectStore('constats');
+    const get = store.get(id);
+    get.onsuccess = () => {
+      const row = get.result as ConstatLocal | undefined;
+      if (row) store.put(changer(row));
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+/** Joint (ou remplace) la photo d'un constat pas encore envoyé. */
+export async function joindrePhoto(id: string, photo: { photo: string; miniature: string }): Promise<void> {
+  await modifierConstat(id, (c) =>
+    c.sync === 'sent'
+      ? c
+      : {
+          ...c,
+          photoId: crypto.randomUUID(),
+          photoDataUrl: photo.photo,
+          photoMiniature: photo.miniature,
+          photoEtat: undefined,
+        },
+  );
+}
+
+/** Retire la photo d'un constat pas encore envoyé. */
+export async function retirerPhoto(id: string): Promise<void> {
+  await modifierConstat(id, (c) => {
+    if (c.sync === 'sent') return c;
+    const { photoId: _i, photoDataUrl: _d, photoMiniature: _m, photoEtat: _e, ...reste } = c;
+    return reste;
+  });
+}
+
+/** Photo reçue par le serveur (ou refusée pour de bon) : on ne garde que la miniature. */
+export async function marquerPhoto(id: string, etat: 'ENVOYEE' | 'REFUSEE'): Promise<void> {
+  await modifierConstat(id, (c) => {
+    const { photoDataUrl: _d, ...reste } = c;
+    return { ...reste, photoEtat: etat };
+  });
+}
+
+/** Constat déjà envoyé dont la photo reste à envoyer. */
+export function photoAEnvoyer(c: ConstatLocal): boolean {
+  return c.sync === 'sent' && Boolean(c.photoId && c.photoDataUrl) && !c.photoEtat;
 }
 
 export async function marquerEchec(ids: string[], erreur: string): Promise<void> {

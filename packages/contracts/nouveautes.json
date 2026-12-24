@@ -2,6 +2,25 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.24-3",
+      "obligatoire": false,
+      "titre": "Une photo pendant l’inventaire",
+      "points": [
+        {
+          "texte": "Sur le téléphone, après avoir scanné un bien, touchez « 📷 Photo » : la photo garde la trace de son état le jour de l’inventaire.",
+          "permissions": ["constat:saisir"]
+        },
+        {
+          "texte": "Sans réseau, la photo reste sur le téléphone et part avec le comptage. Elle est réduite avant l’envoi pour économiser vos données.",
+          "permissions": ["constat:saisir"]
+        },
+        {
+          "texte": "Dans l’inventaire, « Où en est le comptage ? » montre la photo de chaque bien compté ; cliquez dessus pour l’agrandir. Elle est aussi rangée dans les photos du bien.",
+          "permissions": ["campagne:lire"]
+        }
+      ]
+    },
+    {
       "version": "2026.12.24-2",
       "obligatoire": false,
       "titre": "Rechercher une mise à jour vous-même",

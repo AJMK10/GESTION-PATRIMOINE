@@ -77,10 +77,13 @@ export function MiniaturePhoto({
   entiteId,
   documentId,
   alt,
+  className = 'miniature-bien',
 }: {
   entiteId: string;
   documentId?: string | null;
   alt: string;
+  /** Autre présentation (ex. photo agrandie) ; par défaut, la miniature des tableaux. */
+  className?: string;
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [echec, setEchec] = useState(false);
@@ -111,10 +114,10 @@ export function MiniaturePhoto({
     };
   }, [entiteId, documentId]);
 
-  if (url) return <img className="miniature-bien" src={url} alt={alt} />;
+  if (url) return <img className={className} src={url} alt={alt} />;
   return (
     <span
-      className={`miniature-bien miniature-bien-vide${documentId && !echec ? ' miniature-bien-chargement' : ''}`}
+      className={`${className} miniature-bien-vide${documentId && !echec ? ' miniature-bien-chargement' : ''}`}
       aria-hidden="true"
     >
       {!documentId || echec ? '📷' : ''}

@@ -17,6 +17,7 @@ import {
 } from './api.js';
 import { BoutonIcone, dateEffetAujourdhui } from './icones.js';
 import { Modal } from './modal.js';
+import { MiniaturePhoto } from './photos-bien.js';
 import { ZonesCampagne } from './zones-campagne.js';
 import { AlerteFlash } from './flash.js';
 import { useActualisation } from './use-actualisation.js';
@@ -144,8 +145,11 @@ export function Campagnes({
       zoneCode?: string;
       lie: boolean;
       horodatage: string;
+      photoIds: string[];
     }[];
   } | null>(null);
+  /** Photo prise pendant le comptage, affichée en grand. */
+  const [photoAgrandie, setPhotoAgrandie] = useState<{ documentId: string; code: string } | null>(null);
   const [chargementAvancement, setChargementAvancement] = useState(false);
   const [rapprochementNotif, setRapprochementNotif] = useState<ResumeRapprochement | null>(null);
   const [ecartNotif, setEcartNotif] = useState<ResumeEcart | null>(null);
@@ -654,6 +658,7 @@ export function Campagnes({
             zoneCode?: string;
             bienId?: string | null;
             horodatage: string;
+            photoIds?: string[];
           }[];
           total?: number;
         }>(`/api/v1/campagnes-inventaire/${c.id}/constats?taille=100`, { entiteId }),
@@ -674,6 +679,7 @@ export function Campagnes({
           zoneCode: x.zoneCode,
           lie: Boolean(x.bienId),
           horodatage: x.horodatage,
+          photoIds: x.photoIds ?? [],
         })),
       });
     } catch (erreur: unknown) {
@@ -1566,6 +1572,7 @@ export function Campagnes({
                 <table className="tableau">
                   <thead>
                     <tr>
+                      <th className="col-miniature">Photo</th>
                       <th>Code scanné</th>
                       <th>Zone</th>
                       <th>Statut</th>
@@ -1575,6 +1582,23 @@ export function Campagnes({
                   <tbody>
                     {avancement.constats.map((x) => (
                       <tr key={x.id}>
+                        <td className="col-miniature">
+                          {x.photoIds[0] ? (
+                            <button
+                              type="button"
+                              className="photo-constat-bouton lien-silencieux"
+                              title="Agrandir la photo"
+                              aria-label={`Agrandir la photo de ${x.code}`}
+                              onClick={() => setPhotoAgrandie({ documentId: x.photoIds[0]!, code: x.code })}
+                            >
+                              <MiniaturePhoto entiteId={entiteId} documentId={x.photoIds[0]} alt="" />
+                            </button>
+                          ) : (
+                            <span className="photo-constat-aucune" title="Pas de photo">
+                              —
+                            </span>
+                          )}
+                        </td>
                         <td>
                           <code>{x.code}</code>
                         </td>
@@ -1594,6 +1618,61 @@ export function Campagnes({
           </div>
         )}
       </Modal>
+      {photoAgrandie && (
+        <PhotoAgrandie
+          entiteId={entiteId}
+          documentId={photoAgrandie.documentId}
+          code={photoAgrandie.code}
+          onFermer={() => setPhotoAgrandie(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Photo d'un bien prise pendant le comptage, en grand (fermeture au clic ou avec Échap). */
+function PhotoAgrandie({
+  entiteId,
+  documentId,
+  code,
+  onFermer,
+}: {
+  entiteId: string;
+  documentId: string;
+  code: string;
+  onFermer: () => void;
+}) {
+  useEffect(() => {
+    const touche = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onFermer();
+    };
+    window.addEventListener('keydown', touche);
+    return () => window.removeEventListener('keydown', touche);
+  }, [onFermer]);
+  return (
+    <div
+      className="photo-agrandie"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Photo de ${code}`}
+      onClick={onFermer}
+    >
+      <figure onClick={(e) => e.stopPropagation()}>
+        <MiniaturePhoto
+          entiteId={entiteId}
+          documentId={documentId}
+          alt={`Photo de ${code} prise pendant le comptage`}
+          className="photo-agrandie-image"
+        />
+        <figcaption>
+          <span>
+            Photo prise pendant le comptage : <code>{code}</code>
+          </span>
+          <button type="button" className="bouton bouton-secondaire" onClick={onFermer} autoFocus>
+            Fermer
+          </button>
+        </figcaption>
+      </figure>
     </div>
   );
 }

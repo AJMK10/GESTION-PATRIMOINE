@@ -8,16 +8,21 @@ import { rechercherMiseAJour, VERSION_SIGP, type ResultatRecherche } from './mis
 import {
   ajouterConstat,
   chercherBien,
+  joindrePhoto,
   lirePaquet,
   listerConstats,
   marquerEchec,
   marquerEnvoyes,
+  marquerPhoto,
   paquetExpire,
   paquetExpireBientot,
+  photoAEnvoyer,
+  retirerPhoto,
   sauverPaquet,
   type ConstatLocal,
   type PaquetLocal,
 } from './offline.js';
+import { dataUrlEnBlob, preparerPhotoComptage } from './photo.js';
 import { estModeStandalone, obtenirInviteInstallation, surInstallationDisponible } from './pwa.js';
 import { ErreurConnexion, fetchApi, jetonCourant, oublierJetons, ouvrirSession } from './session.js';
 
@@ -234,6 +239,11 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
     () => localStorage.getItem('sigp-masquer-install') === '1',
   );
   const [modesAvances, setModesAvances] = useState(false);
+  /** Dernier bien compté : la photo se prend juste après le scan. */
+  const [dernierConstatId, setDernierConstatId] = useState<string | null>(null);
+  /** Constat dont on prend la photo (le scanner caméra est mis en pause pendant ce temps). */
+  const [prisePhoto, setPrisePhoto] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const scanInputRef = useRef<HTMLInputElement | null>(null);
   const enregistrerScanRef = useRef<(code?: string) => Promise<void>>(async () => undefined);
 
@@ -245,6 +255,8 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
 
   const pending = useMemo(() => constats.filter((c) => c.sync === 'pending').length, [constats]);
   const envoyes = useMemo(() => constats.filter((c) => c.sync === 'sent').length, [constats]);
+  const photosEnAttente = useMemo(() => constats.filter(photoAEnvoyer).length, [constats]);
+  const dernierConstat = constats.find((c) => c.id === dernierConstatId) ?? null;
   const pretACompter = Boolean(paquet);
   const codesVus = useMemo(() => {
     const s = new Set<string>();
@@ -709,6 +721,7 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
       sync: 'pending',
     };
     await ajouterConstat(constat);
+    setDernierConstatId(constat.id);
     bipScanOk();
     setScan('');
     await rafraichir();
@@ -721,6 +734,80 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
 
   enregistrerScanRef.current = enregistrerScan;
 
+  // Appareil photo fermé sans photo : le scanner reprend.
+  useEffect(() => {
+    const input = photoInputRef.current;
+    if (!input) return;
+    const annuler = () => setPrisePhoto(null);
+    input.addEventListener('cancel', annuler);
+    return () => input.removeEventListener('cancel', annuler);
+  }, [connecte]);
+
+  function prendrePhoto(constatId: string) {
+    const input = photoInputRef.current;
+    if (!input) return;
+    setPrisePhoto(constatId);
+    input.value = '';
+    input.click();
+  }
+
+  async function photoPrise(fichier: File | undefined) {
+    const id = prisePhoto;
+    setPrisePhoto(null);
+    if (!fichier || !id) return;
+    try {
+      await joindrePhoto(id, await preparerPhotoComptage(fichier));
+      await rafraichir();
+      setMessage('Photo enregistrée sur le téléphone : elle partira avec le constat.');
+    } catch {
+      setMessage('Photo impossible à enregistrer : réessayez.');
+    }
+  }
+
+  async function enleverPhoto(constatId: string) {
+    await retirerPhoto(constatId);
+    await rafraichir();
+  }
+
+  /** Envoie les photos des constats déjà reçus par le serveur. */
+  async function envoyerPhotos(entiteId: string): Promise<{ envoyees: number; restantes: number }> {
+    const aEnvoyer = (await listerConstats({ sync: 'sent' })).filter(photoAEnvoyer);
+    let envoyees = 0;
+    let restantes = 0;
+    for (const c of aEnvoyer) {
+      try {
+        const donnees = new FormData();
+        donnees.set('fichier', await dataUrlEnBlob(c.photoDataUrl!), 'photo-inventaire.jpg');
+        const r = await fetchApi(`/api/v1/constats/${c.id}/photos/${c.photoId}`, {
+          method: 'PUT',
+          headers: entetesApi(entiteId),
+          body: donnees,
+        });
+        if (r.ok) {
+          await marquerPhoto(c.id, 'ENVOYEE');
+          envoyees += 1;
+        } else if ([400, 403, 404, 422].includes(r.status)) {
+          // Le serveur ne la prendra jamais (constat refusé…) : inutile de la renvoyer sans fin.
+          await marquerPhoto(c.id, 'REFUSEE');
+        } else {
+          restantes += 1;
+        }
+      } catch {
+        restantes += 1;
+      }
+    }
+    return { envoyees, restantes };
+  }
+
+  function bilanPhotos({ envoyees, restantes }: { envoyees: number; restantes: number }): string {
+    return (
+      (envoyees > 0 ? ` ${envoyees} photo${envoyees > 1 ? 's envoyées' : ' envoyée'}.` : '') +
+      (restantes > 0
+        ? ` ${restantes} photo${restantes > 1 ? 's' : ''} à renvoyer : réessayez avec un meilleur réseau.`
+        : '')
+    );
+  }
+
   async function synchroniser() {
     if (!paquet) return;
     setMessage(null);
@@ -732,7 +819,13 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
     }
     const aEnvoyer = await listerConstats({ sync: ['pending', 'failed'] });
     if (aEnvoyer.length === 0) {
-      setMessage('Rien à envoyer pour le moment.');
+      const photos = await envoyerPhotos(paquet.entiteId);
+      await rafraichir();
+      setMessage(
+        photos.envoyees + photos.restantes === 0
+          ? 'Rien à envoyer pour le moment.'
+          : bilanPhotos(photos).trim(),
+      );
       setChargement(false);
       return;
     }
@@ -765,6 +858,7 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
               ? { identifiantEtiquetteScanne: c.identifiantEtiquetteScanne }
               : {}),
             ...(c.observation ? { observation: c.observation } : {}),
+            ...(c.photoId ? { photoIds: [c.photoId] } : {}),
           })),
           // Fiches provisoires pour les vrais inconnus (le serveur rattache aussi les codes connus)
           fichesProvisoires: aEnvoyer
@@ -784,12 +878,15 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
         throw new Error('Envoi refusé. Réessayez quand le réseau est stable.');
       }
       await marquerEnvoyes(aEnvoyer.map((c) => c.id));
+      const photos = await envoyerPhotos(paquet.entiteId);
       await rafraichir();
       const alerte = paquetExpireBientot(paquet) ? ' Paquet bientôt expiré — pensez à le renouveler.' : '';
       setMessage(
         (aEnvoyer.length === 1
           ? '1 constat envoyé au serveur.'
-          : `${aEnvoyer.length} constats envoyés au serveur.`) + alerte,
+          : `${aEnvoyer.length} constats envoyés au serveur.`) +
+          bilanPhotos(photos) +
+          alerte,
       );
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Envoi impossible — les constats restent sur l’appareil.';
@@ -828,7 +925,12 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
     },
     file: {
       titre: 'Envois',
-      sous: pending > 0 ? `${pending} à synchroniser` : 'Tout est à jour',
+      sous:
+        pending > 0
+          ? `${pending} à synchroniser`
+          : photosEnAttente > 0
+            ? `${photosEnAttente} photo${photosEnAttente > 1 ? 's' : ''} à envoyer`
+            : 'Tout est à jour',
     },
     ots: { titre: 'Fiche d’un bien', sous: 'Recherche par code ou RFID' },
     compte: { titre: 'Mon compte', sous: moi?.identifiant ?? '' },
@@ -966,6 +1068,18 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
             </span>
             <span>{message}</span>
           </p>
+        )}
+        {connecte && (
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+            aria-hidden="true"
+            tabIndex={-1}
+            onChange={(e) => void photoPrise(e.target.files?.[0])}
+          />
         )}
 
         {!connecte && (
@@ -1477,9 +1591,28 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
                   </div>
                 </div>
 
+                {dernierConstat && (
+                  <div className="dernier-compte">
+                    <ApercuPhoto constat={dernierConstat} />
+                    <span className="dernier-compte-texte">
+                      <small>Dernier bien compté</small>
+                      <strong>{dernierConstat.identifiantEtiquetteScanne ?? 'Sans code'}</strong>
+                    </span>
+                    {dernierConstat.sync !== 'sent' && (
+                      <button
+                        type="button"
+                        className="bouton-photo"
+                        onClick={() => prendrePhoto(dernierConstat.id)}
+                      >
+                        <span aria-hidden>📷</span> {dernierConstat.photoId ? 'Changer' : 'Photo'}
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {modeScan === 'camera' && (
                   <CameraScan
-                    actif={vue === 'scan' && modeScan === 'camera' && pretACompter}
+                    actif={vue === 'scan' && modeScan === 'camera' && pretACompter && !prisePhoto}
                     onCode={(code) => void enregistrerScanRef.current(code)}
                     onInfo={(msg) => setMessage(msg)}
                     onErreur={(msg) => {
@@ -1578,14 +1711,16 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
                   </div>
                 )}
 
-                {pending > 0 && (
+                {(pending > 0 || photosEnAttente > 0) && (
                   <button
                     type="button"
                     className="plein"
                     disabled={!enLigne || chargement}
                     onClick={() => void synchroniser()}
                   >
-                    Envoyer {pending} constat{pending > 1 ? 's' : ''}
+                    {pending > 0
+                      ? `Envoyer ${pending} constat${pending > 1 ? 's' : ''}`
+                      : `Envoyer ${photosEnAttente} photo${photosEnAttente > 1 ? 's' : ''}`}
                   </button>
                 )}
               </>
@@ -1595,14 +1730,16 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
 
         {connecte && vue === 'file' && (
           <>
-            {pending > 0 && (
+            {(pending > 0 || photosEnAttente > 0) && (
               <button
                 type="button"
                 className="plein"
                 disabled={!enLigne || chargement || !pretACompter}
                 onClick={() => void synchroniser()}
               >
-                Envoyer {pending} en attente
+                {pending > 0
+                  ? `Envoyer ${pending} en attente`
+                  : `Envoyer ${photosEnAttente} photo${photosEnAttente > 1 ? 's' : ''}`}
               </button>
             )}
             <div className="resume-envois">
@@ -1617,16 +1754,43 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
             </div>
             <ul className="liste">
               {constats.map((c) => (
-                <li key={c.id}>
-                  <span className={`liste-puce${c.sync === 'pending' ? ' attente' : ''}`} aria-hidden>
-                    <svg viewBox="0 0 24 24" width="18" height="18">
-                      <rect x="6" y="6" width="12" height="12" rx="2" />
-                      <path d="M9 3h6M9 21h6" />
-                    </svg>
-                  </span>
+                <li key={c.id} className={c.photoMiniature ? 'avec-photo' : undefined}>
+                  {c.photoMiniature ? (
+                    <ApercuPhoto constat={c} />
+                  ) : (
+                    <span className={`liste-puce${c.sync === 'pending' ? ' attente' : ''}`} aria-hidden>
+                      <svg viewBox="0 0 24 24" width="18" height="18">
+                        <rect x="6" y="6" width="12" height="12" rx="2" />
+                        <path d="M9 3h6M9 21h6" />
+                      </svg>
+                    </span>
+                  )}
                   <span className="liste-corps">
                     <strong>{c.identifiantEtiquetteScanne ?? 'Sans code'}</strong>
-                    <small>{c.observation}</small>
+                    <small>
+                      {c.observation}
+                      {photoAEnvoyer(c)
+                        ? ' · photo à envoyer'
+                        : c.photoEtat === 'REFUSEE'
+                          ? ' · photo refusée'
+                          : ''}
+                    </small>
+                    {c.sync !== 'sent' && (
+                      <span className="liste-actions">
+                        <button
+                          type="button"
+                          className="bouton-photo petit"
+                          onClick={() => prendrePhoto(c.id)}
+                        >
+                          <span aria-hidden>📷</span> {c.photoId ? 'Changer la photo' : 'Photo'}
+                        </button>
+                        {c.photoId && (
+                          <button type="button" className="lien" onClick={() => void enleverPhoto(c.id)}>
+                            Retirer
+                          </button>
+                        )}
+                      </span>
+                    )}
                   </span>
                   <span className={c.sync === 'pending' ? 'statut attente' : 'statut sync'}>
                     {c.sync === 'pending' ? 'À envoyer' : 'Envoyé'}
@@ -1699,14 +1863,20 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
                 type="button"
                 className={actif ? 'actif' : ''}
                 aria-current={actif ? 'page' : undefined}
-                aria-label={o.cle === 'file' && pending > 0 ? `Envois, ${pending} en attente` : o.libelle}
+                aria-label={
+                  o.cle === 'file' && pending + photosEnAttente > 0
+                    ? `Envois, ${pending + photosEnAttente} en attente`
+                    : o.libelle
+                }
                 onClick={() => naviguer(o.cle)}
               >
                 <svg viewBox="0 0 24 24" aria-hidden>
                   <path d={o.trace} />
                 </svg>
-                {o.cle === 'file' && pending > 0 && (
-                  <span className="nav-badge">{pending > 9 ? '9+' : pending}</span>
+                {o.cle === 'file' && pending + photosEnAttente > 0 && (
+                  <span className="nav-badge">
+                    {pending + photosEnAttente > 9 ? '9+' : pending + photosEnAttente}
+                  </span>
                 )}
               </button>
             );
@@ -1714,5 +1884,16 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
         </nav>
       )}
     </div>
+  );
+}
+
+/** Aperçu de la photo d'un constat (ou une icône d'appareil photo s'il n'y en a pas). */
+function ApercuPhoto({ constat }: { constat: ConstatLocal }) {
+  return constat.photoMiniature ? (
+    <img className="photo-miniature" src={constat.photoMiniature} alt="Photo du bien" />
+  ) : (
+    <span className="photo-miniature vide" aria-hidden>
+      📷
+    </span>
   );
 }

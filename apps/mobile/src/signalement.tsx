@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { CameraScan } from './camera-scan.js';
 import { jetonDepuisTexte } from './lien-signalement.js';
+import { reduirePhoto } from './photo.js';
 import { estModeStandalone, obtenirInviteInstallation, surInstallationDisponible } from './pwa.js';
 
 /**
@@ -84,22 +85,6 @@ async function chargerCible(jeton: string): Promise<Cible> {
   const c = (await r.json()) as Omit<Cible, 'jeton'>;
   localStorage.setItem(CLE_ORGANISATION, JSON.stringify({ jeton: c.organisationJeton, nom: c.organisation }));
   return { ...c, jeton };
-}
-
-/** Réduit la photo (1600 px, JPEG) : envoi rapide même avec un réseau faible. */
-async function reduirePhoto(fichier: File): Promise<Blob> {
-  try {
-    const image = await createImageBitmap(fichier);
-    const echelle = Math.min(1, 1600 / Math.max(image.width, image.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(image.width * echelle);
-    canvas.height = Math.round(image.height * echelle);
-    canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/jpeg', 0.82));
-    return blob ?? fichier;
-  } catch {
-    return fichier;
-  }
 }
 
 /** Clé d'un lien de signalement présent dans l'adresse (/signaler/<clé>). */

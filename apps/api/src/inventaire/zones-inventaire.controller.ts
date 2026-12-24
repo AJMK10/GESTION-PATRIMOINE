@@ -117,6 +117,7 @@ function lot(corps: unknown): LotSynchronisation {
           ? { identifiantEtiquetteScanne: c['identifiantEtiquetteScanne'] }
           : {}),
         ...(typeof c['observation'] === 'string' ? { observation: c['observation'] } : {}),
+        ...(Array.isArray(c['photoIds']) ? { photoIds: photosAnnoncees(c['photoIds']) } : {}),
       };
     }),
     ...(typeof corps['numeroComptage'] === 'number' ? { numeroComptage: corps['numeroComptage'] } : {}),
@@ -138,4 +139,10 @@ function lot(corps: unknown): LotSynchronisation {
         }
       : {}),
   };
+}
+
+/** Photos annoncées par un constat : identifiants choisis par le téléphone, trois au plus. */
+function photosAnnoncees(valeur: unknown[]): string[] {
+  if (valeur.length > 3) throw new ErreurMetier('REQUETE_INVALIDE', 'Trois photos au plus par constat.');
+  return [...new Set(valeur.map((v) => uuid(v, 'constat.photoIds')))];
 }

@@ -7,6 +7,7 @@ import type {
   CampagneInventaire,
   CreationCampagneInventaire,
   CreationZoneInventaire,
+  Document,
   ElementInstantane,
   GenerationZones,
   Localisation,
@@ -26,6 +27,7 @@ import type { PoolClient } from 'pg';
 
 import { type ContexteTrace, JournalService } from '../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
+import { DocumentsService } from '../socle/documents/documents.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
 import { estEnValidationSimple } from '../socle/validation-simple.js';
 import { jour } from '../socle/jour.js';
@@ -38,6 +40,7 @@ export class CampagnesService {
     @Inject(BaseDeDonnees) private readonly base: BaseDeDonnees,
     @Inject(JournalService) private readonly journal: JournalService,
     @Inject(NumerotationService) private readonly numeros: NumerotationService,
+    @Inject(DocumentsService) private readonly documents: DocumentsService,
   ) {}
 
   async lister(
@@ -1104,6 +1107,7 @@ export class CampagnesService {
       horodatage: string;
       recuLe?: string;
       agentId: string;
+      photoIds: string[];
       statutTraitement: 'ACCEPTE';
     }[];
     page: number;
@@ -1135,9 +1139,13 @@ export class CampagnesService {
         horodatage_constat: Date;
         recu_le: Date | null;
         inventoriste_id: string;
+        photo_ids: string[] | null;
       }>(
         `SELECT c.id, c.zone_id, z.code AS zone_code, c.localisation_id, c.numero_passage,
-                c.bien_id, c.code_scanne, c.observation, c.horodatage_constat, c.recu_le, c.inventoriste_id
+                c.bien_id, c.code_scanne, c.observation, c.horodatage_constat, c.recu_le, c.inventoriste_id,
+                -- Seules les photos déjà arrivées (le téléphone les envoie juste après le constat).
+                ARRAY(SELECT d.id FROM document.document d
+                      WHERE d.id = ANY (c.photos) AND d.supprime_le IS NULL) AS photo_ids
          FROM inventaire.constat c
          LEFT JOIN inventaire.zone z ON z.id = c.zone_id
          WHERE ${where}
@@ -1158,6 +1166,7 @@ export class CampagnesService {
           horodatage: r.horodatage_constat.toISOString(),
           ...(r.recu_le ? { recuLe: r.recu_le.toISOString() } : {}),
           agentId: r.inventoriste_id,
+          photoIds: r.photo_ids ?? [],
           statutTraitement: 'ACCEPTE' as const,
         })),
         page,
@@ -1279,6 +1288,60 @@ export class CampagnesService {
         };
       });
       return { donnees, page, taille, total: Number(total.rows[0]!.n) };
+    });
+  }
+
+  /**
+   * Photo prise pendant le comptage (US-073, US-074). Le constat l'annonce dans photoIds ; le
+   * téléphone envoie ensuite le fichier. Elle est rangée avec le bien (preuve de son état le jour
+   * de l'inventaire) ; pour un bien trouvé hors fichier, avec le constat.
+   */
+  async deposerPhotoConstat(
+    entiteId: string,
+    utilisateurId: string,
+    constatId: string,
+    photoId: string,
+    photo: { fichier: Buffer; typeMime: string },
+    contexte: ContexteTrace,
+  ): Promise<{ document: Document; deja: boolean }> {
+    return this.base.avecEntites([entiteId], async (client) => {
+      const r = await client.query<{
+        bien_id: string | null;
+        photos: string[];
+        inventoriste_id: string;
+        horodatage_constat: Date;
+        campagne: string | null;
+      }>(
+        `SELECT c.bien_id, c.photos, c.inventoriste_id, c.horodatage_constat, ca.libelle AS campagne
+         FROM inventaire.constat c
+         JOIN inventaire.campagne ca ON ca.id = c.campagne_id
+         WHERE c.entite_id = $1 AND c.id = $2 AND NOT c.est_annulation
+         LIMIT 1`,
+        [entiteId, constatId],
+      );
+      const constat = r.rows[0];
+      if (!constat) throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Constat introuvable.');
+      if (constat.inventoriste_id !== utilisateurId) {
+        throw new ErreurMetier('ACCES_REFUSE', 'Seul l’agent qui a compté ce bien peut joindre sa photo.');
+      }
+      if (!(constat.photos ?? []).includes(photoId)) {
+        throw new ErreurMetier('REQUETE_INVALIDE', 'Cette photo n’est pas annoncée par le constat.');
+      }
+      const date = constat.horodatage_constat.toLocaleDateString('fr-FR', { timeZone: 'Africa/Abidjan' });
+      return this.documents.enregistrerPhotoTerrain(
+        client,
+        entiteId,
+        utilisateurId,
+        {
+          id: photoId,
+          objetType: constat.bien_id ? 'BIEN' : 'CONSTAT',
+          objetId: constat.bien_id ?? constatId,
+          titre: `Photo d’inventaire du ${date}${constat.campagne ? ` (${constat.campagne})` : ''}`,
+          fichier: photo.fichier,
+          typeMime: photo.typeMime,
+        },
+        contexte,
+      );
     });
   }
 
@@ -1435,8 +1498,8 @@ export class CampagnesService {
           `INSERT INTO inventaire.constat
              (id, horodatage_constat, entite_id, campagne_id, zone_id, comptage_zone_id, numero_passage,
               bien_id, code_scanne, mode_identification, localisation_id, observation,
-              inventoriste_id, terminal_id, lot_synchronisation_id, fiche_provisoire_id, cree_par)
-           VALUES ($1,$2::timestamptz,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$13)`,
+              inventoriste_id, terminal_id, lot_synchronisation_id, fiche_provisoire_id, photos, cree_par)
+           VALUES ($1,$2::timestamptz,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::uuid[],$13)`,
           [
             c.id,
             horodatage,
@@ -1454,6 +1517,7 @@ export class CampagnesService {
             lot.terminalId,
             lotRowId,
             ficheProvisoireId,
+            c.photoIds ?? [],
           ],
         );
         acceptes += 1;

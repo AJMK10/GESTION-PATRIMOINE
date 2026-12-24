@@ -11734,3 +11734,59 @@ td > .bouton svg {
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* Photo prise pendant le comptage (campagne d'inventaire) */
+.tableau td .photo-constat-bouton {
+  width: auto;
+  cursor: zoom-in;
+  border-radius: 6px;
+}
+.photo-constat-bouton:focus-visible {
+  outline: 2px solid var(--sigp-primary);
+  outline-offset: 2px;
+}
+.photo-constat-aucune {
+  color: var(--sigp-muted);
+}
+.photo-agrandie {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  background: rgb(15 23 42 / 80%);
+  cursor: zoom-out;
+}
+.photo-agrandie figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: min(960px, 100%);
+  max-height: 100%;
+  cursor: default;
+}
+.photo-agrandie-image {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100vh - 7rem);
+  object-fit: contain;
+  border-radius: 10px;
+  background: #fff;
+}
+span.photo-agrandie-image {
+  width: min(480px, 80vw);
+  height: 320px;
+}
+.photo-agrandie figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  color: #fff;
+}
+.photo-agrandie figcaption code {
+  color: #fff;
+}

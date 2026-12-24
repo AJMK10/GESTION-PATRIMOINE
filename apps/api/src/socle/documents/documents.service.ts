@@ -317,6 +317,84 @@ export class DocumentsService {
     });
   }
 
+  /**
+   * Photo prise sur le terrain (comptage d'inventaire). Son identifiant est choisi par le téléphone :
+   * un nouvel envoi de la même photo rend le document déjà enregistré, sans doublon. Elle ne compte
+   * pas dans la limite des 10 photos d'un bien : c'est une preuve datée, le terrain ne peut pas la
+   * reprendre plus tard.
+   */
+  async enregistrerPhotoTerrain(
+    client: PoolClient,
+    entiteId: string,
+    utilisateurId: string,
+    photo: {
+      id: string;
+      objetType: string;
+      objetId: string;
+      titre: string;
+      fichier: Buffer;
+      typeMime: string;
+    },
+    contexte: ContexteTrace,
+  ): Promise<{ document: Document; deja: boolean }> {
+    const existant = await client.query(`SELECT 1 FROM document.document WHERE entite_id = $1 AND id = $2`, [
+      entiteId,
+      photo.id,
+    ]);
+    if (existant.rows[0]) return { document: await this.vue(client, entiteId, photo.id), deja: true };
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(photo.typeMime)) {
+      throw new ErreurMetier('FICHIER_REFUSE', 'La photo doit être une image JPEG, PNG ou WebP.');
+    }
+    if (photo.fichier.length === 0 || photo.fichier.length > MAX_OCTETS) {
+      throw new ErreurMetier('FICHIER_REFUSE', 'Photo absente ou trop volumineuse (max 20 Mo).');
+    }
+    if (!mimeCoherent(photo.typeMime, photo.fichier)) {
+      throw new ErreurMetier('FICHIER_REFUSE', 'Le fichier envoyé n’est pas une image.');
+    }
+    const typeId = await this.resoudreTypeDocument(client, 'PHOTO', utilisateurId);
+    const extension =
+      photo.typeMime === 'image/png' ? 'png' : photo.typeMime === 'image/webp' ? 'webp' : 'jpg';
+    const cle = `documents/${entiteId}/${photo.id}/v1`;
+    await ecrireFichier(cle, photo.fichier, photo.typeMime);
+    await client.query(
+      `INSERT INTO document.document
+         (id, entite_id, titre, type_document_id, origine, objet_type, objet_id, confidentialite,
+          date_document, cree_par, version)
+       VALUES ($1,$2,$3,$4,'PHOTO_TERRAIN',$5,$6,'INTERNE',current_date,$7,1)`,
+      [photo.id, entiteId, photo.titre.slice(0, 200), typeId, photo.objetType, photo.objetId, utilisateurId],
+    );
+    const bypassAntivirus =
+      process.env['SIGP_ANTIVIRUS_BYPASS'] === '1' && process.env['NODE_ENV'] !== 'production';
+    await client.query(
+      `INSERT INTO document.version_document
+         (entite_id, document_id, numero_version, cle_stockage, nom_fichier, type_mime,
+          taille_octets, empreinte_sha256, analyse_antivirus, cree_par)
+       VALUES ($1,$2,1,$3,$4,$5,$6,$7,$8,$9)`,
+      [
+        entiteId,
+        photo.id,
+        cle,
+        `photo-inventaire.${extension}`,
+        photo.typeMime,
+        photo.fichier.length,
+        createHash('sha256').update(photo.fichier).digest('hex'),
+        bypassAntivirus ? 'SAIN' : 'EN_ATTENTE',
+        utilisateurId,
+      ],
+    );
+    const document = await this.vue(client, entiteId, photo.id);
+    await this.journal.insererCreation(
+      client,
+      entiteId,
+      utilisateurId,
+      'document',
+      photo.id,
+      document,
+      contexte,
+    );
+    return { document, deja: false };
+  }
+
   async lienTelechargement(entiteId: string, id: string): Promise<LienTelechargement> {
     await this.lire(entiteId, id);
     const expireUnix = Math.floor(Date.now() / 1000) + TTL_TELECHARGEMENT_SEC;
