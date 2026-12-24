@@ -15,6 +15,7 @@ import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { MoteurEcritures } from '../socle/comptabilite/moteur-ecritures.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
 import { jour } from '../socle/jour.js';
+import { dotationDegressive } from './degressif.js';
 
 /** Traitements de dotation (US-053 T1). */
 @Injectable()
@@ -193,6 +194,12 @@ export class TraitementsDotationService {
           [entiteId, typePlan, dateFin],
         );
 
+        const ex = await client.query<{ debut: string; fin: string }>(
+          `SELECT date_debut::text AS debut, date_fin::text AS fin FROM comptabilite.exercice WHERE id = $1`,
+          [pivot.exercice_id],
+        );
+        const exercice = ex.rows[0]!;
+
         let total = 0;
         const biensTraites = new Set<string>();
         const statutLigne = demande.mode === 'SIMULATION' ? 'SIMULEE' : 'CALCULEE';
@@ -217,7 +224,8 @@ export class TraitementsDotationService {
             const residuelle = Number(plan.valeur_residuelle);
             const restant = Math.max(0, base - residuelle - cumulDebut);
             if (restant <= 0) continue;
-            let dotationBrute = base / plan.duree_mois;
+            const dotationBrute = base / plan.duree_mois;
+            let dotationDegressif: number | null = null;
             if (plan.methode === 'DEGRESSIF') {
               let coeff = Number(plan.coefficient_degressif ?? 0);
               if (!(coeff > 0)) {
@@ -232,11 +240,30 @@ export class TraitementsDotationService {
                 );
                 coeff = Number(c.rows[0]?.coefficient ?? (annees <= 3 ? 1.5 : annees <= 5 ? 2 : 2.5));
               }
-              const tauxAnnuel = Math.min(1, (1 / Math.max(1, Math.ceil(plan.duree_mois / 12))) * coeff);
-              const vncCourante = Math.max(0, base - residuelle - cumulDebut);
-              dotationBrute = (vncCourante * tauxAnnuel) / 12;
+              // Annuité fixe dans l'exercice, passage au linéaire, bien soldé en fin de plan.
+              const dansExercice = await client.query<{ cumul: string }>(
+                `SELECT coalesce(sum(dotation),0)::text AS cumul
+                 FROM comptabilite.ligne_amortissement
+                 WHERE plan_id = $1 AND type_ligne = 'DOTATION'
+                   AND statut IN ('CALCULEE','COMPTABILISEE','SIMULEE')
+                   AND date_fin_periode >= $2::date AND date_fin_periode < $3::date`,
+                [plan.id, exercice.debut, perFin],
+              );
+              const dejaDansExercice = Number(dansExercice.rows[0]?.cumul ?? 0);
+              dotationDegressif = dotationDegressive({
+                amortissable: base - residuelle,
+                dureeMois: plan.duree_mois,
+                coefficient: coeff,
+                dateDebutPlan: plan.date_debut.toISOString().slice(0, 10),
+                debutExercice: exercice.debut,
+                finExercice: exercice.fin,
+                debutPeriode: perDebut,
+                finPeriode: perFin,
+                cumulAvantExercice: cumulDebut - dejaDansExercice,
+                dejaDansExercice,
+              });
             }
-            const dotation = Math.min(restant, Math.round(dotationBrute * 100) / 100);
+            const dotation = Math.min(restant, dotationDegressif ?? Math.round(dotationBrute * 100) / 100);
             if (dotation <= 0) continue;
             const cumulFin = cumulDebut + dotation;
             const vncFin = Math.max(0, base - residuelle - cumulFin);

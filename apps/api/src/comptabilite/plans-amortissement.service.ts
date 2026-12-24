@@ -13,6 +13,7 @@ import type { PoolClient } from 'pg';
 
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { cumulAvantReprise } from './cumul-reprise.js';
+import { echeancierDegressif } from './degressif.js';
 import { jour } from '../socle/jour.js';
 
 const PLAN_SIMULE = '00000000-0000-0000-0000-000000000099';
@@ -309,16 +310,29 @@ export class PlansAmortissementService {
           coeff = Number(c.rows[0]?.coefficient ?? (annees <= 3 ? 1.5 : annees <= 5 ? 2 : 2.5));
         }
         coeffUtilise = coeff ?? undefined;
-        const tauxAnnuelDeg = Math.min(1, (1 / annees) * (coeff ?? 1));
         const mensuelleLin = Math.round((amortissable / duree) * 100) / 100;
-        for (let i = 0; i < duree; i++) {
+        if (methode === 'DEGRESSIF') {
+          // Exercices civils (cas général OHADA) : annuité fixe par exercice, passage au linéaire.
+          for (const m of echeancierDegressif(amortissable, duree, coeff ?? 1, dateDebut)) {
+            lignes.push({
+              planId: PLAN_SIMULE,
+              dateDebut: m.debut,
+              dateFin: m.fin,
+              dotation: m.dotation.toFixed(2),
+              cumul: m.cumul.toFixed(2),
+              vnc: (Math.round((amortissable - m.cumul + residuelle) * 100) / 100).toFixed(2),
+              statut: 'PREVISIONNELLE',
+              type: 'DOTATION',
+              exercice: m.debut.slice(0, 4),
+              devise: 'XOF',
+            });
+          }
+        }
+        for (let i = 0; methode !== 'DEGRESSIF' && i < duree; i++) {
           const debut = ajouterMoisCalendaire(dateDebut, i);
           const fin = ajouterMoisCalendaire(dateDebut, i + 1, true);
           const restant = Math.max(0, amortissable - cumul);
-          let dotation =
-            methode === 'DEGRESSIF'
-              ? Math.round((((amortissable - cumul) * tauxAnnuelDeg) / 12) * 100) / 100
-              : mensuelleLin;
+          let dotation = mensuelleLin;
           if (i === duree - 1 || dotation > restant) dotation = Math.round(restant * 100) / 100;
           cumul = Math.round((cumul + dotation) * 100) / 100;
           const vnc = Math.round((amortissable - cumul + residuelle) * 100) / 100;

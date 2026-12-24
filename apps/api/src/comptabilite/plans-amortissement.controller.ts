@@ -95,6 +95,12 @@ function demandeSimulation(corps: unknown): DemandeSimulationPlan {
         ? { valeurResiduelle: parametres['valeurResiduelle'] }
         : {}),
       ...(typeof parametres['dateDebut'] === 'string' ? { dateDebut: parametres['dateDebut'] } : {}),
+      // Coefficient dégressif choisi pour la simulation (sinon celui du plan ou de la table).
+      ...(typeof parametres['coefficientDegressif'] === 'string' &&
+      /^\d{1,2}(\.\d{1,4})?$/.test(parametres['coefficientDegressif']) &&
+      Number(parametres['coefficientDegressif']) > 0
+        ? { coefficientDegressif: parametres['coefficientDegressif'] }
+        : {}),
     };
   }
   return out;
