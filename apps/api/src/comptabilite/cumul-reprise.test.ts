@@ -40,8 +40,8 @@ describe('cumulAvantReprise', () => {
       dateDebut: '2024-01-01',
       premiereDotation,
     });
-    expect(cumul).toBeGreaterThan(400_000);
-    expect(cumul).toBeLessThan(1_000_000);
+    // 2024 : 400 000 ; 2025 : 600 000 × 40 % = 240 000.
+    expect(cumul).toBe(640_000);
   });
 
   it('ignore les biens non amortissables', () => {

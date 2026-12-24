@@ -250,17 +250,28 @@ export class TraitementsDotationService {
                 [plan.id, exercice.debut, perFin],
               );
               const dejaDansExercice = Number(dansExercice.rows[0]?.cumul ?? 0);
+              // Rang de l'exercice compté sur les exercices enregistrés, s'ils remontent jusqu'à
+              // la mise en service (exercices de durée inégale) ; sinon, déduit des dates.
+              const dateDebutPlan = plan.date_debut.toISOString().slice(0, 10);
+              const rangs = await client.query<{ rang: number; couvre: boolean }>(
+                `SELECT count(*)::int AS rang, bool_or(date_debut <= $2::date) AS couvre
+                 FROM comptabilite.exercice
+                 WHERE entite_id = $1 AND date_fin >= $2::date AND date_debut <= $3::date`,
+                [entiteId, dateDebutPlan, exercice.debut],
+              );
+              const rangConnu = rangs.rows[0]?.couvre ? rangs.rows[0].rang : undefined;
               dotationDegressif = dotationDegressive({
                 amortissable: base - residuelle,
                 dureeMois: plan.duree_mois,
                 coefficient: coeff,
-                dateDebutPlan: plan.date_debut.toISOString().slice(0, 10),
+                dateDebutPlan,
                 debutExercice: exercice.debut,
                 finExercice: exercice.fin,
                 debutPeriode: perDebut,
                 finPeriode: perFin,
                 cumulAvantExercice: cumulDebut - dejaDansExercice,
                 dejaDansExercice,
+                ...(rangConnu ? { rang: rangConnu } : {}),
               });
             }
             const dotation = Math.min(restant, dotationDegressif ?? Math.round(dotationBrute * 100) / 100);

@@ -1,3 +1,5 @@
+import { echeancierDegressif } from './degressif.js';
+
 export interface RepriseAmortissement {
   base: number;
   dureeMois: number;
@@ -24,12 +26,16 @@ export function cumulAvantReprise(r: RepriseAmortissement): number {
   const mois = moisEcoules(r.dateDebut, r.premiereDotation);
   // Durée entièrement courue : le bien est totalement amorti, sans reste d'arrondi.
   if (mois >= r.dureeMois) return r.base;
-  const annees = Math.max(1, Math.ceil(r.dureeMois / 12));
-  const tauxDegressif = Math.min(1, (1 / annees) * (r.coefficient ?? 1));
+  if (r.methode === 'DEGRESSIF') {
+    // Même échéancier que les traitements : annuité par exercice civil, passage au linéaire.
+    const avant = echeancierDegressif(r.base, r.dureeMois, r.coefficient ?? 1, r.dateDebut).filter(
+      (l) => l.debut < r.premiereDotation,
+    );
+    return avant.at(-1)?.cumul ?? 0;
+  }
   let cumul = 0;
   for (let i = 0; i < mois; i++) {
-    const brute = r.methode === 'DEGRESSIF' ? ((r.base - cumul) * tauxDegressif) / 12 : r.base / r.dureeMois;
-    const dotation = Math.min(r.base - cumul, Math.round(brute * 100) / 100);
+    const dotation = Math.min(r.base - cumul, Math.round((r.base / r.dureeMois) * 100) / 100);
     cumul = Math.round((cumul + dotation) * 100) / 100;
   }
   return cumul;

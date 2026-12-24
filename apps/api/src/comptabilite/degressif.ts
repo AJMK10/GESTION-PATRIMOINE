@@ -5,7 +5,8 @@
  * - Annuité calculée une fois par exercice : valeur restante au début de l'exercice × taux.
  * - Dès que l'annuité linéaire (valeur restante ÷ années restantes, exercice en cours compris)
  *   est plus forte, on la retient : c'est le passage au linéaire.
- * - Premier exercice au prorata des mois, le mois de mise en service compté en entier.
+ * - Premier exercice au prorata des mois, le mois de mise en service compté en entier ; un
+ *   exercice plus long ou plus court que 12 mois reçoit une annuité à proportion de sa durée.
  * - Le plan se termine à la fin du N-ième exercice (N = nombre d'années) : la dernière annuité
  *   solde la valeur restante, le bien est totalement amorti.
  * - L'annuité est répartie à parts égales sur les mois de l'exercice ; le dernier mois absorbe les
@@ -37,6 +38,11 @@ export interface SituationDegressive {
   cumulAvantExercice: number;
   /** Déjà amorti dans l'exercice, avant cette période. */
   dejaDansExercice: number;
+  /**
+   * Rang de l'exercice dans le plan (1 = celui de la mise en service), quand les exercices sont
+   * connus ; sinon il est déduit des dates, en supposant des exercices de même durée.
+   */
+  rang?: number;
 }
 
 export function nombreAnnees(dureeMois: number): number {
@@ -61,7 +67,7 @@ export function annuiteDegressive(
   const longueurEx = finEx - debutEx + 1;
   const debutPlan = mois(s.dateDebutPlan);
   // Rang de l'exercice : les exercices ont la longueur de l'exercice courant (12 mois en général).
-  const rang = debutPlan >= debutEx ? 1 : Math.floor((debutEx - debutPlan - 1) / longueurEx) + 2;
+  const rang = s.rang ?? (debutPlan >= debutEx ? 1 : Math.floor((debutEx - debutPlan - 1) / longueurEx) + 2);
   const premierMois = Math.max(debutEx, debutPlan);
   const moisDansExercice = Math.max(0, finEx - premierMois + 1);
   const vncDebut = Math.max(0, s.amortissable - s.cumulAvantExercice);
@@ -70,7 +76,9 @@ export function annuiteDegressive(
   const parDegressif = vncDebut * tauxDegressif(s.dureeMois, s.coefficient);
   const parLineaire = vncDebut / (n - rang + 1);
   let annuite = Math.max(parDegressif, parLineaire);
-  if (rang === 1) annuite = (annuite * moisDansExercice) / longueurEx;
+  // Annuité au prorata de la durée réelle d'amortissement dans l'exercice, rapportée à 12 mois :
+  // 9/12 la première année pour un bien du 15 avril, 18/12 pour un exercice de 18 mois.
+  annuite = (annuite * moisDansExercice) / 12;
   return { annuite: arrondi(Math.min(annuite, vncDebut)), rang, moisDansExercice };
 }
 

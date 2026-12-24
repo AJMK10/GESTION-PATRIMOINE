@@ -64,4 +64,32 @@ describe('amortissement dégressif', () => {
     });
     expect(d).toBe(120_000);
   });
+
+  it('premier exercice de 18 mois : annuité × 18/12', () => {
+    // Exercice du 1er juillet 2026 au 31 décembre 2027, bien mis en service le 1er juillet 2026.
+    const base = {
+      amortissable: 10_000_000,
+      dureeMois: 60,
+      coefficient: 2,
+      dateDebutPlan: '2026-07-01',
+      debutExercice: '2026-07-01',
+      finExercice: '2027-12-31',
+      cumulAvantExercice: 0,
+    };
+    const premierMois = dotationDegressive({
+      ...base,
+      debutPeriode: '2026-07-01',
+      finPeriode: '2026-07-31',
+      dejaDansExercice: 0,
+    });
+    // Annuité 4 000 000 × 18/12 = 6 000 000, soit 333 333,33 par mois.
+    expect(premierMois).toBe(333_333.33);
+    const dernierMois = dotationDegressive({
+      ...base,
+      debutPeriode: '2027-12-01',
+      finPeriode: '2027-12-31',
+      dejaDansExercice: 5_666_666.61,
+    });
+    expect(dernierMois).toBe(333_333.39);
+  });
 });
