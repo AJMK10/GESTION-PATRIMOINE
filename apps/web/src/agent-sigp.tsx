@@ -100,6 +100,7 @@ const dateHeure = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : 'Jamais';
 const SANTE_DISQUE: Record<string, string> = { healthy: 'Bon', warning: 'Fatigué', unhealthy: 'Défaillant' };
 const santeDisque = (s: string | null) => (s ? (SANTE_DISQUE[s.toLowerCase()] ?? s) : null);
+const nb = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
 const go = (n: number | null) => (n == null ? '—' : `${n.toLocaleString('fr-FR')} Go`);
 
 function erreur(e: unknown, defaut: string) {
@@ -666,8 +667,8 @@ export function AgentSigp({
                             d.type,
                             go(d.tailleGo),
                             santeDisque(d.sante),
-                            d.usurePourcent != null ? `usure ${d.usurePourcent} %` : null,
-                            d.temperatureC != null ? `${d.temperatureC} °C` : null,
+                            d.usurePourcent != null ? `usure ${nb(d.usurePourcent)} %` : null,
+                            d.temperatureC != null ? `${nb(d.temperatureC)} °C` : null,
                           ]
                             .filter(Boolean)
                             .join(' · ')}
@@ -703,7 +704,7 @@ export function AgentSigp({
                     {detail.sante.temperatureC != null && (
                       <tr>
                         <th>Température</th>
-                        <td>{detail.sante.temperatureC} °C</td>
+                        <td>{nb(detail.sante.temperatureC)} °C</td>
                       </tr>
                     )}
                     <tr>
