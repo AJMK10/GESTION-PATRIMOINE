@@ -9358,8 +9358,9 @@ button.offre-pastille:hover {
 }
 
 .fiche-actions .picto {
-  width: 1.75rem;
-  height: 1.75rem;
+  width: 2.1rem;
+  height: 2.1rem;
+  padding: 0.45rem;
   margin-bottom: 0.35rem;
 }
 
@@ -12277,4 +12278,41 @@ span.photo-agrandie-image {
 .trait {
   flex-shrink: 0;
   vertical-align: -0.125em;
+}
+
+/* Agent SIGP : reprendre le relevé dans la description du bien. */
+.agent-sigp-description {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.agent-sigp-description small {
+  flex: 1 1 18rem;
+}
+
+.agent-sigp-description p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.agent-sigp-description-ok {
+  color: var(--d-vert, #1c7c54);
+  font-weight: 600;
+}
+
+.agent-sigp-description-erreur {
+  color: #c0392b;
+  font-weight: 600;
+}
+
+/* Fiche du bien : description sur toute la largeur, retours à la ligne gardés. */
+.fiche-dl-large {
+  grid-column: 1 / -1;
+}
+
+.texte-multiligne {
+  white-space: pre-line;
 }

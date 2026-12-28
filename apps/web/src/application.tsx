@@ -1331,6 +1331,7 @@ export function Application() {
               entiteId={entiteId}
               peutGerer={permissions.includes('agent-sigp:gerer')}
               peutAjouterBien={permissions.includes('piece-entree:creer')}
+              peutModifierBien={permissions.includes('bien:modifier')}
               posteInitial={filtresVue?.posteId}
             />
           ) : vue === 'passations' ? (
@@ -1411,6 +1412,9 @@ export function Application() {
               peutImprimerEtiquette={peutImprimerEtiquettes}
               peutConfirmerEtiquette={peutConfirmerEtiquettes}
               peutVoirOrdinateur={permissions.includes('agent-sigp:lire')}
+              peutCompleterDescription={
+                permissions.includes('agent-sigp:gerer') && permissions.includes('bien:modifier')
+              }
             />
           ) : vue === 'carte' && peutLireBiens ? (
             <Suspense fallback={<p className="etat">Chargement…</p>}>

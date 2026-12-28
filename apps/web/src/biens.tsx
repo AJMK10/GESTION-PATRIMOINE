@@ -83,6 +83,8 @@ interface Proprietes {
   peutConfirmerEtiquette?: boolean;
   /** Voir l'inventaire relevé par l'agent SIGP sur l'ordinateur (onglet « Ordinateur »). */
   peutVoirOrdinateur?: boolean;
+  /** Reprendre le relevé de l'agent SIGP dans la description (gérer l'agent + modifier les biens). */
+  peutCompleterDescription?: boolean;
   peutLireSubventions?: boolean;
   peutGererSubventions?: boolean;
   peutLireDetteLocative?: boolean;
@@ -173,6 +175,7 @@ export function Biens({
   peutImprimerEtiquette = false,
   peutConfirmerEtiquette = false,
   peutVoirOrdinateur = false,
+  peutCompleterDescription = false,
 }: Proprietes) {
   const [page, setPage] = useState<PageBienResume | null>(null);
   const [exportOuvert, setExportOuvert] = useState(false);
@@ -1540,7 +1543,13 @@ export function Biens({
             </div>
 
             {onglet === 'ordinateur' && posteOrdinateur && (
-              <FicheOrdinateur key={posteOrdinateur} entiteId={entiteId} posteId={posteOrdinateur} />
+              <FicheOrdinateur
+                key={posteOrdinateur}
+                entiteId={entiteId}
+                posteId={posteOrdinateur}
+                peutCompleterDescription={peutCompleterDescription}
+                onDescription={() => void rafraichirFiche(selection.id)}
+              />
             )}
 
             {onglet === 'identification' && (
@@ -1568,6 +1577,12 @@ export function Biens({
                     <dt>N° de série</dt>
                     <dd>{selection.numeroSerie ?? '—'}</dd>
                   </div>
+                  {selection.description && (
+                    <div className="fiche-dl-large">
+                      <dt>Description</dt>
+                      <dd className="texte-multiligne">{selection.description}</dd>
+                    </div>
+                  )}
                   {modeAvance && (
                     <div>
                       <dt>Domanialité</dt>

@@ -560,7 +560,37 @@ describe('Agent SIGP sur les ordinateurs', () => {
       ),
     );
     expect(enBase.rows[0]).toMatchObject({ numero_serie: SERIE_2, statut: 'EN_SERVICE' });
-    expect(enBase.rows[0]?.description).toContain('Relevé par l’agent SIGP : Ordinateur portable Dell Inc.');
+    // La fiche technique complète devient la description du bien.
+    expect(enBase.rows[0]?.description).toMatch(
+      /^Relevé par l’agent SIGP le \d{2}\/\d{2}\/\d{4} :\n- Ordinateur portable Dell Inc\./,
+    );
+    expect(enBase.rows[0]?.description).toContain('\n- Mémoire : ');
+    expect(enBase.rows[0]?.description).toContain('\n- Lecteur C: : ');
+
+    // Reprendre le relevé dans la description : droit de modifier les biens exigé, texte écrit gardé,
+    // ancien relevé remplacé (jamais en double).
+    const descriptionRefusee = await appeler(
+      `/api/v1/agent-sigp/gestion/postes/${poste.id}/description-bien`,
+      {
+        corps: {},
+      },
+    );
+    expect(descriptionRefusee.statut).toBe(403);
+    await avecAdmin((db) =>
+      db.query(`UPDATE patrimoine.bien SET description = 'Bureau du DAF.\n\n' || description WHERE id = $1`, [
+        ajout.corps.bien.id,
+      ]),
+    );
+    const completee = await appeler<{ bienId: string; description: string }>(
+      `/api/v1/agent-sigp/gestion/postes/${poste.id}/description-bien`,
+      { autorisation: `Bearer ${jetonGestionnaire}`, corps: {} },
+    );
+    expect(completee.statut, completee.texte).toBe(200);
+    expect(completee.corps.bienId).toBe(ajout.corps.bien.id);
+    expect(completee.corps.description.startsWith('Bureau du DAF.\n\nRelevé par l’agent SIGP le ')).toBe(
+      true,
+    );
+    expect(completee.corps.description.split('Relevé par l’agent SIGP').length).toBe(2);
     // Une seconde fois : refusé, la machine est déjà reliée.
     const encore = await appeler(`/api/v1/agent-sigp/gestion/postes/${poste.id}/ajout-patrimoine`, {
       autorisation: `Bearer ${jetonGestionnaire}`,

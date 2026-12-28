@@ -195,6 +195,23 @@ export class SupervisionController {
     );
   }
 
+  /** Reprend ce que l'agent a relevé dans la description du bien relié (droit bien:modifier en plus). */
+  @Post('postes/:id/description-bien')
+  @HttpCode(200)
+  @PermissionExigee('agent-sigp:gerer')
+  async completerDescriptionBien(
+    @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Param('id') id: string,
+    @Req() requete: FastifyRequest,
+  ): Promise<{ bienId: string; description: string }> {
+    return this.service.completerDescriptionBien(
+      requete.acteur!,
+      contexte.entiteIds[0]!,
+      uuid(id, 'id'),
+      contexteTrace(requete),
+    );
+  }
+
   @Post('postes/:id/hors-patrimoine')
   @HttpCode(200)
   @PermissionExigee('agent-sigp:gerer')

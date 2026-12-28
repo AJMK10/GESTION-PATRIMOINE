@@ -4,9 +4,17 @@
     {
       "version": "2026.12.28-6",
       "obligatoire": false,
-      "titre": "Des icônes plus sobres",
+      "titre": "Des icônes plus sobres et la fiche technique des ordinateurs",
       "points": [
-        "Les menus, les cartes et les boutons ont de nouvelles icônes au trait, plus nettes et dans la couleur de SIGP, sur l’ordinateur comme sur le téléphone."
+        "Les menus, les cartes et les boutons ont de nouvelles icônes au trait, plus nettes et dans la couleur de SIGP, sur l’ordinateur comme sur le téléphone.",
+        {
+          "texte": "Ordinateur suivi par l’agent SIGP : le bouton « Mettre ces informations dans la description du bien » y reprend le modèle, le numéro de série, le système, le processeur, la mémoire, les disques et la batterie. Votre texte est gardé.",
+          "permissions": ["agent-sigp:gerer"]
+        },
+        {
+          "texte": "La description d’un bien s’affiche maintenant sur sa fiche, onglet « Identification ».",
+          "permissions": ["bien:lire"]
+        }
       ]
     },
     {

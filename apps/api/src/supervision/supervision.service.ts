@@ -10,6 +10,7 @@ import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { analyserSecret, empreinteCle, genererSecret, memeEmpreinte } from '../socle/cles-api/format-cle.js';
 import { AjoutSimpleService } from '../demarrage/ajout-simple.service.js';
 import { aLaPermission, type Acteur } from '../socle/identite/acteur.js';
+import { ficheTechnique, fusionnerDescription } from './fiche-technique.js';
 import { NotificationsService } from '../socle/notifications/notifications.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
 import {
@@ -533,6 +534,8 @@ export class SupervisionService {
     if (!aLaPermission(acteur, 'piece-entree:creer', entiteId)) {
       throw new ErreurMetier('ACCES_REFUSE', 'Ajouter un bien demande le droit de créer des entrées.');
     }
+    // La fiche technique complète (état du matériel compris) devient la description du bien.
+    const fiche = ficheTechnique(await this.lirePoste(entiteId, id));
     const bien = await this.base.avecEntites([entiteId], async (client) => {
       const p = await client.query<{
         bien_id: string | null;
@@ -568,7 +571,7 @@ export class SupervisionService {
         demande,
         {
           numeroSerie: poste.numero_serie,
-          description: descriptionMachine(poste.fabricant, poste.modele, poste.materiel),
+          description: fiche,
           nomMachine: poste.nom_machine,
         },
         contexte,
@@ -597,6 +600,64 @@ export class SupervisionService {
       return cree;
     });
     return { bien, poste: await this.lirePoste(entiteId, id) };
+  }
+
+  /**
+   * Reprend dans la description du bien relié ce que l'agent a relevé (identité, système, processeur,
+   * mémoire, disques, lecteurs, batterie…). Le texte écrit par une personne est gardé ; l'ancien
+   * relevé de l'agent est remplacé. Une personne le décide : rien n'est écrit d'office.
+   */
+  async completerDescriptionBien(
+    acteur: Acteur,
+    entiteId: string,
+    id: string,
+    contexte: ContexteTrace,
+  ): Promise<{ bienId: string; description: string }> {
+    if (!aLaPermission(acteur, 'bien:modifier', entiteId)) {
+      throw new ErreurMetier(
+        'ACCES_REFUSE',
+        'Modifier la description demande le droit de modifier les biens.',
+      );
+    }
+    const detail = await this.lirePoste(entiteId, id);
+    if (!detail.bien) {
+      throw new ErreurMetier('TRANSITION_INTERDITE', 'Reliez d’abord cette machine à un bien.');
+    }
+    const fiche = ficheTechnique(detail);
+    if (!fiche) {
+      throw new ErreurMetier('TRANSITION_INTERDITE', 'L’agent n’a encore rien relevé sur cette machine.');
+    }
+    const bienId = detail.bien.id;
+    return this.base.avecEntites([entiteId], async (client) => {
+      const b = await client.query<{ description: string | null; statut: string }>(
+        `SELECT description, statut FROM patrimoine.bien WHERE id = $1 AND entite_id = $2 FOR UPDATE`,
+        [bienId, entiteId],
+      );
+      const avant = b.rows[0];
+      if (!avant) throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Bien introuvable.');
+      if (avant.statut === 'SORTI') {
+        throw new ErreurMetier('BIEN_SORTI_LECTURE_SEULE', 'Un bien sorti n’est plus modifiable.');
+      }
+      const description = fusionnerDescription(avant.description, fiche);
+      await client.query(
+        `UPDATE patrimoine.bien
+         SET description = $3, modifie_par = $4, modifie_le = now(), version = version + 1
+         WHERE id = $1 AND entite_id = $2`,
+        [bienId, entiteId, description, acteur.utilisateurId],
+      );
+      await this.journal.insererModification(
+        client,
+        entiteId,
+        acteur.utilisateurId,
+        'bien',
+        bienId,
+        { description: avant.description },
+        { description },
+        contexte,
+        'Description complétée par l’agent SIGP',
+      );
+      return { bienId, description };
+    });
   }
 
   /**
@@ -1228,29 +1289,4 @@ function SANS_DECISION_SI(bienParam: string): string {
   return ['hors_patrimoine_motif', 'hors_patrimoine_le', 'hors_patrimoine_par']
     .map((c) => `${c} = CASE WHEN ${bienParam}::uuid IS NULL THEN ${c} END`)
     .join(', ');
-}
-
-const TYPES_MACHINE: Record<string, string> = {
-  PORTABLE: 'Ordinateur portable',
-  FIXE: 'Ordinateur de bureau',
-  TOUT_EN_UN: 'Ordinateur tout-en-un',
-  SERVEUR: 'Serveur',
-  TABLETTE: 'Tablette',
-};
-
-/** Description reprise sur la fiche du bien : ce que l'agent a relevé, en clair. */
-function descriptionMachine(
-  fabricant: string | null,
-  modele: string | null,
-  m: InventaireMateriel | null,
-): string | null {
-  const morceaux = [
-    [m?.type ? TYPES_MACHINE[m.type] : null, fabricant, modele].filter(Boolean).join(' '),
-    m?.processeurs[0]?.nom ?? null,
-    m?.memoire.totaleGo ? `${Math.round(m.memoire.totaleGo)} Go de mémoire` : null,
-    ...(m?.disques ?? []).map((d) =>
-      [d.type, d.tailleGo ? `${Math.round(d.tailleGo)} Go` : null].filter(Boolean).join(' '),
-    ),
-  ].filter((x): x is string => !!x && x.trim() !== '');
-  return morceaux.length ? `Relevé par l’agent SIGP : ${morceaux.join(' · ')}`.slice(0, 1000) : null;
 }

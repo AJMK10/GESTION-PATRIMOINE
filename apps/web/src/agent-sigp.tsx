@@ -226,12 +226,15 @@ export function AgentSigp({
   entiteId,
   peutGerer,
   peutAjouterBien,
+  peutModifierBien = false,
   posteInitial,
 }: {
   entiteId: string;
   peutGerer: boolean;
   /** Droit de créer des entrées : nécessaire pour ajouter une machine aux biens. */
   peutAjouterBien: boolean;
+  /** Droit de modifier les biens : reprendre le relevé dans la description du bien. */
+  peutModifierBien?: boolean;
   /** Ouvert depuis une notification. */
   posteInitial?: string | undefined;
 }) {
@@ -944,6 +947,9 @@ export function AgentSigp({
                   <p className="muted">Laissé hors du patrimoine : {detail.horsPatrimoine.motif}</p>
                 ) : (
                   <p className="muted">Aucun bien rattaché.</p>
+                )}
+                {detail.bien && peutGerer && peutModifierBien && !detail.retire && (
+                  <CompleterDescription entiteId={entiteId} posteId={detail.id} />
                 )}
 
                 {peutGerer && !detail.retire && (
@@ -1703,7 +1709,72 @@ function DecisionPatrimoine({
 }
 
 /** Onglet « Ordinateur » de la fiche d'un bien suivi par l'agent SIGP (lecture seule). */
-export function FicheOrdinateur({ entiteId, posteId }: { entiteId: string; posteId: string }) {
+/**
+ * Reprend ce que l'agent a relevé dans la description du bien relié : une personne le décide, le
+ * texte déjà écrit est gardé et l'ancien relevé de l'agent est remplacé.
+ */
+export function CompleterDescription({
+  entiteId,
+  posteId,
+  onFait,
+}: {
+  entiteId: string;
+  posteId: string;
+  onFait?: () => void;
+}) {
+  const [enCours, setEnCours] = useState(false);
+  const [retour, setRetour] = useState<{ ok: boolean; texte: string } | null>(null);
+  async function completer() {
+    setEnCours(true);
+    setRetour(null);
+    try {
+      await appeler<{ bienId: string; description: string }>(
+        `/api/v1/agent-sigp/gestion/postes/${posteId}/description-bien`,
+        { entiteId, method: 'POST', corps: {} },
+      );
+      setRetour({ ok: true, texte: 'Description du bien mise à jour avec ces informations.' });
+      onFait?.();
+    } catch (e) {
+      setRetour({ ok: false, texte: erreur(e, 'Mise à jour impossible.') });
+    } finally {
+      setEnCours(false);
+    }
+  }
+  return (
+    <div className="agent-sigp-description">
+      <button
+        type="button"
+        className="bouton bouton-secondaire"
+        disabled={enCours}
+        onClick={() => void completer()}
+      >
+        {enCours ? 'Mise à jour…' : 'Mettre ces informations dans la description du bien'}
+      </button>
+      <small className="muted">
+        Modèle, numéro de série, système, processeur, mémoire, disques, batterie… Le texte déjà écrit dans la
+        description est gardé ; un ancien relevé de l’agent est remplacé.
+      </small>
+      {retour && (
+        <p className={retour.ok ? 'agent-sigp-description-ok' : 'agent-sigp-description-erreur'}>
+          {retour.texte}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function FicheOrdinateur({
+  entiteId,
+  posteId,
+  peutCompleterDescription = false,
+  onDescription,
+}: {
+  entiteId: string;
+  posteId: string;
+  /** Droits « gérer l'agent » et « modifier les biens » : reprendre le relevé dans la description. */
+  peutCompleterDescription?: boolean;
+  onDescription?: () => void;
+}) {
   const [detail, setDetail] = useState<DetailPoste | null>(null);
   const [onglet, setOnglet] = useState<OngletOrdinateur>('etat');
   const [erreurChargement, setErreurChargement] = useState<string | null>(null);
@@ -1723,6 +1794,13 @@ export function FicheOrdinateur({ entiteId, posteId }: { entiteId: string; poste
       <p className="muted">
         Informations relevées par l’agent SIGP installé sur <strong>{detail.nomMachine}</strong>.
       </p>
+      {peutCompleterDescription && detail.bien && !detail.retire && (
+        <CompleterDescription
+          entiteId={entiteId}
+          posteId={posteId}
+          {...(onDescription ? { onFait: onDescription } : {})}
+        />
+      )}
       <div className="agent-sigp-onglets" role="tablist">
         {ONGLETS_ORDINATEUR.map(([cle, libelle]) => (
           <button
