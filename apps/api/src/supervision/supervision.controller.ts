@@ -12,9 +12,11 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import type { BienAjoute } from '@sigp/contracts';
 import { ErreurMetier } from '@sigp/shared-kernel';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
+import { demandeAjout } from '../demarrage/demarrage.controller.js';
 import { estObjet, uuid } from '../referentiel/http.js';
 import { contexteTrace } from '../socle/audit/journal.service.js';
 import { GardeAuthentification } from '../socle/authentification/garde-authentification.js';
@@ -171,6 +173,43 @@ export class SupervisionController {
       requete.acteur!,
       contexte.entiteIds[0]!,
       typeof posteId === 'string' ? uuid(posteId, 'posteId') : null,
+      contexteTrace(requete),
+    );
+  }
+
+  @Post('postes/:id/ajout-patrimoine')
+  @HttpCode(200)
+  @PermissionExigee('agent-sigp:gerer')
+  async ajouterAuPatrimoine(
+    @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Param('id') id: string,
+    @Req() requete: FastifyRequest,
+    @Body() corps: unknown,
+  ): Promise<{ bien: BienAjoute; poste: DetailPoste }> {
+    return this.service.ajouterAuPatrimoine(
+      requete.acteur!,
+      contexte.entiteIds[0]!,
+      uuid(id, 'id'),
+      demandeAjout(corps),
+      contexteTrace(requete),
+    );
+  }
+
+  @Post('postes/:id/hors-patrimoine')
+  @HttpCode(200)
+  @PermissionExigee('agent-sigp:gerer')
+  async deciderHorsPatrimoine(
+    @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Param('id') id: string,
+    @Req() requete: FastifyRequest,
+    @Body() corps: unknown,
+  ): Promise<DetailPoste> {
+    const motif = objet(corps)['motif'];
+    return this.service.deciderHorsPatrimoine(
+      requete.acteur!,
+      contexte.entiteIds[0]!,
+      uuid(id, 'id'),
+      typeof motif === 'string' ? motif : null,
       contexteTrace(requete),
     );
   }

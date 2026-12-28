@@ -12207,3 +12207,30 @@ span.photo-agrandie-image {
   border-radius: 8px;
   background: var(--ak-surface-2, #f4f6fa);
 }
+
+.agent-sigp-decision {
+  margin: 8px 0 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--ak-border, #e3e7ee);
+}
+.agent-sigp-choix {
+  justify-content: flex-start;
+  margin-bottom: 12px;
+}
+.agent-sigp-fiche {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 16px;
+}
+.agent-sigp-fiche > p,
+.agent-sigp-fiche > .agent-sigp-actions {
+  grid-column: 1 / -1;
+}
+.agent-sigp-motifs {
+  border: 0;
+  padding: 0;
+  margin: 0 0 10px;
+  display: grid;
+  gap: 6px;
+}

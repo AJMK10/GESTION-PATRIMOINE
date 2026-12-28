@@ -90,6 +90,58 @@ export class AjoutSimpleService {
     });
   }
 
+  /**
+   * Ajout d'une machine trouvée par l'agent SIGP, décidé par une personne depuis la page de l'agent,
+   * dans la transaction de l'appelant. Même règles qu'un ajout simple ; le numéro de série et la
+   * description relevés par l'agent sont repris sur la fiche.
+   */
+  async ajouterDepuisAgent(
+    client: PoolClient,
+    entiteId: string,
+    utilisateurId: string,
+    demande: DemandeAjoutSimple,
+    releve: { numeroSerie: string | null; description: string | null; nomMachine: string },
+    contexte: ContexteTrace,
+  ): Promise<BienAjoute> {
+    if (demande.date > new Date().toISOString().slice(0, 10)) {
+      throw new ErreurMetier('REQUETE_INVALIDE', 'La date d’achat ne peut pas être dans le futur.');
+    }
+    const bien = await this.creerBien(client, entiteId, utilisateurId, demande);
+    await client.query(
+      `UPDATE patrimoine.bien SET numero_serie = $2, description = coalesce(description, $3) WHERE id = $1`,
+      [bien.id, releve.numeroSerie, releve.description],
+    );
+    await this.journal.insererCreation(
+      client,
+      entiteId,
+      utilisateurId,
+      'bien',
+      bien.id,
+      {
+        ...bien,
+        ...demande,
+        numeroSerie: releve.numeroSerie,
+        origine: 'AGENT_SIGP',
+        machine: releve.nomMachine,
+      },
+      contexte,
+    );
+    await this.notifications.notifierPermission(client, {
+      entiteId,
+      permissionCode: 'piece-entree:valider',
+      exclusIds: [utilisateurId],
+      typeEvenement: 'TRAITEMENT_TERMINE',
+      titre: 'Bien ajouté au registre',
+      message: `« ${bien.libelle} » (${bien.codeBien}) a été ajouté au registre depuis l’agent SIGP (ordinateur « ${releve.nomMachine} »).`,
+      objetType: 'bien',
+      objetId: bien.id,
+      priorite: 'BASSE',
+      creePar: utilisateurId,
+      evenementCle: bien.id,
+    });
+    return bien;
+  }
+
   private async creerBien(
     client: PoolClient,
     entiteId: string,

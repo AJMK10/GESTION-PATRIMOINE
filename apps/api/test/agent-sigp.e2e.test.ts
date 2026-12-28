@@ -14,7 +14,7 @@ import type {
   PosteSupervise,
   SuiviInventaire,
 } from '../src/supervision/supervision.service.js';
-import { avecAdmin, ENTITE_PILOTE } from './donnees-essai.js';
+import { avecAdmin, ENTITE_PILOTE, ESSAI, preparerDonneesEssai } from './donnees-essai.js';
 import { environnementDisponible, jeton } from './jeton-test.js';
 
 process.env['DATABASE_URL'] ??= 'postgres://sigp_api:sigp_api_dev@localhost:5432/sigp';
@@ -30,6 +30,9 @@ const ADMIN = 'f.konate';
 const GESTIONNAIRE = 'a.bamba';
 const SERIE = `ESSAI-AGENT-${randomUUID().slice(0, 8).toUpperCase()}`;
 const UUID_MATERIEL = randomUUID().toUpperCase();
+/** Seconde machine, inconnue de SIGP : on décide de l'ajouter aux biens ou non. */
+const UUID_MATERIEL_2 = randomUUID().toUpperCase();
+const SERIE_2 = `ESSAI-AGENT-${randomUUID().slice(0, 8).toUpperCase()}`;
 const SERIE_ECRAN = `ECRAN-${randomUUID().slice(0, 8).toUpperCase()}`;
 const GO = 1024 ** 3;
 
@@ -107,6 +110,7 @@ describe('Agent SIGP sur les ordinateurs', () => {
     }
     jetonAdmin = await jeton(ADMIN);
     jetonGestionnaire = await jeton(GESTIONNAIRE);
+    await preparerDonneesEssai();
     await avecAdmin(async (db) => {
       const b = await db.query<{ id: string; numero_serie: string | null }>(
         `SELECT id, numero_serie FROM patrimoine.bien b WHERE entite_id = $1 AND statut = 'EN_SERVICE'
@@ -140,8 +144,8 @@ describe('Agent SIGP sur les ordinateurs', () => {
       await db.query('BEGIN');
       await db.query(`SET LOCAL session_replication_role = replica`);
       const postes = await db.query<{ id: string }>(
-        `SELECT id FROM supervision.poste WHERE uuid_materiel = $1`,
-        [UUID_MATERIEL],
+        `SELECT id FROM supervision.poste WHERE uuid_materiel = ANY ($1::text[])`,
+        [[UUID_MATERIEL, UUID_MATERIEL_2]],
       );
       const ids = postes.rows.map((p) => p.id);
       const di = await db.query<{ demande_intervention_id: string }>(
@@ -479,6 +483,93 @@ describe('Agent SIGP sur les ordinateurs', () => {
       ),
     );
     expect(ecran.rows[0]?.resultat).toBe('CONFORME');
+  });
+
+  it('laisse décider d’ajouter aux biens, ou non, une machine reliée à aucun bien', async ({ skip }) => {
+    if (!base) skip();
+    const autre = { numeroSerie: SERIE_2, uuidMateriel: UUID_MATERIEL_2, nomMachine: 'PC-ESSAI-AGENT-2' };
+    const r = await appeler<{ cle: string; bienReconnu: boolean }>('/api/v1/agent-sigp/inscription', {
+      autorisation: null,
+      corps: { jeton: jetonInscription, identite: identite(autre), versionAgent: 'essai' },
+    });
+    expect(r.statut, r.texte).toBe(201);
+    expect(r.corps.bienReconnu).toBe(false);
+    const premier = await appeler('/api/v1/agent-sigp/releves', {
+      autorisation: `Bearer ${r.corps.cle}`,
+      corps: {
+        identite: identite(autre),
+        sante: santeBonne,
+        versionAgent: 'essai',
+        inventaire: inventaire(2),
+      },
+    });
+    expect(premier.statut, premier.texte).toBe(200);
+    const poste = (await appeler<PosteSupervise[]>('/api/v1/agent-sigp/gestion/postes')).corps.find(
+      (p) => p.numeroSerie === SERIE_2,
+    )!;
+    expect(poste).toMatchObject({ bien: null, horsPatrimoine: null });
+
+    // « Ne pas ajouter » : motif obligatoire, puis on revient sur ce choix.
+    const sansMotif = await appeler(`/api/v1/agent-sigp/gestion/postes/${poste.id}/hors-patrimoine`, {
+      corps: { motif: 'x' },
+    });
+    expect(sansMotif.statut).toBe(400);
+    const ecarte = await appeler<DetailPoste>(
+      `/api/v1/agent-sigp/gestion/postes/${poste.id}/hors-patrimoine`,
+      {
+        corps: { motif: 'Ordinateur personnel du stagiaire' },
+      },
+    );
+    expect(ecarte.statut, ecarte.texte).toBe(200);
+    expect(ecarte.corps.horsPatrimoine?.motif).toBe('Ordinateur personnel du stagiaire');
+    const repris = await appeler<DetailPoste>(
+      `/api/v1/agent-sigp/gestion/postes/${poste.id}/hors-patrimoine`,
+      {
+        corps: { motif: null },
+      },
+    );
+    expect(repris.corps.horsPatrimoine).toBeNull();
+
+    // « Ajouter aux biens » : fiche pré-remplie complétée par la personne.
+    const fiche = {
+      libelle: 'Ordinateur portable Dell Latitude 5440',
+      categorieId: ESSAI.categorieMobilier,
+      localisationId: ESSAI.lieu,
+      date: '2025-03-01',
+    };
+    const parLecteur = await appeler(`/api/v1/agent-sigp/gestion/postes/${poste.id}/ajout-patrimoine`, {
+      autorisation: null,
+      corps: fiche,
+    });
+    expect(parLecteur.statut).toBe(401);
+    // L'administrateur de l'agent sans droit de créer des entrées ne crée pas de bien.
+    const sansDroit = await appeler(`/api/v1/agent-sigp/gestion/postes/${poste.id}/ajout-patrimoine`, {
+      corps: fiche,
+    });
+    expect(sansDroit.statut).toBe(403);
+    const ajout = await appeler<{ bien: { id: string; codeBien: string }; poste: DetailPoste }>(
+      `/api/v1/agent-sigp/gestion/postes/${poste.id}/ajout-patrimoine`,
+      { autorisation: `Bearer ${jetonGestionnaire}`, corps: fiche },
+    );
+    expect(ajout.statut, ajout.texte).toBe(200);
+    expect(ajout.corps.poste.bien?.id).toBe(ajout.corps.bien.id);
+    const enBase = await avecAdmin((db) =>
+      db.query<{ numero_serie: string; description: string; statut: string }>(
+        `SELECT numero_serie, description, statut FROM patrimoine.bien WHERE id = $1`,
+        [ajout.corps.bien.id],
+      ),
+    );
+    expect(enBase.rows[0]).toMatchObject({ numero_serie: SERIE_2, statut: 'EN_SERVICE' });
+    expect(enBase.rows[0]?.description).toContain('Relevé par l’agent SIGP : Ordinateur portable Dell Inc.');
+    // Une seconde fois : refusé, la machine est déjà reliée.
+    const encore = await appeler(`/api/v1/agent-sigp/gestion/postes/${poste.id}/ajout-patrimoine`, {
+      autorisation: `Bearer ${jetonGestionnaire}`,
+      corps: fiche,
+    });
+    expect(encore.statut).toBe(422);
+    await avecAdmin((db) =>
+      db.query(`UPDATE patrimoine.bien SET numero_serie = NULL WHERE id = $1`, [ajout.corps.bien.id]),
+    );
   });
 
   it('retire une machine : sa clé cesse de fonctionner', async ({ skip }) => {

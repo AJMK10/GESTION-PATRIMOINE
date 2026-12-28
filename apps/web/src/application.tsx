@@ -1330,6 +1330,7 @@ export function Application() {
             <AgentSigp
               entiteId={entiteId}
               peutGerer={permissions.includes('agent-sigp:gerer')}
+              peutAjouterBien={permissions.includes('piece-entree:creer')}
               posteInitial={filtresVue?.posteId}
             />
           ) : vue === 'passations' ? (

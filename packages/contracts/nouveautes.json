@@ -2,6 +2,25 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.28-4",
+      "obligatoire": false,
+      "titre": "Agent SIGP : vous décidez quels ordinateurs entrent dans vos biens",
+      "points": [
+        {
+          "texte": "Un ordinateur trouvé par l’agent et relié à aucun bien est marqué « À décider ». Ouvrez-le et choisissez : « Ajouter aux biens », « Relier à un bien existant » ou « Ne pas ajouter ».",
+          "permissions": ["agent-sigp:gerer"]
+        },
+        {
+          "texte": "« Ajouter aux biens » ouvre une fiche déjà remplie par l’agent (nom, numéro de série, caractéristiques) : complétez la catégorie, le lieu, la valeur et la date. Rien n’est ajouté sans vous.",
+          "permissions": ["agent-sigp:gerer"]
+        },
+        {
+          "texte": "« Ne pas ajouter » (ordinateur personnel, d’un prestataire, de test…) : l’agent continue de signaler ses pannes et vous pouvez revenir sur ce choix. Filtre « Hors patrimoine » sur la page.",
+          "permissions": ["agent-sigp:gerer"]
+        }
+      ]
+    },
+    {
       "version": "2026.12.28-3",
       "obligatoire": false,
       "titre": "Agent SIGP : l'inventaire des ordinateurs quand vous le décidez",

@@ -97,7 +97,7 @@ export class DemarrageController {
   }
 }
 
-function demandeAjout(corps: unknown): DemandeAjoutSimple {
+export function demandeAjout(corps: unknown): DemandeAjoutSimple {
   if (!estObjet(corps)) throw new ErreurMetier('REQUETE_INVALIDE', 'Corps JSON attendu.');
   const demande: DemandeAjoutSimple = {
     libelle: texte(corps['libelle'], 150, true),

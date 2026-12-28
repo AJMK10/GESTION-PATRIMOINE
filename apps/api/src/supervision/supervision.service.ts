@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import type { BienAjoute, DemandeAjoutSimple } from '@sigp/contracts';
 import { ErreurMetier } from '@sigp/shared-kernel';
 import type { PoolClient } from 'pg';
 
 import { type ContexteTrace, JournalService } from '../socle/audit/journal.service.js';
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
 import { analyserSecret, empreinteCle, genererSecret, memeEmpreinte } from '../socle/cles-api/format-cle.js';
-import type { Acteur } from '../socle/identite/acteur.js';
+import { AjoutSimpleService } from '../demarrage/ajout-simple.service.js';
+import { aLaPermission, type Acteur } from '../socle/identite/acteur.js';
 import { NotificationsService } from '../socle/notifications/notifications.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
 import {
@@ -15,6 +17,7 @@ import {
   type Changement,
   CODES_INVENTAIRE,
   detecterChangements,
+  type InventaireMateriel,
   type InventairePoste,
   normaliserInventaire,
 } from './inventaire-poste.js';
@@ -105,6 +108,8 @@ export interface PosteSupervise {
   typeMateriel: string | null;
   /** Inventaire complet demandé, pas encore reçu (la machine l'enverra à son prochain passage). */
   inventaireDemande: boolean;
+  /** Machine laissée hors du patrimoine par une personne (personnelle, prestataire, test…). */
+  horsPatrimoine: { motif: string; le: string } | null;
 }
 
 export interface DetailPoste extends PosteSupervise {
@@ -154,6 +159,7 @@ export class SupervisionService {
     @Inject(JournalService) private readonly journal: JournalService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
     @Inject(NumerotationService) private readonly numeros: NumerotationService,
+    @Inject(AjoutSimpleService) private readonly ajoutSimple: AjoutSimpleService,
   ) {}
 
   // —— Côté organisation ——
@@ -452,7 +458,7 @@ export class SupervisionService {
       }
       await client.query(
         `UPDATE supervision.poste SET bien_id = $3, rattachement = CASE WHEN $3::uuid IS NULL THEN NULL ELSE 'MANUEL' END,
-                modifie_le = now(), modifie_par = $4
+                ${SANS_DECISION_SI('$3')}, modifie_le = now(), modifie_par = $4
          WHERE id = $1 AND entite_id = $2`,
         [id, entiteId, bienId, acteur.utilisateurId],
       );
@@ -508,6 +514,136 @@ export class SupervisionService {
         { retire: true },
         contexte,
         m,
+      );
+    });
+    return this.lirePoste(entiteId, id);
+  }
+
+  /**
+   * Ajoute aux biens une machine trouvée par l'agent et reliée à aucun bien : la personne complète
+   * la fiche pré-remplie (catégorie, lieu, valeur, date) ; la machine est aussitôt reliée au bien créé.
+   */
+  async ajouterAuPatrimoine(
+    acteur: Acteur,
+    entiteId: string,
+    id: string,
+    demande: DemandeAjoutSimple,
+    contexte: ContexteTrace,
+  ): Promise<{ bien: BienAjoute; poste: DetailPoste }> {
+    if (!aLaPermission(acteur, 'piece-entree:creer', entiteId)) {
+      throw new ErreurMetier('ACCES_REFUSE', 'Ajouter un bien demande le droit de créer des entrées.');
+    }
+    const bien = await this.base.avecEntites([entiteId], async (client) => {
+      const p = await client.query<{
+        bien_id: string | null;
+        revoque_le: Date | null;
+        numero_serie: string | null;
+        nom_machine: string;
+        fabricant: string | null;
+        modele: string | null;
+        materiel: InventaireMateriel | null;
+      }>(
+        `SELECT p.bien_id, p.revoque_le, p.numero_serie, p.nom_machine, p.fabricant, p.modele, inv.materiel
+         FROM supervision.poste p LEFT JOIN supervision.inventaire_poste inv ON inv.poste_id = p.id
+         WHERE p.id = $1 AND p.entite_id = $2 FOR UPDATE OF p`,
+        [id, entiteId],
+      );
+      const poste = p.rows[0];
+      if (!poste) throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Machine introuvable.');
+      if (poste.revoque_le) throw new ErreurMetier('TRANSITION_INTERDITE', 'Cette machine a été retirée.');
+      if (poste.bien_id) {
+        throw new ErreurMetier('TRANSITION_INTERDITE', 'Cette machine est déjà reliée à un bien.');
+      }
+      const existant = await this.bienDuNumeroDeSerie(client, entiteId, poste.numero_serie);
+      if (existant) {
+        throw new ErreurMetier(
+          'TRANSITION_INTERDITE',
+          'Un bien porte déjà ce numéro de série : reliez la machine à ce bien au lieu d’en créer un autre.',
+        );
+      }
+      const cree = await this.ajoutSimple.ajouterDepuisAgent(
+        client,
+        entiteId,
+        acteur.utilisateurId,
+        demande,
+        {
+          numeroSerie: poste.numero_serie,
+          description: descriptionMachine(poste.fabricant, poste.modele, poste.materiel),
+          nomMachine: poste.nom_machine,
+        },
+        contexte,
+      );
+      await client.query(
+        `UPDATE supervision.poste SET bien_id = $2, rattachement = 'MANUEL', ${SANS_DECISION_SI('$2')},
+                modifie_le = now(), modifie_par = $3
+         WHERE id = $1`,
+        [id, cree.id, acteur.utilisateurId],
+      );
+      await client.query(
+        `UPDATE supervision.alerte SET bien_id = $2 WHERE poste_id = $1 AND resolue_le IS NULL`,
+        [id, cree.id],
+      );
+      await this.journal.insererModification(
+        client,
+        entiteId,
+        acteur.utilisateurId,
+        'poste_supervise',
+        id,
+        { bienId: null },
+        { bienId: cree.id },
+        contexte,
+        `Machine ajoutée aux biens (${cree.codeBien})`,
+      );
+      return cree;
+    });
+    return { bien, poste: await this.lirePoste(entiteId, id) };
+  }
+
+  /**
+   * Laisse une machine hors du patrimoine (motif obligatoire), ou revient sur ce choix (motif null).
+   * Elle reste suivie (pannes, sécurité) mais n'est plus proposée à l'ajout.
+   */
+  async deciderHorsPatrimoine(
+    acteur: Acteur,
+    entiteId: string,
+    id: string,
+    motif: string | null,
+    contexte: ContexteTrace,
+  ): Promise<DetailPoste> {
+    const m = motif?.trim() ?? null;
+    if (m !== null && (m.length < 3 || m.length > 300)) {
+      throw new ErreurMetier('REQUETE_INVALIDE', 'Motif : 3 à 300 caractères.');
+    }
+    await this.base.avecEntites([entiteId], async (client) => {
+      const avant = await client.query<{ hors_patrimoine_motif: string | null }>(
+        `SELECT hors_patrimoine_motif FROM supervision.poste
+         WHERE id = $1 AND entite_id = $2 AND revoque_le IS NULL AND bien_id IS NULL FOR UPDATE`,
+        [id, entiteId],
+      );
+      if (!avant.rows[0]) {
+        throw new ErreurMetier(
+          'TRANSITION_INTERDITE',
+          'Machine introuvable, retirée ou déjà reliée à un bien.',
+        );
+      }
+      await client.query(
+        `UPDATE supervision.poste
+         SET hors_patrimoine_motif = $3, hors_patrimoine_le = CASE WHEN $3::text IS NULL THEN NULL ELSE now() END,
+             hors_patrimoine_par = CASE WHEN $3::text IS NULL THEN NULL ELSE $4::uuid END,
+             modifie_le = now(), modifie_par = $4
+         WHERE id = $1 AND entite_id = $2`,
+        [id, entiteId, m, acteur.utilisateurId],
+      );
+      await this.journal.insererModification(
+        client,
+        entiteId,
+        acteur.utilisateurId,
+        'poste_supervise',
+        id,
+        { horsPatrimoine: avant.rows[0].hors_patrimoine_motif },
+        { horsPatrimoine: m },
+        contexte,
+        m ? `Machine laissée hors du patrimoine : ${m}` : 'Machine de nouveau proposée à l’ajout aux biens',
       );
     });
     return this.lirePoste(entiteId, id);
@@ -612,6 +748,7 @@ export class SupervisionService {
         await client.query(
           `UPDATE supervision.poste SET prefixe = $3, empreinte = $4, jeton_inscription_id = $5,
                   bien_id = coalesce(bien_id, $6), rattachement = coalesce(rattachement, CASE WHEN $6::uuid IS NULL THEN NULL ELSE 'AUTOMATIQUE' END),
+                  ${SANS_DECISION_SI('$6')},
                   version_agent = $7, modifie_le = now(), modifie_par = $8
            WHERE id = $1 AND entite_id = $2`,
           [posteId, entiteId, prefixe, empreinte, ligne.id, bienId, versionAgent, AGENT_SIGP],
@@ -746,7 +883,8 @@ export class SupervisionService {
         bienId = await this.bienDuNumeroDeSerie(client, entiteId, identite.numeroSerie);
         if (bienId) {
           await client.query(
-            `UPDATE supervision.poste SET bien_id = $2, rattachement = 'AUTOMATIQUE' WHERE id = $1`,
+            `UPDATE supervision.poste SET bien_id = $2, rattachement = 'AUTOMATIQUE', ${SANS_DECISION_SI('$2')}
+             WHERE id = $1`,
             [posteId, bienId],
           );
         }
@@ -1040,6 +1178,8 @@ interface LignePoste {
   revoque_le: Date | null;
   type_materiel: string | null;
   inventaire_attendu: boolean;
+  hors_patrimoine_motif: string | null;
+  hors_patrimoine_le: Date | null;
 }
 
 const SELECT_POSTE = `
@@ -1076,5 +1216,41 @@ function versPoste(p: LignePoste): PosteSupervise {
     retire: !!p.revoque_le,
     typeMateriel: p.type_materiel,
     inventaireDemande: !p.revoque_le && p.inventaire_attendu,
+    horsPatrimoine:
+      p.hors_patrimoine_motif && p.hors_patrimoine_le
+        ? { motif: p.hors_patrimoine_motif, le: p.hors_patrimoine_le.toISOString() }
+        : null,
   };
+}
+
+/** Relier une machine à un bien efface la décision « hors patrimoine » (le bien a tranché). */
+function SANS_DECISION_SI(bienParam: string): string {
+  return ['hors_patrimoine_motif', 'hors_patrimoine_le', 'hors_patrimoine_par']
+    .map((c) => `${c} = CASE WHEN ${bienParam}::uuid IS NULL THEN ${c} END`)
+    .join(', ');
+}
+
+const TYPES_MACHINE: Record<string, string> = {
+  PORTABLE: 'Ordinateur portable',
+  FIXE: 'Ordinateur de bureau',
+  TOUT_EN_UN: 'Ordinateur tout-en-un',
+  SERVEUR: 'Serveur',
+  TABLETTE: 'Tablette',
+};
+
+/** Description reprise sur la fiche du bien : ce que l'agent a relevé, en clair. */
+function descriptionMachine(
+  fabricant: string | null,
+  modele: string | null,
+  m: InventaireMateriel | null,
+): string | null {
+  const morceaux = [
+    [m?.type ? TYPES_MACHINE[m.type] : null, fabricant, modele].filter(Boolean).join(' '),
+    m?.processeurs[0]?.nom ?? null,
+    m?.memoire.totaleGo ? `${Math.round(m.memoire.totaleGo)} Go de mémoire` : null,
+    ...(m?.disques ?? []).map((d) =>
+      [d.type, d.tailleGo ? `${Math.round(d.tailleGo)} Go` : null].filter(Boolean).join(' '),
+    ),
+  ].filter((x): x is string => !!x && x.trim() !== '');
+  return morceaux.length ? `Relevé par l’agent SIGP : ${morceaux.join(' · ')}`.slice(0, 1000) : null;
 }

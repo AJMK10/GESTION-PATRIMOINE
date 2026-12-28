@@ -158,7 +158,7 @@ func commandeInstaller(args []string) error {
 	if reponse.BienReconnu {
 		fmt.Println("SIGP l'a reconnue par son numéro de série et l'a rattachée à sa fiche.")
 	} else {
-		fmt.Println("Aucun bien de SIGP n'a ce numéro de série : rattachez la machine à son bien dans SIGP (page « Agent SIGP »).")
+		fmt.Println("Aucun bien de SIGP n'a ce numéro de série. Dans SIGP (page « Agent SIGP »), décidez de l'ajouter aux biens, de la relier à un bien existant ou de ne pas l'ajouter.")
 	}
 	if err := envoyerReleve(&c, r); err != nil {
 		fmt.Println("Premier relevé non envoyé :", err)

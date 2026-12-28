@@ -12,5 +12,6 @@ import { DemarrageService } from './demarrage.service.js';
   imports: [SocleModule, ReferentielModule, ComptabiliteModule],
   controllers: [DemarrageController],
   providers: [DemarrageService, AjoutSimpleService],
+  exports: [AjoutSimpleService],
 })
 export class DemarrageModule {}

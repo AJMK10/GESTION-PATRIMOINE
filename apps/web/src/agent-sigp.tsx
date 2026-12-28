@@ -1,7 +1,15 @@
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { appeler, type BienResume, ErreurApi } from './api.js';
+import {
+  appeler,
+  type BienResume,
+  type Categorie,
+  ErreurApi,
+  type Localisation,
+  type PageCategorie,
+  type PageLocalisation,
+} from './api.js';
 import { ChoixBien } from './choix-bien.js';
 import { AlerteFlash } from './flash.js';
 import { BoutonIcone } from './icones.js';
@@ -50,6 +58,8 @@ type PosteSupervise = {
   typeMateriel: string | null;
   /** Inventaire complet demandé, pas encore envoyé par la machine. */
   inventaireDemande: boolean;
+  /** Laissé hors du patrimoine par une personne (machine personnelle, de prestataire, de test…). */
+  horsPatrimoine: { motif: string; le: string } | null;
 };
 type Sante = {
   disques: {
@@ -184,7 +194,8 @@ const FILTRES = [
   ['panne', 'En panne'],
   ['attention', 'À surveiller'],
   ['silencieux', 'Silencieuses'],
-  ['libres', 'Sans bien rattaché'],
+  ['libres', 'À décider'],
+  ['hors', 'Hors patrimoine'],
 ] as const;
 type Filtre = (typeof FILTRES)[number][0];
 
@@ -214,10 +225,13 @@ function erreur(e: unknown, defaut: string) {
 export function AgentSigp({
   entiteId,
   peutGerer,
+  peutAjouterBien,
   posteInitial,
 }: {
   entiteId: string;
   peutGerer: boolean;
+  /** Droit de créer des entrées : nécessaire pour ajouter une machine aux biens. */
+  peutAjouterBien: boolean;
   /** Ouvert depuis une notification. */
   posteInitial?: string | undefined;
 }) {
@@ -280,7 +294,8 @@ export function AgentSigp({
       panne: actifs.filter((p) => p.etat === 'PANNE').length,
       attention: actifs.filter((p) => p.etat === 'ATTENTION').length,
       silencieux: actifs.filter((p) => p.silencieux).length,
-      libres: actifs.filter((p) => !p.bien).length,
+      libres: actifs.filter((p) => !p.bien && !p.horsPatrimoine).length,
+      hors: actifs.filter((p) => !p.bien && p.horsPatrimoine).length,
     }),
     [actifs],
   );
@@ -292,8 +307,10 @@ export function AgentSigp({
         : filtre === 'silencieux'
           ? p.silencieux
           : filtre === 'libres'
-            ? !p.bien
-            : true,
+            ? !p.bien && !p.horsPatrimoine
+            : filtre === 'hors'
+              ? !p.bien && !!p.horsPatrimoine
+              : true,
   );
   const origine = typeof window === 'undefined' ? 'https://sigp-web.onrender.com' : window.location.origin;
 
@@ -505,8 +522,14 @@ export function AgentSigp({
                             {p.rattachement === 'AUTOMATIQUE' ? ' · reconnu par son n° de série' : ''}
                           </small>
                         </>
+                      ) : p.horsPatrimoine ? (
+                        <>
+                          <span className="badge-attribution">Hors patrimoine</span>
+                          <br />
+                          <small className="muted">{p.horsPatrimoine.motif}</small>
+                        </>
                       ) : (
-                        <span className="badge-attribution badge-attribution-attente">À rattacher</span>
+                        <span className="badge-attribution badge-attribution-attente">À décider</span>
                       )}
                     </td>
                     <td>
@@ -631,7 +654,8 @@ export function AgentSigp({
               </li>
               <li>
                 L’ordinateur apparaît ici aussitôt. S’il a le même numéro de série qu’un bien de SIGP, il y
-                est rattaché tout seul ; sinon, rattachez-le à la main.
+                est rattaché tout seul ; sinon il est « À décider » : ouvrez-le et choisissez de l’ajouter aux
+                biens (fiche pré-remplie), de le relier à un bien existant ou de ne pas l’ajouter.
               </li>
             </ol>
             <ul>
@@ -886,24 +910,38 @@ export function AgentSigp({
                     )}
                   </p>
                 ) : peutGerer && !detail.retire ? (
-                  <div className="agent-sigp-rattacher">
-                    <ChoixBien
-                      entiteId={entiteId}
-                      statuts={['EN_SERVICE', 'EN_STOCK', 'EN_PRET']}
-                      bien={bienChoisi}
-                      onChoisir={setBienChoisi}
-                    />
-                    {bienChoisi && (
-                      <button
-                        type="button"
-                        className="bouton"
-                        disabled={enCours}
-                        onClick={() => void rattacher(detail, bienChoisi.id)}
-                      >
-                        Rattacher à ce bien
-                      </button>
-                    )}
-                  </div>
+                  <DecisionPatrimoine
+                    entiteId={entiteId}
+                    detail={detail}
+                    peutAjouterBien={peutAjouterBien}
+                    onDetail={(d, texte) => {
+                      setDetail(d);
+                      if (texte) setMessage(texte);
+                      void charger();
+                    }}
+                    relier={
+                      <div className="agent-sigp-rattacher">
+                        <ChoixBien
+                          entiteId={entiteId}
+                          statuts={['EN_SERVICE', 'EN_STOCK', 'EN_PRET']}
+                          bien={bienChoisi}
+                          onChoisir={setBienChoisi}
+                        />
+                        {bienChoisi && (
+                          <button
+                            type="button"
+                            className="bouton"
+                            disabled={enCours}
+                            onClick={() => void rattacher(detail, bienChoisi.id)}
+                          >
+                            Relier à ce bien
+                          </button>
+                        )}
+                      </div>
+                    }
+                  />
+                ) : detail.horsPatrimoine ? (
+                  <p className="muted">Laissé hors du patrimoine : {detail.horsPatrimoine.motif}</p>
                 ) : (
                   <p className="muted">Aucun bien rattaché.</p>
                 )}
@@ -1322,6 +1360,345 @@ export function InventaireOrdinateur({
         </table>
       </div>
     </>
+  );
+}
+
+const MOTIFS_HORS_PATRIMOINE = [
+  'Ordinateur personnel',
+  'Ordinateur d’un prestataire ou d’un partenaire',
+  'Machine de test ou machine virtuelle',
+];
+
+/** Une catégorie sans règles d'amortissement validées ne peut pas encore recevoir de bien. */
+const utilisable = (c: Categorie) => c.parametresComptables != null;
+
+const TYPES_LIBELLE: Record<string, string> = {
+  PORTABLE: 'Ordinateur portable',
+  FIXE: 'Ordinateur de bureau',
+  TOUT_EN_UN: 'Ordinateur tout-en-un',
+  SERVEUR: 'Serveur',
+  TABLETTE: 'Tablette',
+};
+
+/**
+ * Machine trouvée par l'agent et reliée à aucun bien : une personne décide de l'ajouter aux biens
+ * (fiche pré-remplie), de la relier à un bien existant, ou de la laisser hors du patrimoine.
+ */
+function DecisionPatrimoine({
+  entiteId,
+  detail,
+  peutAjouterBien,
+  onDetail,
+  relier,
+}: {
+  entiteId: string;
+  detail: DetailPoste;
+  peutAjouterBien: boolean;
+  onDetail: (d: DetailPoste, message?: string) => void;
+  relier: React.ReactNode;
+}) {
+  const [choix, setChoix] = useState<'ajouter' | 'relier' | 'ecarter' | null>(null);
+  const [categories, setCategories] = useState<Categorie[] | null>(null);
+  const [lieux, setLieux] = useState<Localisation[] | null>(null);
+  const libelleParDefaut = [
+    detail.typeMateriel ? TYPES_LIBELLE[detail.typeMateriel] : 'Ordinateur',
+    detail.fabricant,
+    detail.modele,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .slice(0, 150);
+  const [fiche, setFiche] = useState({
+    libelle: libelleParDefaut,
+    categorieId: '',
+    localisationId: '',
+    valeur: '',
+    date: new Date().toLocaleDateString('fr-CA'),
+    codeBien: '',
+  });
+  const [motif, setMotif] = useState(MOTIFS_HORS_PATRIMOINE[0]!);
+  const [autreMotif, setAutreMotif] = useState('');
+  const [enCours, setEnCours] = useState(false);
+  const [erreurLocale, setErreurLocale] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (choix !== 'ajouter' || categories) return;
+    let actif = true;
+    void Promise.all([
+      appeler<PageCategorie>('/api/v1/referentiels/categories?taille=200&statut=ACTIF', { entiteId }),
+      appeler<PageLocalisation>('/api/v1/referentiels/localisations?taille=200&niveau=LOCAL&statut=ACTIF', {
+        entiteId,
+      }),
+    ])
+      .then(([cats, locs]) => {
+        if (!actif) return;
+        const c = ((cats.donnees ?? []) as Categorie[]).filter((x) => x.niveau === 'CATEGORIE');
+        const l = (locs.donnees ?? []) as Localisation[];
+        setCategories(c);
+        setLieux(l);
+        // Catégorie informatique utilisable (règles d'amortissement validées) proposée d'office.
+        const info = c.find(
+          (x) => utilisable(x) && (x.typeBien === 'INFORMATIQUE' || /informati|ordinat/i.test(x.libelle)),
+        );
+        setFiche((f) => ({
+          ...f,
+          categorieId: f.categorieId || info?.id || '',
+          localisationId: f.localisationId || l[0]?.id || '',
+        }));
+      })
+      .catch((e) => actif && setErreurLocale(erreur(e, 'Chargement impossible.')));
+    return () => {
+      actif = false;
+    };
+  }, [choix, categories, entiteId]);
+
+  async function envoyer(chemin: string, corps: Record<string, unknown>, succes: (r: unknown) => string) {
+    setEnCours(true);
+    setErreurLocale(null);
+    try {
+      const r = await appeler<unknown>(`/api/v1/agent-sigp/gestion/postes/${detail.id}/${chemin}`, {
+        entiteId,
+        method: 'POST',
+        corps,
+      });
+      const poste = (r as { poste?: DetailPoste }).poste ?? (r as DetailPoste);
+      setChoix(null);
+      onDetail(poste, succes(r));
+    } catch (e) {
+      setErreurLocale(erreur(e, 'Enregistrement refusé.'));
+    } finally {
+      setEnCours(false);
+    }
+  }
+
+  if (detail.horsPatrimoine) {
+    return (
+      <div className="agent-sigp-decision">
+        <p>
+          Laissé <strong>hors du patrimoine</strong> le {date(detail.horsPatrimoine.le)} :{' '}
+          {detail.horsPatrimoine.motif}. L’agent continue de signaler ses pannes.
+        </p>
+        <button
+          type="button"
+          className="bouton bouton-secondaire"
+          disabled={enCours}
+          onClick={() =>
+            void envoyer('hors-patrimoine', { motif: null }, () => '✓ Ordinateur de nouveau à décider.')
+          }
+        >
+          Revenir sur ce choix
+        </button>
+        <AlerteFlash message={erreurLocale} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="agent-sigp-decision">
+      <p>
+        Cet ordinateur n’est relié à <strong>aucun bien</strong>. Que voulez-vous en faire ?
+      </p>
+      <div className="agent-sigp-actions agent-sigp-choix" role="group" aria-label="Décision">
+        <button
+          type="button"
+          className={choix === 'ajouter' ? 'bouton' : 'bouton bouton-secondaire'}
+          aria-pressed={choix === 'ajouter'}
+          onClick={() => setChoix('ajouter')}
+        >
+          Ajouter aux biens
+        </button>
+        <button
+          type="button"
+          className={choix === 'relier' ? 'bouton' : 'bouton bouton-secondaire'}
+          aria-pressed={choix === 'relier'}
+          onClick={() => setChoix('relier')}
+        >
+          Relier à un bien existant
+        </button>
+        <button
+          type="button"
+          className={choix === 'ecarter' ? 'bouton' : 'bouton bouton-secondaire'}
+          aria-pressed={choix === 'ecarter'}
+          onClick={() => setChoix('ecarter')}
+        >
+          Ne pas ajouter
+        </button>
+      </div>
+
+      {choix === 'relier' && relier}
+
+      {choix === 'ajouter' &&
+        (!peutAjouterBien ? (
+          <p className="muted">
+            Ajouter un bien demande le droit de créer des entrées : demandez-le au gestionnaire du patrimoine.
+          </p>
+        ) : !categories || !lieux ? (
+          <p className="muted">Chargement du formulaire…</p>
+        ) : (
+          <form
+            className="formulaire agent-sigp-fiche"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const montant = fiche.valeur.replace(/\s/g, '').replace(',', '.');
+              void envoyer(
+                'ajout-patrimoine',
+                {
+                  libelle: fiche.libelle.trim(),
+                  categorieId: fiche.categorieId,
+                  localisationId: fiche.localisationId,
+                  date: fiche.date,
+                  ...(montant ? { valeur: montant } : {}),
+                  ...(fiche.codeBien.trim() ? { codeBien: fiche.codeBien.trim() } : {}),
+                },
+                (r) => {
+                  const b = (r as { bien: { codeBien: string } }).bien;
+                  return `✓ Bien ${b.codeBien} ajouté et relié à « ${detail.nomMachine} ». Imprimez son étiquette dans Étiquetage.`;
+                },
+              );
+            }}
+          >
+            <p className="muted">
+              Repris de l’agent : numéro de série {detail.numeroSerie ?? '—'}, modèle et caractéristiques.
+              Complétez le reste.
+            </p>
+            <label>
+              Nom du bien
+              <input
+                id="ajout-libelle"
+                required
+                maxLength={150}
+                value={fiche.libelle}
+                onChange={(e) => setFiche({ ...fiche, libelle: e.target.value })}
+              />
+            </label>
+            <label>
+              Catégorie
+              <select
+                id="ajout-categorie"
+                required
+                value={fiche.categorieId}
+                onChange={(e) => setFiche({ ...fiche, categorieId: e.target.value })}
+              >
+                <option value="">Choisir…</option>
+                {[...categories]
+                  .sort((a, b) => Number(utilisable(b)) - Number(utilisable(a)))
+                  .map((c) => (
+                    <option key={c.id} value={c.id} disabled={!utilisable(c)}>
+                      {c.libelle}
+                      {utilisable(c) ? '' : ' (règles d’amortissement à valider)'}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              Lieu
+              <select
+                id="ajout-lieu"
+                required
+                value={fiche.localisationId}
+                onChange={(e) => setFiche({ ...fiche, localisationId: e.target.value })}
+              >
+                <option value="">Choisir…</option>
+                {lieux.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.libelle}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Valeur d’achat (facultatif)
+              <input
+                id="ajout-valeur"
+                inputMode="decimal"
+                placeholder="Vide si inconnue : le bien sera à valoriser"
+                value={fiche.valeur}
+                onChange={(e) => setFiche({ ...fiche, valeur: e.target.value })}
+              />
+            </label>
+            <label>
+              Date d’achat ou de mise en service
+              <input
+                id="ajout-date"
+                type="date"
+                required
+                max={new Date().toLocaleDateString('fr-CA')}
+                value={fiche.date}
+                onChange={(e) => setFiche({ ...fiche, date: e.target.value })}
+              />
+            </label>
+            <label>
+              Code déjà porté par le bien (facultatif)
+              <input
+                id="ajout-code"
+                maxLength={60}
+                placeholder="Vide : SIGP crée le code"
+                value={fiche.codeBien}
+                onChange={(e) => setFiche({ ...fiche, codeBien: e.target.value })}
+              />
+            </label>
+            <div className="agent-sigp-actions">
+              <button type="button" className="bouton bouton-secondaire" onClick={() => setChoix(null)}>
+                Annuler
+              </button>
+              <button type="submit" className="bouton" disabled={enCours}>
+                Ajouter aux biens
+              </button>
+            </div>
+          </form>
+        ))}
+
+      {choix === 'ecarter' && (
+        <form
+          className="formulaire"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const m = motif === 'autre' ? autreMotif.trim() : motif;
+            void envoyer(
+              'hors-patrimoine',
+              { motif: m },
+              () => `✓ « ${detail.nomMachine} » laissé hors du patrimoine.`,
+            );
+          }}
+        >
+          <p className="muted">
+            L’ordinateur ne sera pas ajouté aux biens. L’agent continue de signaler ses pannes, et vous
+            pourrez revenir sur ce choix.
+          </p>
+          <fieldset className="agent-sigp-motifs">
+            <legend>Pourquoi ?</legend>
+            {[...MOTIFS_HORS_PATRIMOINE, 'autre'].map((m) => (
+              <label key={m}>
+                <input type="radio" name="motif-hors" checked={motif === m} onChange={() => setMotif(m)} />{' '}
+                {m === 'autre' ? 'Autre raison' : m}
+              </label>
+            ))}
+          </fieldset>
+          {motif === 'autre' && (
+            <label>
+              Précisez
+              <input
+                id="motif-autre"
+                required
+                minLength={3}
+                maxLength={300}
+                value={autreMotif}
+                onChange={(e) => setAutreMotif(e.target.value)}
+              />
+            </label>
+          )}
+          <div className="agent-sigp-actions">
+            <button type="button" className="bouton bouton-secondaire" onClick={() => setChoix(null)}>
+              Annuler
+            </button>
+            <button type="submit" className="bouton" disabled={enCours}>
+              Ne pas ajouter
+            </button>
+          </div>
+        </form>
+      )}
+      <AlerteFlash message={erreurLocale} />
+    </div>
   );
 }
 
