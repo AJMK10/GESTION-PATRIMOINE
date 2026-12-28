@@ -58,7 +58,7 @@ type configuration struct {
 	InscritLe    string `json:"inscritLe"`
 	DernierEnvoi string `json:"dernierEnvoi,omitempty"`
 	DernierEtat  string `json:"dernierEtat,omitempty"`
-	// DernierInventaire : date du dernier inventaire complet envoyé (un par jour).
+	// DernierInventaire : date du dernier inventaire complet envoyé (à la demande de SIGP).
 	DernierInventaire string `json:"dernierInventaire,omitempty"`
 	DerniereErreur    string `json:"derniereErreur,omitempty"`
 }
@@ -97,12 +97,12 @@ func aide() {
 	fmt.Println(`Agent SIGP ` + version + `
 
   sigp-agent.exe installer --serveur https://… --jeton sigpi_…   installe et inscrit cette machine
-  sigp-agent.exe releve [--maintenant] [--inventaire]             envoie l'état (et l'inventaire, 1 fois par jour)
+  sigp-agent.exe releve [--maintenant] [--inventaire]             envoie l'état (et l'inventaire si SIGP le demande)
   sigp-agent.exe etat                                             affiche l'état de l'agent
   sigp-agent.exe apercu                                           montre ce qui serait envoyé, sans l'envoyer
   sigp-agent.exe desinstaller                                     retire l'agent de cette machine
 
-L'agent ne relève que l'état du matériel : jamais de fichiers, de navigation, d'écran ni de clavier.`)
+L'agent relève la machine (état, matériel, logiciels) : jamais de fichiers, de navigation, d'écran ni de clavier.`)
 }
 
 func commandeInstaller(args []string) error {
@@ -190,15 +190,12 @@ func commandeReleve(args []string) error {
 		return err
 	}
 	if *forcerInventaire {
-		c.DernierInventaire = ""
+		if r.Inventaire, err = collecterInventaire(); err != nil {
+			return err
+		}
+		r.InventaireForce = true
 	}
 	return envoyerReleve(c, r)
-}
-
-// inventaireDu : l'inventaire complet part avec le relevé une fois par jour.
-func inventaireDu(c *configuration) bool {
-	t, err := time.Parse(time.RFC3339, c.DernierInventaire)
-	return err != nil || time.Since(t) >= 24*time.Hour
 }
 
 func envoyerReleve(c *configuration, r *Releve) error {
@@ -209,13 +206,6 @@ func envoyerReleve(c *configuration, r *Releve) error {
 	cle, err := dechiffrer(chiffree)
 	if err != nil {
 		return err
-	}
-	if r.Inventaire == nil && inventaireDu(c) {
-		if inventaire, err := collecterInventaire(); err != nil {
-			journaliser("ERREUR " + err.Error())
-		} else {
-			r.Inventaire = inventaire
-		}
 	}
 	var reponse struct {
 		Etat              string `json:"etat"`
@@ -234,11 +224,19 @@ func envoyerReleve(c *configuration, r *Releve) error {
 		} else {
 			journaliser("Relevé envoyé, état " + reponse.Etat)
 		}
-		if reponse.InventaireAttendu {
-			c.DernierInventaire = "" // SIGP le redemande : il partira au prochain relevé.
-		}
 	}
 	_ = enregistrerConfig(c)
+	if err == nil && reponse.InventaireAttendu && r.Inventaire == nil {
+		// L'inventaire complet n'est fait que sur demande : installation, bouton
+		// « Relever l'inventaire » dans SIGP ou inventaire lancé. Il part aussitôt.
+		inventaire, errInv := collecterInventaire()
+		if errInv != nil {
+			journaliser("ERREUR " + errInv.Error())
+			return nil
+		}
+		r.Inventaire = inventaire
+		return envoyerReleve(c, r)
+	}
 	return err
 }
 

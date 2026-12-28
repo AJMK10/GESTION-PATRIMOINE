@@ -77,7 +77,7 @@ function Compter($fournisseur, $id) {
 } | ConvertTo-Json -Depth 6 -Compress
 `
 
-// Script d'inventaire (une fois par jour) : matériel, système, sécurité et logiciels installés pour
+// Script d'inventaire (sur demande de SIGP) : matériel, système, sécurité et logiciels installés pour
 // toute la machine. Jamais les fichiers, les documents, la navigation, ni les logiciels propres à un
 // utilisateur.
 const scriptInventaire = `
@@ -150,10 +150,12 @@ $logiciels = @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion
 
 // Releve est ce que l'agent envoie au serveur.
 type Releve struct {
-	Identite     map[string]any `json:"identite"`
-	Sante        map[string]any `json:"sante"`
-	Inventaire   map[string]any `json:"inventaire,omitempty"`
-	VersionAgent string         `json:"versionAgent"`
+	Identite   map[string]any `json:"identite"`
+	Sante      map[string]any `json:"sante"`
+	Inventaire map[string]any `json:"inventaire,omitempty"`
+	// InventaireForce : inventaire relancé à la main sur la machine (releve --inventaire).
+	InventaireForce bool   `json:"inventaireForce,omitempty"`
+	VersionAgent    string `json:"versionAgent"`
 }
 
 // powershell lance un script avec le PowerShell intégré à Windows et rend sa sortie JSON.

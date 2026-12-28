@@ -44,8 +44,19 @@ const INTERVALLE_MINIMAL_MS = 5 * 60_000;
 const CONSERVATION_RELEVES_JOURS = 90;
 const CONSERVATION_CHANGEMENTS_JOURS = 730;
 /** L'inventaire complet (matériel, logiciels) est redemandé une fois par jour. */
-const INVENTAIRE_PERIME_MS = 24 * 3600_000;
+/** Inventaire relancé à la main sur la machine (sigp-agent.exe releve --inventaire) : 30 min d'écart au moins. */
 const INVENTAIRE_MINIMAL_MS = 30 * 60_000;
+
+/**
+ * L'inventaire complet d'une machine n'est fait que sur demande : à l'installation (aucun encore),
+ * quand quelqu'un clique « Relever l'inventaire », ou quand un inventaire qui compte son bien est lancé.
+ */
+const INVENTAIRE_ATTENDU_SQL = `(inv.recu_le IS NULL
+    OR coalesce(p.inventaire_demande_le > inv.recu_le, false)
+    OR EXISTS (SELECT 1 FROM inventaire.campagne c
+               JOIN inventaire.instantane_theorique t ON t.campagne_id = c.id AND t.bien_id = p.bien_id
+               WHERE c.entite_id = p.entite_id AND c.statut IN ('OUVERTE', 'EN_COURS')
+                 AND c.ouvert_le > inv.recu_le))`;
 const DUREES_JETON = [7, 30, 90] as const;
 
 /** Empreinte de comparaison quand le préfixe est inconnu : même durée de réponse dans tous les cas. */
@@ -92,6 +103,8 @@ export interface PosteSupervise {
   alertesOuvertes: number;
   retire: boolean;
   typeMateriel: string | null;
+  /** Inventaire complet demandé, pas encore reçu (la machine l'enverra à son prochain passage). */
+  inventaireDemande: boolean;
 }
 
 export interface DetailPoste extends PosteSupervise {
@@ -500,6 +513,42 @@ export class SupervisionService {
     return this.lirePoste(entiteId, id);
   }
 
+  /**
+   * Demande l'inventaire complet d'une machine, ou de toutes les machines suivies de l'entité.
+   * Chaque machine l'envoie à son prochain passage (dans l'heure).
+   */
+  async demanderInventaire(
+    acteur: Acteur,
+    entiteId: string,
+    posteId: string | null,
+    contexte: ContexteTrace,
+  ): Promise<{ machines: number }> {
+    return this.base.avecEntites([entiteId], async (client) => {
+      const r = await client.query<{ id: string }>(
+        `UPDATE supervision.poste SET inventaire_demande_le = now(), inventaire_demande_par = $3
+         WHERE entite_id = $1 AND revoque_le IS NULL AND ($2::uuid IS NULL OR id = $2) RETURNING id`,
+        [entiteId, posteId, acteur.utilisateurId],
+      );
+      if (posteId && !r.rows[0]) {
+        throw new ErreurMetier('RESSOURCE_INTROUVABLE', 'Machine introuvable ou retirée.');
+      }
+      for (const ligne of r.rows) {
+        await this.journal.insererModification(
+          client,
+          entiteId,
+          acteur.utilisateurId,
+          'poste_supervise',
+          ligne.id,
+          {},
+          { inventaireDemande: true },
+          contexte,
+          'Inventaire complet demandé',
+        );
+      }
+      return { machines: r.rows.length };
+    });
+  }
+
   // —— Côté agent (sans compte : jeton puis clé de la machine) ——
 
   /**
@@ -647,6 +696,7 @@ export class SupervisionService {
     const identite = normaliserIdentite(corps['identite']);
     const sante = normaliserSante(corps['sante']);
     const inventaire = corps['inventaire'] == null ? null : normaliserInventaire(corps['inventaire']);
+    const inventaireForce = corps['inventaireForce'] === true;
     const versionAgent =
       typeof corps['versionAgent'] === 'string' ? corps['versionAgent'].slice(0, 30) : null;
     const alertes = calculerAlertes(sante);
@@ -661,9 +711,11 @@ export class SupervisionService {
         nom_machine: string;
         etat: ReponseReleve['etat'] | 'INCONNU';
         inventaire_le: Date | null;
+        inventaire_attendu: boolean;
       }>(
-        `SELECT p.bien_id, p.dernier_releve_le, p.uuid_materiel, p.nom_machine, p.etat, i.recu_le AS inventaire_le
-         FROM supervision.poste p LEFT JOIN supervision.inventaire_poste i ON i.poste_id = p.id
+        `SELECT p.bien_id, p.dernier_releve_le, p.uuid_materiel, p.nom_machine, p.etat, inv.recu_le AS inventaire_le,
+                ${INVENTAIRE_ATTENDU_SQL} AS inventaire_attendu
+         FROM supervision.poste p LEFT JOIN supervision.inventaire_poste inv ON inv.poste_id = p.id
          WHERE p.id = $1 FOR UPDATE OF p`,
         [posteId],
       );
@@ -677,13 +729,16 @@ export class SupervisionService {
       const inventaireAge = poste.inventaire_le ? maintenant - poste.inventaire_le.getTime() : Infinity;
       const prendreReleve =
         !poste.dernier_releve_le || maintenant - poste.dernier_releve_le.getTime() >= INTERVALLE_MINIMAL_MS;
-      const prendreInventaire = inventaire !== null && inventaireAge >= INVENTAIRE_MINIMAL_MS;
+      // Un inventaire non demandé est ignoré, sauf s'il est relancé à la main sur la machine.
+      const prendreInventaire =
+        inventaire !== null &&
+        (poste.inventaire_attendu || (inventaireForce && inventaireAge >= INVENTAIRE_MINIMAL_MS));
       if (!prendreReleve && !prendreInventaire) {
         // Trop rapproché : rien à réenregistrer.
         return {
           intervalleMinutes: INTERVALLE_MINUTES,
           etat: poste.etat === 'INCONNU' ? 'BON' : poste.etat,
-          inventaireAttendu: inventaireAge >= INVENTAIRE_PERIME_MS,
+          inventaireAttendu: poste.inventaire_attendu,
         };
       }
       let bienId = poste.bien_id;
@@ -761,7 +816,7 @@ export class SupervisionService {
       return {
         intervalleMinutes: INTERVALLE_MINUTES,
         etat,
-        inventaireAttendu: !prendreInventaire && inventaireAge >= INVENTAIRE_PERIME_MS,
+        inventaireAttendu: !prendreInventaire && poste.inventaire_attendu,
       };
     });
   }
@@ -984,12 +1039,14 @@ interface LignePoste {
   alertes_ouvertes: number;
   revoque_le: Date | null;
   type_materiel: string | null;
+  inventaire_attendu: boolean;
 }
 
 const SELECT_POSTE = `
   SELECT p.*, host(p.derniere_adresse_ip) AS derniere_adresse_ip, b.code_bien, b.libelle AS libelle_bien,
          (SELECT count(*)::int FROM supervision.alerte a WHERE a.poste_id = p.id AND a.resolue_le IS NULL) AS alertes_ouvertes,
-         inv.materiel->>'type' AS type_materiel
+         inv.materiel->>'type' AS type_materiel,
+         ${INVENTAIRE_ATTENDU_SQL} AS inventaire_attendu
   FROM supervision.poste p
   LEFT JOIN patrimoine.bien b ON b.id = p.bien_id
   LEFT JOIN supervision.inventaire_poste inv ON inv.poste_id = p.id`;
@@ -1018,5 +1075,6 @@ function versPoste(p: LignePoste): PosteSupervise {
     alertesOuvertes: p.alertes_ouvertes,
     retire: !!p.revoque_le,
     typeMateriel: p.type_materiel,
+    inventaireDemande: !p.revoque_le && p.inventaire_attendu,
   };
 }

@@ -2,12 +2,31 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.28-3",
+      "obligatoire": false,
+      "titre": "Agent SIGP : l'inventaire des ordinateurs quand vous le décidez",
+      "points": [
+        {
+          "texte": "L’inventaire complet d’un ordinateur (matériel, logiciels, sécurité) n’est plus envoyé chaque jour : il part à l’installation de l’agent, quand vous lancez un inventaire, ou quand vous cliquez « Relever l’inventaire ».",
+          "permissions": ["agent-sigp:lire"]
+        },
+        {
+          "texte": "Page « Agent SIGP sur les ordinateurs » : bouton « Relever l’inventaire de tous les ordinateurs », ou d’un seul depuis sa fiche. Chaque ordinateur allumé l’envoie dans l’heure.",
+          "permissions": ["agent-sigp:gerer"]
+        },
+        {
+          "texte": "Retéléchargez l’agent sur le site et réinstallez-le sur les ordinateurs pour en profiter.",
+          "permissions": ["agent-sigp:gerer"]
+        }
+      ]
+    },
+    {
       "version": "2026.12.28-2",
       "obligatoire": false,
       "titre": "Agent SIGP : l'inventaire complet de chaque ordinateur",
       "points": [
         {
-          "texte": "Chaque ordinateur suivi envoie une fois par jour son inventaire complet : processeur, mémoire, disques, écrans, imprimantes et logiciels installés. Ouvrez une machine (page « Agent SIGP sur les ordinateurs ») ou l’onglet « Ordinateur » de la fiche du bien.",
+          "texte": "Chaque ordinateur suivi envoie son inventaire complet : processeur, mémoire, disques, écrans, imprimantes et logiciels installés. Ouvrez une machine (page « Agent SIGP sur les ordinateurs ») ou l’onglet « Ordinateur » de la fiche du bien.",
           "permissions": ["agent-sigp:lire"]
         },
         {

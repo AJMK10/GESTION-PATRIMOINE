@@ -158,6 +158,23 @@ export class SupervisionController {
     );
   }
 
+  @Post('demandes-inventaire')
+  @HttpCode(200)
+  @PermissionExigee('agent-sigp:gerer')
+  async demanderInventaire(
+    @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Req() requete: FastifyRequest,
+    @Body() corps: unknown,
+  ): Promise<{ machines: number }> {
+    const posteId = objet(corps)['posteId'];
+    return this.service.demanderInventaire(
+      requete.acteur!,
+      contexte.entiteIds[0]!,
+      typeof posteId === 'string' ? uuid(posteId, 'posteId') : null,
+      contexteTrace(requete),
+    );
+  }
+
   @Post('postes/:id/retrait')
   @HttpCode(200)
   @PermissionExigee('agent-sigp:gerer')

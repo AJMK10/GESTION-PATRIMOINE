@@ -48,6 +48,8 @@ type PosteSupervise = {
   alertesOuvertes: number;
   retire: boolean;
   typeMateriel: string | null;
+  /** Inventaire complet demandé, pas encore envoyé par la machine. */
+  inventaireDemande: boolean;
 };
 type Sante = {
   disques: {
@@ -352,6 +354,32 @@ export function AgentSigp({
     }
   }
 
+  /** Demande l'inventaire complet d'une machine, ou de toutes : chacune l'envoie à son prochain passage. */
+  async function demanderInventaire(poste: DetailPoste | null) {
+    setEnCours(true);
+    try {
+      const r = await appeler<{ machines: number }>('/api/v1/agent-sigp/gestion/demandes-inventaire', {
+        entiteId,
+        method: 'POST',
+        corps: poste ? { posteId: poste.id } : {},
+      });
+      if (poste) {
+        setDetail(await appeler<DetailPoste>(`/api/v1/agent-sigp/gestion/postes/${poste.id}`, { entiteId }));
+      } else {
+        setMessage(
+          r.machines === 0
+            ? 'Aucun ordinateur suivi pour l’instant.'
+            : `✓ Inventaire demandé à ${r.machines} ordinateur${r.machines > 1 ? 's' : ''} : chacun l’enverra dans l’heure, dès qu’il est allumé.`,
+        );
+      }
+      await charger();
+    } catch (e) {
+      setMessage(erreur(e, 'Demande refusée.'));
+    } finally {
+      setEnCours(false);
+    }
+  }
+
   async function retirer(poste: DetailPoste, motif: string) {
     setEnCours(true);
     try {
@@ -394,12 +422,25 @@ export function AgentSigp({
             </p>
           </div>
           {peutGerer && (
-            <BoutonIcone
-              action="cle"
-              avecLibelle
-              libelle="Créer un jeton d’installation"
-              onClick={() => setNouveauJeton({ libelle: '', dureeJours: 7 })}
-            />
+            <div className="agent-sigp-actions">
+              {postes.some((p) => !p.retire) && (
+                <button
+                  type="button"
+                  className="bouton"
+                  disabled={enCours}
+                  title="Chaque ordinateur envoie son matériel, ses logiciels et sa sécurité dans l’heure"
+                  onClick={() => void demanderInventaire(null)}
+                >
+                  Relever l’inventaire de tous les ordinateurs
+                </button>
+              )}
+              <BoutonIcone
+                action="cle"
+                avecLibelle
+                libelle="Créer un jeton d’installation"
+                onClick={() => setNouveauJeton({ libelle: '', dureeJours: 7 })}
+              />
+            </div>
           )}
         </div>
         <div className="ak-card-body">
@@ -451,6 +492,7 @@ export function AgentSigp({
                         {p.typeMateriel ? `${TYPES_MATERIEL[p.typeMateriel] ?? p.typeMateriel} · ` : ''}
                         {[p.fabricant, p.modele].filter(Boolean).join(' ') || 'Modèle inconnu'}
                         {p.numeroSerie ? ` · n° ${p.numeroSerie}` : ''}
+                        {p.inventaireDemande ? ' · inventaire demandé' : ''}
                       </small>
                     </td>
                     <td>
@@ -781,6 +823,26 @@ export function AgentSigp({
       >
         {detail && (
           <div className="agent-sigp-detail">
+            {detail.inventaireDemande ? (
+              <p className="agent-sigp-demande">
+                Inventaire demandé : l’ordinateur l’enverra dans l’heure, dès qu’il est allumé.
+              </p>
+            ) : (
+              peutGerer &&
+              !detail.retire && (
+                <p className="agent-sigp-demande">
+                  <button
+                    type="button"
+                    className="bouton"
+                    disabled={enCours}
+                    onClick={() => void demanderInventaire(detail)}
+                  >
+                    Relever l’inventaire de cet ordinateur
+                  </button>{' '}
+                  <small className="muted">Matériel, logiciels et sécurité à jour, reçus dans l’heure.</small>
+                </p>
+              )
+            )}
             <div className="agent-sigp-onglets" role="tablist">
               {ONGLETS_ORDINATEUR.map(([cle, libelle]) => (
                 <button
@@ -1042,8 +1104,8 @@ export function InventaireOrdinateur({
   if (onglet === 'changements') {
     return detail.changements.length === 0 ? (
       <p className="muted">
-        Aucun changement constaté. SIGP compare chaque jour l’inventaire de la machine au précédent : pièce
-        retirée ou ajoutée, écran ou imprimante, logiciel installé ou désinstallé.
+        Aucun changement constaté. À chaque inventaire, SIGP compare la machine à l’inventaire précédent :
+        pièce retirée ou ajoutée, écran ou imprimante, logiciel installé ou désinstallé.
       </p>
     ) : (
       <ul className="agent-sigp-changements">
@@ -1061,8 +1123,9 @@ export function InventaireOrdinateur({
   if (!inv) {
     return (
       <p className="muted">
-        Inventaire pas encore reçu : l’agent l’envoie une fois par jour avec son relevé. Pour l’avoir tout de
-        suite, lancez <code>sigp-agent.exe releve --maintenant --inventaire</code> en administrateur.
+        Inventaire pas encore reçu. L’agent l’envoie à son installation, quand un inventaire est lancé, ou
+        quand on clique « Relever l’inventaire ». Sur la machine, en administrateur :{' '}
+        <code>sigp-agent.exe releve --maintenant --inventaire</code>.
       </p>
     );
   }

@@ -33,7 +33,7 @@ const ATOUTS_AGENT: Array<[string, string]> = [
   ],
   [
     'Inventaire complet de la machine',
-    'Processeur, mémoire, disques, écrans, imprimantes et logiciels installés, mis à jour chaque jour. Une pièce retirée ou échangée est signalée.',
+    'Processeur, mémoire, disques, écrans, imprimantes et logiciels installés, relevés quand vous lancez un inventaire. Une pièce retirée ou échangée est signalée.',
   ],
   [
     'Sécurité surveillée',

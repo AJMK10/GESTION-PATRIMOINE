@@ -208,11 +208,6 @@ describe('Agent SIGP sur les ordinateurs', () => {
         `UPDATE supervision.poste SET dernier_releve_le = now() - interval '1 hour' WHERE uuid_materiel = $1`,
         [UUID_MATERIEL],
       );
-      await db.query(
-        `UPDATE supervision.inventaire_poste SET recu_le = now() - interval '2 days'
-         WHERE poste_id IN (SELECT id FROM supervision.poste WHERE uuid_materiel = $1)`,
-        [UUID_MATERIEL],
-      );
     });
     return appeler<{ etat: string; intervalleMinutes: number; inventaireAttendu: boolean }>(
       '/api/v1/agent-sigp/releves',
@@ -355,15 +350,39 @@ describe('Agent SIGP sur les ordinateurs', () => {
     expect(detail.changements).toEqual([]);
     expect(detail.alertes.filter((a) => !a.resolueLe).map((a) => a.code)).toEqual(['ANTIVIRUS_ABSENT']);
 
-    // Le relevé horaire (santé seule) ne résout pas une alerte venue de l'inventaire.
+    // Le relevé horaire (santé seule) ne résout pas une alerte venue de l'inventaire, et ne
+    // redemande pas d'inventaire : il n'est fait que sur demande.
     const horaire = await releve(santeBonne);
-    expect(horaire.corps).toMatchObject({ etat: 'ATTENTION', inventaireAttendu: true });
+    expect(horaire.corps).toMatchObject({ etat: 'ATTENTION', inventaireAttendu: false });
 
-    // Le lendemain : une barrette de mémoire a disparu, un logiciel a été installé.
+    // Plus tard : une barrette de mémoire a disparu, un logiciel a été installé.
     const modifie = inventaire(1);
     modifie.logiciels.push({ nom: 'AnyDesk', version: '9.0', editeur: 'AnyDesk Software' });
+    // Un inventaire que personne n'a demandé est ignoré.
     await releve(santeBonne, cleMachine, {}, modifie);
     detail = (await appeler<DetailPoste>(`/api/v1/agent-sigp/gestion/postes/${posteId}`)).corps;
+    expect(detail.changements).toEqual([]);
+
+    // Quelqu'un clique « Relever l'inventaire » : la machine l'envoie à son passage suivant.
+    const lecteur = await appeler('/api/v1/agent-sigp/gestion/demandes-inventaire', {
+      autorisation: null,
+      corps: { posteId },
+    });
+    expect(lecteur.statut).toBe(401);
+    const demande = await appeler<{ machines: number }>('/api/v1/agent-sigp/gestion/demandes-inventaire', {
+      corps: { posteId },
+    });
+    expect(demande.statut, demande.texte).toBe(200);
+    expect(demande.corps.machines).toBe(1);
+    expect(
+      (await appeler<PosteSupervise[]>(`/api/v1/agent-sigp/gestion/postes?bienId=${bienId}`)).corps[0]!
+        .inventaireDemande,
+    ).toBe(true);
+    expect((await releve(santeBonne)).corps.inventaireAttendu).toBe(true);
+    const envoye = await releve(santeBonne, cleMachine, {}, modifie);
+    expect(envoye.corps.inventaireAttendu).toBe(false);
+    detail = (await appeler<DetailPoste>(`/api/v1/agent-sigp/gestion/postes/${posteId}`)).corps;
+    expect(detail.inventaireDemande).toBe(false);
     expect(detail.changements.map((c) => c.description).sort()).toEqual([
       'Barrette mémoire de 8 Go (DIMM B) retirée',
       '« AnyDesk 9.0 » installé',
@@ -420,7 +439,10 @@ describe('Agent SIGP sur les ordinateurs', () => {
       }
       void x;
     });
-    expect((await releve(santeBonne)).statut).toBe(200);
+    // L'inventaire lancé demande aussi l'inventaire complet des ordinateurs qu'il compte.
+    const pendant = await releve(santeBonne);
+    expect(pendant.statut).toBe(200);
+    expect(pendant.corps.inventaireAttendu).toBe(true);
     const suivi = await appeler<SuiviInventaire[]>('/api/v1/agent-sigp/gestion/inventaires');
     expect(suivi.corps.find((c) => c.campagneId === campagneId)).toMatchObject({
       ordinateursSuivis: 1,
