@@ -7,6 +7,7 @@ import {
   Inject,
   Param,
   Post,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -27,6 +28,7 @@ import {
   type JetonInscription,
   type PosteSupervise,
   type ReponseReleve,
+  type SuiviInventaire,
   SupervisionService,
 } from './supervision.service.js';
 
@@ -113,8 +115,17 @@ export class SupervisionController {
 
   @Get('postes')
   @PermissionExigee('agent-sigp:lire')
-  async postes(@EntiteDeTravail(false) contexte: ContexteEntite): Promise<PosteSupervise[]> {
-    return this.service.listerPostes(contexte.entiteIds[0]!);
+  async postes(
+    @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Query('bienId') bienId: string | undefined,
+  ): Promise<PosteSupervise[]> {
+    return this.service.listerPostes(contexte.entiteIds[0]!, bienId ? uuid(bienId, 'bienId') : undefined);
+  }
+
+  @Get('inventaires')
+  @PermissionExigee('agent-sigp:lire')
+  async inventaires(@EntiteDeTravail(false) contexte: ContexteEntite): Promise<SuiviInventaire[]> {
+    return this.service.suiviInventaires(contexte.entiteIds[0]!);
   }
 
   @Get('postes/:id')

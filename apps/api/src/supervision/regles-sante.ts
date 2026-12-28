@@ -56,7 +56,26 @@ export type CodeAlerte =
   | 'SURCHAUFFE'
   | 'PLANTAGES'
   | 'ARRETS_BRUTAUX'
-  | 'MEMOIRE_DEFAILLANTE';
+  | 'MEMOIRE_DEFAILLANTE'
+  | 'ANTIVIRUS_ABSENT'
+  | 'ANTIVIRUS_PERIME'
+  | 'PARE_FEU_INACTIF'
+  | 'WINDOWS_NON_ACTIVE'
+  | 'MISES_A_JOUR_ABSENTES'
+  | 'SYSTEME_NON_SUIVI'
+  | 'MATERIEL_MODIFIE';
+
+/** Alertes tirées du relevé horaire ; les autres viennent de l'inventaire quotidien. */
+export const CODES_SANTE: readonly CodeAlerte[] = [
+  'DISQUE_DEFAILLANT',
+  'DISQUE_USE',
+  'DISQUE_PLEIN',
+  'BATTERIE_USEE',
+  'SURCHAUFFE',
+  'PLANTAGES',
+  'ARRETS_BRUTAUX',
+  'MEMOIRE_DEFAILLANTE',
+];
 
 export interface AlerteCalculee {
   code: CodeAlerte;
@@ -73,6 +92,13 @@ export const LIBELLES_ALERTES: Record<CodeAlerte, string> = {
   PLANTAGES: 'Plantages à répétition',
   ARRETS_BRUTAUX: 'Arrêts brutaux',
   MEMOIRE_DEFAILLANTE: 'Erreur matérielle grave',
+  ANTIVIRUS_ABSENT: 'Antivirus absent ou désactivé',
+  ANTIVIRUS_PERIME: 'Antivirus pas à jour',
+  PARE_FEU_INACTIF: 'Pare-feu désactivé',
+  WINDOWS_NON_ACTIVE: 'Windows non activé',
+  MISES_A_JOUR_ABSENTES: 'Mises à jour Windows en retard',
+  SYSTEME_NON_SUIVI: 'Windows plus suivi par Microsoft',
+  MATERIEL_MODIFIE: 'Matériel modifié',
 };
 
 /** Numéros de série « par défaut » des fabricants : ils n'identifient pas une machine. */
@@ -102,14 +128,14 @@ export function numeroSerieUtile(numero: string | null): string | null {
   return n;
 }
 
-function objet(v: unknown, nom: string): Record<string, unknown> {
+export function objet(v: unknown, nom: string): Record<string, unknown> {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) {
     throw new ErreurMetier('REQUETE_INVALIDE', `${nom} : objet attendu.`);
   }
   return v as Record<string, unknown>;
 }
 
-function texte(v: unknown, max: number): string | null {
+export function texte(v: unknown, max: number): string | null {
   if (typeof v !== 'string') return null;
   // Caractères de contrôle retirés : ces textes sont affichés et journalisés.
   // eslint-disable-next-line no-control-regex
@@ -118,12 +144,12 @@ function texte(v: unknown, max: number): string | null {
 }
 
 /** Liste attendue ; PowerShell rend parfois un élément seul sans crochets. */
-function liste(v: unknown): unknown[] {
+export function liste(v: unknown): unknown[] {
   if (Array.isArray(v)) return v;
   return typeof v === 'object' && v !== null ? [v] : [];
 }
 
-function nombre(v: unknown, min: number, max: number): number | null {
+export function nombre(v: unknown, min: number, max: number): number | null {
   if (typeof v !== 'number' || !Number.isFinite(v)) return null;
   return Math.min(max, Math.max(min, v));
 }

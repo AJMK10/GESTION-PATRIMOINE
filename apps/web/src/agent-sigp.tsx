@@ -1,3 +1,4 @@
+import type React from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { appeler, type BienResume, ErreurApi } from './api.js';
@@ -46,6 +47,7 @@ type PosteSupervise = {
   silencieux: boolean;
   alertesOuvertes: number;
   retire: boolean;
+  typeMateriel: string | null;
 };
 type Sante = {
   disques: {
@@ -66,12 +68,107 @@ type Sante = {
   erreursMemoire7j: number;
   demarreLe: string | null;
 };
+type Inventaire = {
+  recuLe: string;
+  materiel: {
+    type: string | null;
+    processeurs: {
+      nom: string;
+      coeurs: number | null;
+      threads: number | null;
+      frequenceMhz: number | null;
+    }[];
+    memoire: {
+      totaleGo: number | null;
+      emplacements: number | null;
+      barrettes: {
+        capaciteGo: number | null;
+        vitesseMhz: number | null;
+        fabricant: string | null;
+        numeroSerie: string | null;
+        emplacement: string | null;
+      }[];
+    };
+    carteMere: { fabricant: string | null; modele: string | null; numeroSerie: string | null } | null;
+    bios: { fabricant: string | null; version: string | null; date: string | null } | null;
+    disques: {
+      nom: string;
+      type: string | null;
+      tailleGo: number | null;
+      numeroSerie: string | null;
+      bus: string | null;
+    }[];
+    cartesGraphiques: { nom: string; memoireMo: number | null; versionPilote: string | null }[];
+    reseau: { nom: string; mac: string | null; vitesseMbps: number | null }[];
+    ecrans: {
+      fabricant: string | null;
+      modele: string | null;
+      numeroSerie: string | null;
+      annee: number | null;
+    }[];
+    imprimantes: { nom: string; pilote: string | null; port: string | null; reseau: boolean }[];
+  };
+  systeme: {
+    nom: string | null;
+    version: string | null;
+    build: number | null;
+    architecture: string | null;
+    installeLe: string | null;
+    domaine: string | null;
+    active: boolean | null;
+    adressesIp: string[];
+  };
+  securite: {
+    antivirus: { nom: string; actif: boolean | null; aJour: boolean | null }[] | null;
+    pareFeuActif: boolean | null;
+    chiffrementDisque: boolean | null;
+    derniereMiseAJourLe: string | null;
+    redemarrageEnAttente: boolean | null;
+  };
+  logiciels: { nom: string; version: string | null; editeur: string | null; installeLe: string | null }[];
+};
+type Changement = {
+  categorie: string;
+  nature: 'AJOUT' | 'RETRAIT' | 'MODIFICATION';
+  description: string;
+  detecteLe: string;
+};
 type DetailPoste = PosteSupervise & {
   adressesMac: string[];
   sante: Sante | null;
   alertes: AlertePoste[];
   releves: { recuLe: string; etat: string }[];
+  inventaire: Inventaire | null;
+  changements: Changement[];
 };
+type SuiviInventaire = {
+  campagneId: string;
+  code: string | null;
+  libelle: string;
+  statut: string;
+  ordinateursSuivis: number;
+  ordinateursVus: number;
+  autresBiensVus: number;
+  nonVus: { posteId: string; nomMachine: string; codeBien: string; dernierReleveLe: string | null }[];
+};
+
+const TYPES_MATERIEL: Record<string, string> = {
+  PORTABLE: 'Portable',
+  FIXE: 'Ordinateur fixe',
+  TOUT_EN_UN: 'Tout-en-un',
+  SERVEUR: 'Serveur',
+  TABLETTE: 'Tablette',
+  AUTRE: 'Autre',
+};
+
+const ONGLETS_ORDINATEUR = [
+  ['etat', 'État'],
+  ['materiel', 'Matériel'],
+  ['logiciels', 'Logiciels'],
+  ['securite', 'Sécurité'],
+  ['changements', 'Changements'],
+] as const;
+type OngletOrdinateur = (typeof ONGLETS_ORDINATEUR)[number][0];
 
 const ETATS: Record<EtatPoste, { libelle: string; ton: string }> = {
   BON: { libelle: 'Bon état', ton: 'succes' },
@@ -133,17 +230,21 @@ export function AgentSigp({
   const [detail, setDetail] = useState<DetailPoste | null>(null);
   const [bienChoisi, setBienChoisi] = useState<BienResume | null>(null);
   const [motifRetrait, setMotifRetrait] = useState<string | null>(null);
+  const [ongletDetail, setOngletDetail] = useState<OngletOrdinateur>('etat');
+  const [inventaires, setInventaires] = useState<SuiviInventaire[]>([]);
 
   const charger = useCallback(async () => {
     try {
-      const [p, j] = await Promise.all([
+      const [p, j, i] = await Promise.all([
         appeler<PosteSupervise[]>('/api/v1/agent-sigp/gestion/postes', { entiteId }),
         peutGerer
           ? appeler<JetonInscription[]>('/api/v1/agent-sigp/gestion/jetons', { entiteId })
           : Promise.resolve([]),
+        appeler<SuiviInventaire[]>('/api/v1/agent-sigp/gestion/inventaires', { entiteId }).catch(() => []),
       ]);
       setPostes(p);
       setJetons(j);
+      setInventaires(i);
     } catch (e) {
       setMessage(erreur(e, 'Chargement impossible.'));
     }
@@ -154,6 +255,7 @@ export function AgentSigp({
       try {
         setBienChoisi(null);
         setMotifRetrait(null);
+        setOngletDetail('etat');
         setDetail(await appeler<DetailPoste>(`/api/v1/agent-sigp/gestion/postes/${id}`, { entiteId }));
       } catch (e) {
         setMessage(erreur(e, 'Machine introuvable.'));
@@ -287,8 +389,8 @@ export function AgentSigp({
             <h1>Agent SIGP sur les ordinateurs</h1>
             <p>
               Un petit programme installé sur chaque ordinateur Windows le reconnaît par son numéro de série,
-              même sans étiquette, le compte pendant les inventaires et signale ses pannes (disque, batterie,
-              surchauffe, plantages) à la maintenance.
+              même sans étiquette, relève tout son matériel et ses logiciels, surveille sa sécurité, le compte
+              pendant les inventaires et signale ses pannes à la maintenance.
             </p>
           </div>
           {peutGerer && (
@@ -346,6 +448,7 @@ export function AgentSigp({
                       <strong>{p.nomMachine}</strong>
                       <br />
                       <small className="muted">
+                        {p.typeMateriel ? `${TYPES_MATERIEL[p.typeMateriel] ?? p.typeMateriel} · ` : ''}
                         {[p.fabricant, p.modele].filter(Boolean).join(' ') || 'Modèle inconnu'}
                         {p.numeroSerie ? ` · n° ${p.numeroSerie}` : ''}
                       </small>
@@ -401,6 +504,65 @@ export function AgentSigp({
             </table>
           </div>
 
+          {inventaires.map((c) => (
+            <section
+              key={c.campagneId}
+              className="agent-sigp-inventaire"
+              aria-label={`Inventaire ${c.libelle}`}
+            >
+              <h2>
+                Inventaire en cours : {c.libelle}
+                {c.code ? <small className="muted"> ({c.code})</small> : null}
+              </h2>
+              {c.ordinateursSuivis === 0 ? (
+                <p className="muted">
+                  Aucun ordinateur suivi par l’agent n’est dans cet inventaire : rattachez les machines à
+                  leurs biens pour qu’elles se comptent seules.
+                </p>
+              ) : (
+                <>
+                  <div className="agent-sigp-jauge" aria-hidden>
+                    <span
+                      style={{ width: `${Math.round((c.ordinateursVus / c.ordinateursSuivis) * 100)}%` }}
+                    />
+                  </div>
+                  <p>
+                    <strong>
+                      {c.ordinateursVus} ordinateur{c.ordinateursVus > 1 ? 's' : ''} sur {c.ordinateursSuivis}
+                    </strong>{' '}
+                    déjà compté{c.ordinateursVus > 1 ? 's' : ''} par l’agent, sans scanner d’étiquette
+                    {c.autresBiensVus > 0
+                      ? `, et ${c.autresBiensVus} écran${c.autresBiensVus > 1 ? 's' : ''} reconnu${c.autresBiensVus > 1 ? 's' : ''} par son numéro de série`
+                      : ''}
+                    .
+                  </p>
+                  {c.nonVus.length > 0 && (
+                    <details>
+                      <summary>
+                        {c.nonVus.length} ordinateur{c.nonVus.length > 1 ? 's' : ''} pas encore vu
+                        {c.nonVus.length > 1 ? 's' : ''} : à allumer ou à chercher sur place
+                      </summary>
+                      <ul>
+                        {c.nonVus.map((n) => (
+                          <li key={n.posteId}>
+                            <button
+                              type="button"
+                              className="lien-action"
+                              onClick={() => void ouvrir(n.posteId)}
+                            >
+                              {n.nomMachine}
+                            </button>{' '}
+                            — bien {n.codeBien} · dernier signe de vie : {dateHeure(n.dernierReleveLe)}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </>
+              )}
+            </section>
+          ))}
+
           <details className="agent-sigp-aide" open={actifs.length === 0}>
             <summary>Installer l’agent sur les ordinateurs</summary>
             <ol>
@@ -432,9 +594,9 @@ export function AgentSigp({
             </ol>
             <ul>
               <li>
-                L’agent ne lit que l’état du matériel. Il ne lit jamais les fichiers, la navigation, l’écran
-                ou le clavier. La commande <code>sigp-agent.exe apercu</code> montre exactement ce qui est
-                envoyé.
+                L’agent relève l’état de la machine, son matériel et les logiciels installés pour tous. Il ne
+                lit jamais les fichiers, les documents, la navigation, l’écran ou le clavier. La commande{' '}
+                <code>sigp-agent.exe apercu</code> montre exactement ce qui est envoyé.
               </li>
               <li>
                 Il envoie un relevé chaque heure, en HTTPS, avec une clé propre à la machine, chiffrée par
@@ -619,204 +781,528 @@ export function AgentSigp({
       >
         {detail && (
           <div className="agent-sigp-detail">
-            <p>
-              <span className={`badge-attribution badge-attribution-${ETATS[detail.etat].ton}`}>
-                {ETATS[detail.etat].libelle}
-              </span>{' '}
-              <small className="muted">
-                Dernier relevé : {dateHeure(detail.dernierReleveLe)}
-                {detail.derniereAdresseIp ? ` depuis ${detail.derniereAdresseIp}` : ''} ·{' '}
-                {detail.systeme ?? 'Windows'} · agent {detail.versionAgent ?? '?'}
-              </small>
-            </p>
-
-            <h3>Pannes et alertes</h3>
-            {detail.alertes.length === 0 ? (
-              <p className="muted">Aucune alerte.</p>
+            <div className="agent-sigp-onglets" role="tablist">
+              {ONGLETS_ORDINATEUR.map(([cle, libelle]) => (
+                <button
+                  key={cle}
+                  type="button"
+                  role="tab"
+                  aria-selected={ongletDetail === cle}
+                  className={ongletDetail === cle ? 'actif' : undefined}
+                  onClick={() => setOngletDetail(cle)}
+                >
+                  {libelle}
+                  {cle === 'logiciels' && detail.inventaire ? ` (${detail.inventaire.logiciels.length})` : ''}
+                </button>
+              ))}
+            </div>
+            {ongletDetail !== 'etat' ? (
+              <InventaireOrdinateur detail={detail} onglet={ongletDetail} />
             ) : (
-              <ul className="agent-sigp-alertes">
-                {detail.alertes.map((a) => (
-                  <li
-                    key={a.id}
-                    className={a.resolueLe ? 'resolue' : a.niveau === 'PANNE' ? 'panne' : 'attention'}
-                  >
-                    <strong>{a.libelle}</strong> — {a.message}
-                    <br />
-                    <small className="muted">
-                      Depuis le {dateHeure(a.apparueLe)}
-                      {a.resolueLe ? ` · résolue le ${dateHeure(a.resolueLe)}` : ''}
-                      {a.demandeInterventionNumero
-                        ? ` · demande d’intervention ${a.demandeInterventionNumero}`
-                        : ''}
-                    </small>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {detail.sante && (
               <>
-                <h3>État du matériel</h3>
-                <table className="tableau agent-sigp-sante">
-                  <tbody>
-                    {detail.sante.disques.map((d, i) => (
-                      <tr key={`d${i}`}>
-                        <th>Disque {d.nom}</th>
-                        <td>
-                          {[
-                            d.type,
-                            go(d.tailleGo),
-                            santeDisque(d.sante),
-                            d.usurePourcent != null ? `usure ${nb(d.usurePourcent)} %` : null,
-                            d.temperatureC != null ? `${nb(d.temperatureC)} °C` : null,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                          {d.predictionPanne ? ' · panne annoncée' : ''}
-                        </td>
-                      </tr>
-                    ))}
-                    {detail.sante.volumes.map((v) => (
-                      <tr key={v.lettre}>
-                        <th>Lecteur {v.lettre}</th>
-                        <td>
-                          {go(v.libreGo)} libres sur {go(v.tailleGo)}
-                        </td>
-                      </tr>
-                    ))}
-                    {detail.sante.batterie && (
-                      <tr>
-                        <th>Batterie</th>
-                        <td>
-                          {Math.round(
-                            (detail.sante.batterie.capacitePleineMwh /
-                              detail.sante.batterie.capaciteConcueMwh) *
-                              100,
-                          )}{' '}
-                          % de sa charge d’origine
-                        </td>
-                      </tr>
-                    )}
-                    <tr>
-                      <th>Mémoire</th>
-                      <td>{go(detail.sante.memoireGo)}</td>
-                    </tr>
-                    {detail.sante.temperatureC != null && (
-                      <tr>
-                        <th>Température</th>
-                        <td>{nb(detail.sante.temperatureC)} °C</td>
-                      </tr>
-                    )}
-                    <tr>
-                      <th>Sur 7 jours</th>
-                      <td>
-                        {detail.sante.plantages7j} plantage(s), {detail.sante.arretsBrutaux7j} arrêt(s)
-                        brutal(aux), {detail.sante.erreursMemoire7j} erreur(s) matérielle(s) grave(s)
-                      </td>
-                    </tr>
-                    {detail.sante.demarreLe && (
-                      <tr>
-                        <th>Démarrée le</th>
-                        <td>{dateHeure(detail.sante.demarreLe)}</td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </>
-            )}
+                <EtatOrdinateur detail={detail} />
 
-            <h3>Bien dans SIGP</h3>
-            {detail.bien ? (
-              <p>
-                <strong>{detail.bien.code}</strong> — {detail.bien.libelle}
-                {detail.rattachement === 'AUTOMATIQUE'
-                  ? ' (reconnu par son numéro de série)'
-                  : ' (rattaché à la main)'}
-                {peutGerer && !detail.retire && (
-                  <>
-                    {' '}
-                    <button
-                      type="button"
-                      className="lien-action"
-                      disabled={enCours}
-                      onClick={() => void rattacher(detail, null)}
-                    >
-                      Détacher
-                    </button>
-                  </>
-                )}
-              </p>
-            ) : peutGerer && !detail.retire ? (
-              <div className="agent-sigp-rattacher">
-                <ChoixBien
-                  entiteId={entiteId}
-                  statuts={['EN_SERVICE', 'EN_STOCK', 'EN_PRET']}
-                  bien={bienChoisi}
-                  onChoisir={setBienChoisi}
-                />
-                {bienChoisi && (
-                  <button
-                    type="button"
-                    className="bouton"
-                    disabled={enCours}
-                    onClick={() => void rattacher(detail, bienChoisi.id)}
-                  >
-                    Rattacher à ce bien
-                  </button>
-                )}
-              </div>
-            ) : (
-              <p className="muted">Aucun bien rattaché.</p>
-            )}
-
-            {peutGerer && !detail.retire && (
-              <div className="agent-sigp-retrait">
-                {motifRetrait == null ? (
-                  <button
-                    type="button"
-                    className="bouton bouton-secondaire"
-                    onClick={() => setMotifRetrait('')}
-                  >
-                    Retirer cette machine
-                  </button>
+                <h3>Bien dans SIGP</h3>
+                {detail.bien ? (
+                  <p>
+                    <strong>{detail.bien.code}</strong> — {detail.bien.libelle}
+                    {detail.rattachement === 'AUTOMATIQUE'
+                      ? ' (reconnu par son numéro de série)'
+                      : ' (rattaché à la main)'}
+                    {peutGerer && !detail.retire && (
+                      <>
+                        {' '}
+                        <button
+                          type="button"
+                          className="lien-action"
+                          disabled={enCours}
+                          onClick={() => void rattacher(detail, null)}
+                        >
+                          Détacher
+                        </button>
+                      </>
+                    )}
+                  </p>
+                ) : peutGerer && !detail.retire ? (
+                  <div className="agent-sigp-rattacher">
+                    <ChoixBien
+                      entiteId={entiteId}
+                      statuts={['EN_SERVICE', 'EN_STOCK', 'EN_PRET']}
+                      bien={bienChoisi}
+                      onChoisir={setBienChoisi}
+                    />
+                    {bienChoisi && (
+                      <button
+                        type="button"
+                        className="bouton"
+                        disabled={enCours}
+                        onClick={() => void rattacher(detail, bienChoisi.id)}
+                      >
+                        Rattacher à ce bien
+                      </button>
+                    )}
+                  </div>
                 ) : (
-                  <form
-                    className="formulaire"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void retirer(detail, motifRetrait);
-                    }}
-                  >
-                    <label>
-                      Pourquoi la retirer ? (sa clé cessera de fonctionner)
-                      <input
-                        required
-                        minLength={3}
-                        maxLength={300}
-                        placeholder="Ex. machine sortie du parc, volée, réinstallée"
-                        value={motifRetrait}
-                        onChange={(e) => setMotifRetrait(e.target.value)}
-                      />
-                    </label>
-                    <div className="agent-sigp-actions">
+                  <p className="muted">Aucun bien rattaché.</p>
+                )}
+
+                {peutGerer && !detail.retire && (
+                  <div className="agent-sigp-retrait">
+                    {motifRetrait == null ? (
                       <button
                         type="button"
                         className="bouton bouton-secondaire"
-                        onClick={() => setMotifRetrait(null)}
+                        onClick={() => setMotifRetrait('')}
                       >
-                        Annuler
+                        Retirer cette machine
                       </button>
-                      <button type="submit" className="bouton bouton-danger" disabled={enCours}>
-                        Retirer
-                      </button>
-                    </div>
-                  </form>
+                    ) : (
+                      <form
+                        className="formulaire"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void retirer(detail, motifRetrait);
+                        }}
+                      >
+                        <label>
+                          Pourquoi la retirer ? (sa clé cessera de fonctionner)
+                          <input
+                            required
+                            minLength={3}
+                            maxLength={300}
+                            placeholder="Ex. machine sortie du parc, volée, réinstallée"
+                            value={motifRetrait}
+                            onChange={(e) => setMotifRetrait(e.target.value)}
+                          />
+                        </label>
+                        <div className="agent-sigp-actions">
+                          <button
+                            type="button"
+                            className="bouton bouton-secondaire"
+                            onClick={() => setMotifRetrait(null)}
+                          >
+                            Annuler
+                          </button>
+                          <button type="submit" className="bouton bouton-danger" disabled={enCours}>
+                            Retirer
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
                 )}
-              </div>
+              </>
             )}
           </div>
         )}
       </Modal>
+    </div>
+  );
+}
+
+/** Pannes, alertes et état du matériel d'un ordinateur suivi. */
+export function EtatOrdinateur({ detail }: { detail: DetailPoste }) {
+  return (
+    <>
+      <p>
+        <span className={`badge-attribution badge-attribution-${ETATS[detail.etat].ton}`}>
+          {ETATS[detail.etat].libelle}
+        </span>{' '}
+        <small className="muted">
+          Dernier relevé : {dateHeure(detail.dernierReleveLe)}
+          {detail.derniereAdresseIp ? ` depuis ${detail.derniereAdresseIp}` : ''} ·{' '}
+          {detail.systeme ?? 'Windows'} · agent {detail.versionAgent ?? '?'}
+        </small>
+      </p>
+
+      <h3>Pannes et alertes</h3>
+      {detail.alertes.length === 0 ? (
+        <p className="muted">Aucune alerte.</p>
+      ) : (
+        <ul className="agent-sigp-alertes">
+          {detail.alertes.map((a) => (
+            <li key={a.id} className={a.resolueLe ? 'resolue' : a.niveau === 'PANNE' ? 'panne' : 'attention'}>
+              <strong>{a.libelle}</strong> — {a.message}
+              <br />
+              <small className="muted">
+                Depuis le {dateHeure(a.apparueLe)}
+                {a.resolueLe ? ` · résolue le ${dateHeure(a.resolueLe)}` : ''}
+                {a.demandeInterventionNumero
+                  ? ` · demande d’intervention ${a.demandeInterventionNumero}`
+                  : ''}
+              </small>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {detail.sante && (
+        <>
+          <h3>État du matériel</h3>
+          <table className="tableau agent-sigp-sante">
+            <tbody>
+              {detail.sante.disques.map((d, i) => (
+                <tr key={`d${i}`}>
+                  <th>Disque {d.nom}</th>
+                  <td>
+                    {[
+                      d.type,
+                      go(d.tailleGo),
+                      santeDisque(d.sante),
+                      d.usurePourcent != null ? `usure ${nb(d.usurePourcent)} %` : null,
+                      d.temperatureC != null ? `${nb(d.temperatureC)} °C` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                    {d.predictionPanne ? ' · panne annoncée' : ''}
+                  </td>
+                </tr>
+              ))}
+              {detail.sante.volumes.map((v) => (
+                <tr key={v.lettre}>
+                  <th>Lecteur {v.lettre}</th>
+                  <td>
+                    {go(v.libreGo)} libres sur {go(v.tailleGo)}
+                  </td>
+                </tr>
+              ))}
+              {detail.sante.batterie && (
+                <tr>
+                  <th>Batterie</th>
+                  <td>
+                    {Math.round(
+                      (detail.sante.batterie.capacitePleineMwh / detail.sante.batterie.capaciteConcueMwh) *
+                        100,
+                    )}{' '}
+                    % de sa charge d’origine
+                  </td>
+                </tr>
+              )}
+              <tr>
+                <th>Mémoire</th>
+                <td>{go(detail.sante.memoireGo)}</td>
+              </tr>
+              {detail.sante.temperatureC != null && (
+                <tr>
+                  <th>Température</th>
+                  <td>{nb(detail.sante.temperatureC)} °C</td>
+                </tr>
+              )}
+              <tr>
+                <th>Sur 7 jours</th>
+                <td>
+                  {detail.sante.plantages7j} plantage(s), {detail.sante.arretsBrutaux7j} arrêt(s) brutal(aux),{' '}
+                  {detail.sante.erreursMemoire7j} erreur(s) matérielle(s) grave(s)
+                </td>
+              </tr>
+              {detail.sante.demarreLe && (
+                <tr>
+                  <th>Démarrée le</th>
+                  <td>{dateHeure(detail.sante.demarreLe)}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </>
+      )}
+    </>
+  );
+}
+
+const oui = (v: boolean | null, vrai: string, faux: string) => (v === null ? 'Inconnu' : v ? vrai : faux);
+const jour = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('fr-FR') : '—');
+
+function Lignes({ lignes }: { lignes: (readonly [string, React.ReactNode] | false | null)[] }) {
+  return (
+    <table className="tableau agent-sigp-sante">
+      <tbody>
+        {lignes
+          .filter((l): l is readonly [string, React.ReactNode] => !!l)
+          .map(([titre, valeur], i) => (
+            <tr key={`${titre}${i}`}>
+              <th>{titre}</th>
+              <td>{valeur}</td>
+            </tr>
+          ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** Inventaire complet d'un ordinateur : matériel, logiciels, sécurité et changements. */
+export function InventaireOrdinateur({
+  detail,
+  onglet,
+}: {
+  detail: DetailPoste;
+  onglet: Exclude<OngletOrdinateur, 'etat'>;
+}) {
+  const [recherche, setRecherche] = useState('');
+  const inv = detail.inventaire;
+  if (onglet === 'changements') {
+    return detail.changements.length === 0 ? (
+      <p className="muted">
+        Aucun changement constaté. SIGP compare chaque jour l’inventaire de la machine au précédent : pièce
+        retirée ou ajoutée, écran ou imprimante, logiciel installé ou désinstallé.
+      </p>
+    ) : (
+      <ul className="agent-sigp-changements">
+        {detail.changements.map((c, i) => (
+          <li
+            key={i}
+            className={c.nature === 'RETRAIT' ? 'retrait' : c.nature === 'AJOUT' ? 'ajout' : 'modification'}
+          >
+            <small className="muted">{dateHeure(c.detecteLe)}</small> {c.description}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  if (!inv) {
+    return (
+      <p className="muted">
+        Inventaire pas encore reçu : l’agent l’envoie une fois par jour avec son relevé. Pour l’avoir tout de
+        suite, lancez <code>sigp-agent.exe releve --maintenant --inventaire</code> en administrateur.
+      </p>
+    );
+  }
+  const m = inv.materiel;
+  const recu = <p className="muted">Inventaire du {dateHeure(inv.recuLe)}.</p>;
+  if (onglet === 'materiel') {
+    return (
+      <>
+        {recu}
+        <Lignes
+          lignes={[
+            ['Type', m.type ? (TYPES_MATERIEL[m.type] ?? m.type) : '—'],
+            ['Fabricant et modèle', [detail.fabricant, detail.modele].filter(Boolean).join(' ') || '—'],
+            ['Numéro de série', detail.numeroSerie ?? '—'],
+            ...m.processeurs.map(
+              (p) =>
+                [
+                  'Processeur',
+                  [
+                    p.nom,
+                    p.coeurs ? `${p.coeurs} cœurs` : null,
+                    p.frequenceMhz ? `${nb(p.frequenceMhz / 1000)} GHz` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
+                ] as const,
+            ),
+            [
+              'Mémoire',
+              `${go(m.memoire.totaleGo)}${m.memoire.emplacements ? ` · ${m.memoire.barrettes.length} barrette(s) sur ${m.memoire.emplacements} emplacement(s)` : ''}`,
+            ],
+            ...m.memoire.barrettes.map(
+              (b) =>
+                [
+                  `  Barrette ${b.emplacement ?? ''}`.trim(),
+                  [
+                    go(b.capaciteGo),
+                    b.vitesseMhz ? `${b.vitesseMhz} MHz` : null,
+                    b.fabricant,
+                    b.numeroSerie ? `n° ${b.numeroSerie}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
+                ] as const,
+            ),
+            ...m.disques.map(
+              (d) =>
+                [
+                  `Disque ${d.nom}`,
+                  [d.type, go(d.tailleGo), d.bus, d.numeroSerie ? `n° ${d.numeroSerie}` : null]
+                    .filter(Boolean)
+                    .join(' · '),
+                ] as const,
+            ),
+            ...m.cartesGraphiques.map(
+              (g) =>
+                [
+                  'Carte graphique',
+                  [
+                    g.nom,
+                    g.memoireMo ? `${nb(g.memoireMo / 1024)} Go` : null,
+                    g.versionPilote ? `pilote ${g.versionPilote}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
+                ] as const,
+            ),
+            m.carteMere && [
+              'Carte mère',
+              [
+                m.carteMere.fabricant,
+                m.carteMere.modele,
+                m.carteMere.numeroSerie ? `n° ${m.carteMere.numeroSerie}` : null,
+              ]
+                .filter(Boolean)
+                .join(' · '),
+            ],
+            m.bios && [
+              'BIOS',
+              [m.bios.fabricant, m.bios.version, m.bios.date ? `du ${jour(m.bios.date)}` : null]
+                .filter(Boolean)
+                .join(' · '),
+            ],
+            ...m.reseau.map(
+              (r) =>
+                [
+                  'Carte réseau',
+                  [r.nom, r.mac, r.vitesseMbps ? `${r.vitesseMbps} Mbit/s` : null]
+                    .filter(Boolean)
+                    .join(' · '),
+                ] as const,
+            ),
+            ...m.ecrans.map(
+              (e) =>
+                [
+                  'Écran',
+                  [
+                    [e.fabricant, e.modele].filter(Boolean).join(' ') || 'Écran',
+                    e.numeroSerie ? `n° ${e.numeroSerie}` : null,
+                    e.annee ? `fabriqué en ${e.annee}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
+                ] as const,
+            ),
+            ...m.imprimantes.map(
+              (i) => ['Imprimante', [i.nom, i.reseau ? 'réseau' : null].filter(Boolean).join(' · ')] as const,
+            ),
+            [
+              'Système',
+              [inv.systeme.nom, inv.systeme.version, inv.systeme.architecture].filter(Boolean).join(' · '),
+            ],
+            ['Windows installé le', jour(inv.systeme.installeLe)],
+            ['Domaine ou groupe de travail', inv.systeme.domaine ?? '—'],
+            ['Adresses IP', inv.systeme.adressesIp.join(', ') || '—'],
+          ]}
+        />
+      </>
+    );
+  }
+  if (onglet === 'securite') {
+    const s = inv.securite;
+    return (
+      <>
+        {recu}
+        <Lignes
+          lignes={[
+            [
+              'Antivirus',
+              s.antivirus === null
+                ? 'Non renseigné par Windows'
+                : s.antivirus.length === 0
+                  ? 'Aucun'
+                  : s.antivirus
+                      .map(
+                        (a) =>
+                          `${a.nom} : ${oui(a.actif, 'actif', s.antivirus?.some((b) => b.actif) ? 'en veille (un autre antivirus protège)' : 'désactivé')}${a.actif ? `, ${oui(a.aJour, 'à jour', 'pas à jour')}` : ''}`,
+                      )
+                      .join(' · '),
+            ],
+            ['Pare-feu', oui(s.pareFeuActif, 'Actif', 'Désactivé')],
+            ['Licence Windows', oui(inv.systeme.active, 'Activée', 'Non activée')],
+            ['Dernière mise à jour Windows', jour(s.derniereMiseAJourLe)],
+            [
+              'Redémarrage en attente',
+              oui(s.redemarrageEnAttente, 'Oui, pour finir des mises à jour', 'Non'),
+            ],
+            ['Disque chiffré (BitLocker)', oui(s.chiffrementDisque, 'Oui', 'Non')],
+          ]}
+        />
+      </>
+    );
+  }
+  const q = recherche.trim().toLowerCase();
+  const logiciels = q
+    ? inv.logiciels.filter((l) => `${l.nom} ${l.editeur ?? ''}`.toLowerCase().includes(q))
+    : inv.logiciels;
+  return (
+    <>
+      {recu}
+      <input
+        className="agent-sigp-recherche"
+        type="search"
+        placeholder="Chercher un logiciel ou un éditeur"
+        aria-label="Chercher un logiciel"
+        value={recherche}
+        onChange={(e) => setRecherche(e.target.value)}
+      />
+      <div className="table-wrap">
+        <table className="tableau org-table" aria-label="Logiciels installés">
+          <thead>
+            <tr>
+              <th>Logiciel</th>
+              <th>Version</th>
+              <th>Éditeur</th>
+              <th>Installé le</th>
+            </tr>
+          </thead>
+          <tbody>
+            {logiciels.length === 0 && (
+              <tr>
+                <td colSpan={4}>Aucun logiciel.</td>
+              </tr>
+            )}
+            {logiciels.map((l) => (
+              <tr key={l.nom}>
+                <td>{l.nom}</td>
+                <td>{l.version ?? '—'}</td>
+                <td>{l.editeur ?? '—'}</td>
+                <td>{jour(l.installeLe)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+/** Onglet « Ordinateur » de la fiche d'un bien suivi par l'agent SIGP (lecture seule). */
+export function FicheOrdinateur({ entiteId, posteId }: { entiteId: string; posteId: string }) {
+  const [detail, setDetail] = useState<DetailPoste | null>(null);
+  const [onglet, setOnglet] = useState<OngletOrdinateur>('etat');
+  const [erreurChargement, setErreurChargement] = useState<string | null>(null);
+  useEffect(() => {
+    let actif = true;
+    appeler<DetailPoste>(`/api/v1/agent-sigp/gestion/postes/${posteId}`, { entiteId })
+      .then((d) => actif && setDetail(d))
+      .catch((e) => actif && setErreurChargement(erreur(e, 'Chargement impossible.')));
+    return () => {
+      actif = false;
+    };
+  }, [entiteId, posteId]);
+  if (erreurChargement) return <p className="muted">{erreurChargement}</p>;
+  if (!detail) return <p className="muted">Chargement…</p>;
+  return (
+    <div className="agent-sigp-detail">
+      <p className="muted">
+        Informations relevées par l’agent SIGP installé sur <strong>{detail.nomMachine}</strong>.
+      </p>
+      <div className="agent-sigp-onglets" role="tablist">
+        {ONGLETS_ORDINATEUR.map(([cle, libelle]) => (
+          <button
+            key={cle}
+            type="button"
+            role="tab"
+            aria-selected={onglet === cle}
+            className={onglet === cle ? 'actif' : undefined}
+            onClick={() => setOnglet(cle)}
+          >
+            {libelle}
+            {cle === 'logiciels' && detail.inventaire ? ` (${detail.inventaire.logiciels.length})` : ''}
+          </button>
+        ))}
+      </div>
+      {onglet === 'etat' ? (
+        <EtatOrdinateur detail={detail} />
+      ) : (
+        <InventaireOrdinateur detail={detail} onglet={onglet} />
+      )}
     </div>
   );
 }

@@ -24,6 +24,7 @@ import {
   type PieceMouvement,
   type PlanAmortissement,
 } from './api.js';
+import { FicheOrdinateur } from './agent-sigp.js';
 import { RelevesUnites } from './releves-unites.js';
 import { LIBELLES_REGIME, libelleStatutBien } from './cycle-de-vie.js';
 import { ApercuDocument, type DocumentGenere } from './document-imprimable.js';
@@ -79,6 +80,8 @@ interface Proprietes {
   peutSignerMouvement?: boolean;
   peutImprimerEtiquette?: boolean;
   peutConfirmerEtiquette?: boolean;
+  /** Voir l'inventaire relevé par l'agent SIGP sur l'ordinateur (onglet « Ordinateur »). */
+  peutVoirOrdinateur?: boolean;
   peutLireSubventions?: boolean;
   peutGererSubventions?: boolean;
   peutLireDetteLocative?: boolean;
@@ -98,7 +101,8 @@ type Onglet =
   | 'photos'
   | 'amortissement'
   | 'historique'
-  | 'maintenance';
+  | 'maintenance'
+  | 'ordinateur';
 
 /** Onglets réservés au mode avancé ; ouverts par un lien direct, ils restent affichés. */
 const ONGLETS_AVANCES: readonly Onglet[] = ['composants', 'decomposition', 'eclatement'];
@@ -167,6 +171,7 @@ export function Biens({
   peutSignerMouvement = false,
   peutImprimerEtiquette = false,
   peutConfirmerEtiquette = false,
+  peutVoirOrdinateur = false,
 }: Proprietes) {
   const [page, setPage] = useState<PageBienResume | null>(null);
   const [exportOuvert, setExportOuvert] = useState(false);
@@ -178,6 +183,7 @@ export function Biens({
   const [message, setMessage] = useState<string | null>(null);
   const [selection, setSelection] = useState<BienFiche | null>(null);
   const [onglet, setOnglet] = useState<Onglet>('identification');
+  const [posteOrdinateur, setPosteOrdinateur] = useState<string | null>(null);
   const [composants, setComposants] = useState<BienResume[]>([]);
   const [pieces, setPieces] = useState<PieceDecomposition[]>([]);
   const [pieceActive, setPieceActive] = useState<PieceDecomposition | null>(null);
@@ -198,6 +204,23 @@ export function Biens({
   >([]);
   const [criticiteEdit, setCriticiteEdit] = useState('');
   const [typeDoc, setTypeDoc] = useState('FACTURE');
+  const bienSelectionneId = selection?.id;
+  useEffect(() => {
+    setPosteOrdinateur(null);
+    if (!peutVoirOrdinateur || !bienSelectionneId) return;
+    let actif = true;
+    appeler<{ id: string; retire: boolean }[]>(
+      `/api/v1/agent-sigp/gestion/postes?bienId=${bienSelectionneId}`,
+      {
+        entiteId,
+      },
+    )
+      .then((postes) => actif && setPosteOrdinateur(postes.find((p) => !p.retire)?.id ?? null))
+      .catch(() => undefined);
+    return () => {
+      actif = false;
+    };
+  }, [bienSelectionneId, entiteId, peutVoirOrdinateur]);
   const [titreDoc, setTitreDoc] = useState('');
   const [libelleEdit, setLibelleEdit] = useState('');
   const [descriptionEdit, setDescriptionEdit] = useState('');
@@ -1495,7 +1518,21 @@ export function Biens({
                 <Picto vue="gmao" />
                 Maintenance
               </button>
+              {posteOrdinateur && (
+                <button
+                  type="button"
+                  className={onglet === 'ordinateur' ? 'actif' : undefined}
+                  onClick={() => setOnglet('ordinateur')}
+                >
+                  <Picto vue="agent-sigp" />
+                  Ordinateur
+                </button>
+              )}
             </div>
+
+            {onglet === 'ordinateur' && posteOrdinateur && (
+              <FicheOrdinateur key={posteOrdinateur} entiteId={entiteId} posteId={posteOrdinateur} />
+            )}
 
             {onglet === 'identification' && (
               <>

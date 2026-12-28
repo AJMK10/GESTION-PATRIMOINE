@@ -12,6 +12,7 @@ import type {
   DetailPoste,
   JetonInscription,
   PosteSupervise,
+  SuiviInventaire,
 } from '../src/supervision/supervision.service.js';
 import { avecAdmin, ENTITE_PILOTE } from './donnees-essai.js';
 import { environnementDisponible, jeton } from './jeton-test.js';
@@ -29,6 +30,37 @@ const ADMIN = 'f.konate';
 const GESTIONNAIRE = 'a.bamba';
 const SERIE = `ESSAI-AGENT-${randomUUID().slice(0, 8).toUpperCase()}`;
 const UUID_MATERIEL = randomUUID().toUpperCase();
+const SERIE_ECRAN = `ECRAN-${randomUUID().slice(0, 8).toUpperCase()}`;
+const GO = 1024 ** 3;
+
+/** Inventaire complet tel que l'envoie l'agent une fois par jour. */
+const inventaire = (barrettes = 2) => ({
+  materiel: {
+    typeBoitier: 10,
+    processeurs: [{ nom: 'Intel(R) Core(TM) i5-1345U', coeurs: 10, threads: 12, frequenceMhz: 1600 }],
+    memoire: {
+      totaleOctets: barrettes * 8 * GO,
+      emplacements: 2,
+      barrettes: [
+        { capaciteOctets: 8 * GO, emplacement: 'DIMM A', numeroSerie: 'RAM-A-0001' },
+        { capaciteOctets: 8 * GO, emplacement: 'DIMM B', numeroSerie: 'RAM-B-0002' },
+      ].slice(0, barrettes),
+    },
+    disques: [{ nom: 'SSD 512', type: 'SSD', tailleOctets: 512 * GO, numeroSerie: 'DSK-0001', bus: 'NVMe' }],
+    ecrans: [{ fabricant: 'DEL', modele: 'P2422H', numeroSerie: SERIE_ECRAN, annee: 2023 }],
+    imprimantes: [{ nom: 'HP LaserJet Compta', pilote: 'HP Universal', port: '10.0.0.20', reseau: true }],
+  },
+  systeme: { nom: 'Microsoft Windows 11 Professionnel', version: '10.0.26100', build: 26100, active: true },
+  securite: {
+    antivirus: [{ nom: 'Windows Defender', actif: false, aJour: true }],
+    pareFeuActif: true,
+    derniereMiseAJourLe: new Date().toISOString().slice(0, 10),
+  },
+  logiciels: [
+    { nom: 'Microsoft Office Professionnel Plus 2021', version: '16.0', editeur: 'Microsoft Corporation' },
+    { nom: 'Sage 100 Comptabilité', version: '9.0', editeur: 'Sage' },
+  ],
+});
 
 const identite = (autre: Partial<Record<string, unknown>> = {}) => ({
   numeroSerie: SERIE,
@@ -61,6 +93,8 @@ describe('Agent SIGP sur les ordinateurs', () => {
   let jetonGestionnaire: string;
   let bienId: string;
   let serieAvant: string | null;
+  let ecranId: string;
+  let serieEcranAvant: string | null;
   let jetonInscription: string;
   let jetonId: string;
   let cleMachine: string;
@@ -77,11 +111,14 @@ describe('Agent SIGP sur les ordinateurs', () => {
       const b = await db.query<{ id: string; numero_serie: string | null }>(
         `SELECT id, numero_serie FROM patrimoine.bien b WHERE entite_id = $1 AND statut = 'EN_SERVICE'
            AND NOT EXISTS (SELECT 1 FROM supervision.poste p WHERE p.bien_id = b.id)
-         ORDER BY code_bien LIMIT 1`,
+         ORDER BY code_bien LIMIT 2`,
         [ENTITE_PILOTE],
       );
       bienId = b.rows[0]!.id;
       serieAvant = b.rows[0]!.numero_serie;
+      ecranId = b.rows[1]!.id;
+      serieEcranAvant = b.rows[1]!.numero_serie;
+      await db.query(`UPDATE patrimoine.bien SET numero_serie = $2 WHERE id = $1`, [ecranId, SERIE_ECRAN]);
       await db.query(`UPDATE patrimoine.bien SET numero_serie = $2 WHERE id = $1`, [
         bienId,
         SERIE.toLowerCase(),
@@ -115,6 +152,8 @@ describe('Agent SIGP sur les ordinateurs', () => {
       await db.query(`DELETE FROM supervision.presence_campagne WHERE poste_id = ANY ($1::uuid[])`, [ids]);
       await db.query(`DELETE FROM supervision.alerte WHERE poste_id = ANY ($1::uuid[])`, [ids]);
       await db.query(`DELETE FROM supervision.releve WHERE poste_id = ANY ($1::uuid[])`, [ids]);
+      await db.query(`DELETE FROM supervision.inventaire_poste WHERE poste_id = ANY ($1::uuid[])`, [ids]);
+      await db.query(`DELETE FROM supervision.changement_poste WHERE poste_id = ANY ($1::uuid[])`, [ids]);
       await db.query(`DELETE FROM supervision.poste WHERE id = ANY ($1::uuid[])`, [ids]);
       if (jetonId) await db.query(`DELETE FROM supervision.jeton_inscription WHERE id = $1`, [jetonId]);
       await db.query(`DELETE FROM maintenance.demande_intervention WHERE id = ANY ($1::uuid[])`, [
@@ -134,6 +173,10 @@ describe('Agent SIGP sur les ordinateurs', () => {
         await db.query(`DELETE FROM inventaire.campagne WHERE id = $1`, [campagneId]);
       }
       await db.query(`UPDATE patrimoine.bien SET numero_serie = $2 WHERE id = $1`, [bienId, serieAvant]);
+      await db.query(`UPDATE patrimoine.bien SET numero_serie = $2 WHERE id = $1`, [
+        ecranId,
+        serieEcranAvant,
+      ]);
       await db.query('COMMIT');
     });
   });
@@ -159,17 +202,30 @@ describe('Agent SIGP sur les ordinateurs', () => {
   }
 
   /** Relevé envoyé par la machine ; l'intervalle minimal de 5 minutes est remis à zéro entre deux essais. */
-  async function releve(sante: unknown, cle = cleMachine, autreIdentite = {}) {
-    await avecAdmin((db) =>
-      db.query(
+  async function releve(sante: unknown, cle = cleMachine, autreIdentite = {}, inv?: unknown) {
+    await avecAdmin(async (db) => {
+      await db.query(
         `UPDATE supervision.poste SET dernier_releve_le = now() - interval '1 hour' WHERE uuid_materiel = $1`,
         [UUID_MATERIEL],
-      ),
-    );
-    return appeler<{ etat: string; intervalleMinutes: number }>('/api/v1/agent-sigp/releves', {
-      autorisation: `Bearer ${cle}`,
-      corps: { identite: identite(autreIdentite), sante, versionAgent: 'essai' },
+      );
+      await db.query(
+        `UPDATE supervision.inventaire_poste SET recu_le = now() - interval '2 days'
+         WHERE poste_id IN (SELECT id FROM supervision.poste WHERE uuid_materiel = $1)`,
+        [UUID_MATERIEL],
+      );
     });
+    return appeler<{ etat: string; intervalleMinutes: number; inventaireAttendu: boolean }>(
+      '/api/v1/agent-sigp/releves',
+      {
+        autorisation: `Bearer ${cle}`,
+        corps: {
+          identite: identite(autreIdentite),
+          sante,
+          versionAgent: 'essai',
+          ...(inv ? { inventaire: inv } : {}),
+        },
+      },
+    );
   }
 
   it('crée un jeton d’installation montré une seule fois', async ({ skip }) => {
@@ -281,6 +337,42 @@ describe('Agent SIGP sur les ordinateurs', () => {
     expect(total.rows).toHaveLength(3);
   });
 
+  it('reçoit l’inventaire complet, note les changements et signale la sécurité', async ({ skip }) => {
+    if (!base) skip();
+    const postes = await appeler<PosteSupervise[]>(`/api/v1/agent-sigp/gestion/postes?bienId=${bienId}`);
+    expect(postes.corps).toHaveLength(1);
+    const posteId = postes.corps[0]!.id;
+    const sansInventaire = await releve(santeBonne);
+    expect(sansInventaire.corps.inventaireAttendu).toBe(true);
+
+    const premier = await releve(santeBonne, cleMachine, {}, inventaire(2));
+    expect(premier.statut, premier.texte).toBe(200);
+    expect(premier.corps).toMatchObject({ inventaireAttendu: false, etat: 'ATTENTION' });
+    let detail = (await appeler<DetailPoste>(`/api/v1/agent-sigp/gestion/postes/${posteId}`)).corps;
+    expect(detail.typeMateriel).toBe('PORTABLE');
+    expect(detail.inventaire?.materiel.memoire.totaleGo).toBe(16);
+    expect(detail.inventaire?.logiciels.map((l) => l.nom)).toContain('Sage 100 Comptabilité');
+    expect(detail.changements).toEqual([]);
+    expect(detail.alertes.filter((a) => !a.resolueLe).map((a) => a.code)).toEqual(['ANTIVIRUS_ABSENT']);
+
+    // Le relevé horaire (santé seule) ne résout pas une alerte venue de l'inventaire.
+    const horaire = await releve(santeBonne);
+    expect(horaire.corps).toMatchObject({ etat: 'ATTENTION', inventaireAttendu: true });
+
+    // Le lendemain : une barrette de mémoire a disparu, un logiciel a été installé.
+    const modifie = inventaire(1);
+    modifie.logiciels.push({ nom: 'AnyDesk', version: '9.0', editeur: 'AnyDesk Software' });
+    await releve(santeBonne, cleMachine, {}, modifie);
+    detail = (await appeler<DetailPoste>(`/api/v1/agent-sigp/gestion/postes/${posteId}`)).corps;
+    expect(detail.changements.map((c) => c.description).sort()).toEqual([
+      'Barrette mémoire de 8 Go (DIMM B) retirée',
+      '« AnyDesk 9.0 » installé',
+    ]);
+    const materiel = detail.alertes.find((a) => a.code === 'MATERIEL_MODIFIE' && !a.resolueLe)!;
+    expect(materiel.message).toContain('barrette mémoire de 8 Go (DIMM B) retirée');
+    expect(materiel.demandeInterventionNumero).toMatch(/^DI-/);
+  });
+
   it('refuse une clé copiée sur une autre machine ou une clé fausse', async ({ skip }) => {
     if (!base) skip();
     const copiee = await releve(santeBonne, cleMachine, { uuidMateriel: randomUUID().toUpperCase() });
@@ -316,14 +408,26 @@ describe('Agent SIGP sur les ordinateurs', () => {
                  '50000000-0000-0000-0000-000000000001', now(), now(), '50000000-0000-0000-0000-000000000002', 1)`,
         [campagneId, ENTITE_PILOTE, `AGT-${campagneId.slice(0, 8)}`],
       );
-      await db.query(
-        `INSERT INTO inventaire.instantane_theorique (entite_id, campagne_id, bien_id, code_bien, libelle, statut_bien,
-           categorie_id, localisation_id, valeur_brute, cree_par)
-         VALUES ($1, $2, $3, $4, $5, 'EN_SERVICE', $6, $7, 500000, '50000000-0000-0000-0000-000000000002')`,
-        [ENTITE_PILOTE, campagneId, bienId, x.code_bien, x.libelle, x.categorie_id, x.localisation_id],
-      );
+      for (const id of [bienId, ecranId]) {
+        await db.query(
+          `INSERT INTO inventaire.instantane_theorique (entite_id, campagne_id, bien_id, code_bien, libelle, statut_bien,
+             categorie_id, localisation_id, valeur_brute, cree_par)
+           SELECT $1, $2, b.id, b.code_bien, b.libelle, 'EN_SERVICE', b.categorie_id, b.localisation_id, 500000,
+                  '50000000-0000-0000-0000-000000000002'
+           FROM patrimoine.bien b WHERE b.id = $3`,
+          [ENTITE_PILOTE, campagneId, id],
+        );
+      }
+      void x;
     });
     expect((await releve(santeBonne)).statut).toBe(200);
+    const suivi = await appeler<SuiviInventaire[]>('/api/v1/agent-sigp/gestion/inventaires');
+    expect(suivi.corps.find((c) => c.campagneId === campagneId)).toMatchObject({
+      ordinateursSuivis: 1,
+      ordinateursVus: 1,
+      autresBiensVus: 1, // l'écran branché, reconnu par son numéro de série
+      nonVus: [],
+    });
     const version = await avecAdmin(async (db) => {
       const v = await db.query<{ version: number }>(
         `UPDATE inventaire.campagne SET statut = 'COMPTAGE_TERMINE' WHERE id = $1 RETURNING version`,
@@ -346,6 +450,13 @@ describe('Agent SIGP sur les ordinateurs', () => {
     );
     expect(resultat.rows[0]?.resultat).toBe('CONFORME');
     expect(resultat.rows[0]?.mention).toMatch(/^Vu en marche par l'agent SIGP le \d{2}\/\d{2}\/\d{4}/);
+    const ecran = await avecAdmin((db) =>
+      db.query<{ resultat: string }>(
+        `SELECT resultat FROM inventaire.resultat_rapprochement WHERE campagne_id = $1 AND bien_id = $2`,
+        [campagneId, ecranId],
+      ),
+    );
+    expect(ecran.rows[0]?.resultat).toBe('CONFORME');
   });
 
   it('retire une machine : sa clé cesse de fonctionner', async ({ skip }) => {

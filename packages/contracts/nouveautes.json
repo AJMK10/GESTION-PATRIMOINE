@@ -2,6 +2,25 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.28-2",
+      "obligatoire": false,
+      "titre": "Agent SIGP : l'inventaire complet de chaque ordinateur",
+      "points": [
+        {
+          "texte": "Chaque ordinateur suivi envoie une fois par jour son inventaire complet : processeur, mémoire, disques, écrans, imprimantes et logiciels installés. Ouvrez une machine (page « Agent SIGP sur les ordinateurs ») ou l’onglet « Ordinateur » de la fiche du bien.",
+          "permissions": ["agent-sigp:lire"]
+        },
+        {
+          "texte": "La sécurité est surveillée : antivirus absent ou pas à jour, pare-feu coupé, Windows non activé, mises à jour en retard ou Windows 10 qui n’est plus suivi. Une pièce retirée ou échangée (mémoire, disque…) est signalée.",
+          "permissions": ["agent-sigp:lire", "ordre-travail:lire"]
+        },
+        {
+          "texte": "Pendant un inventaire, la page montre combien d’ordinateurs sont déjà comptés par l’agent et lesquels chercher. Les écrans branchés sont aussi comptés quand leur numéro de série est celui d’un bien.",
+          "permissions": ["agent-sigp:lire", "campagne:lire"]
+        }
+      ]
+    },
+    {
       "version": "2026.12.28-1",
       "obligatoire": false,
       "titre": "Agent SIGP : les ordinateurs signalent eux-mêmes leurs pannes",

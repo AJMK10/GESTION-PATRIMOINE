@@ -53,12 +53,14 @@ func init() {
 }
 
 type configuration struct {
-	Serveur        string `json:"serveur"`
-	CleChiffree    string `json:"cleChiffree"`
-	InscritLe      string `json:"inscritLe"`
-	DernierEnvoi   string `json:"dernierEnvoi,omitempty"`
-	DernierEtat    string `json:"dernierEtat,omitempty"`
-	DerniereErreur string `json:"derniereErreur,omitempty"`
+	Serveur      string `json:"serveur"`
+	CleChiffree  string `json:"cleChiffree"`
+	InscritLe    string `json:"inscritLe"`
+	DernierEnvoi string `json:"dernierEnvoi,omitempty"`
+	DernierEtat  string `json:"dernierEtat,omitempty"`
+	// DernierInventaire : date du dernier inventaire complet envoyé (un par jour).
+	DernierInventaire string `json:"dernierInventaire,omitempty"`
+	DerniereErreur    string `json:"derniereErreur,omitempty"`
 }
 
 func main() {
@@ -95,7 +97,7 @@ func aide() {
 	fmt.Println(`Agent SIGP ` + version + `
 
   sigp-agent.exe installer --serveur https://… --jeton sigpi_…   installe et inscrit cette machine
-  sigp-agent.exe releve [--maintenant]                            envoie l'état de la machine
+  sigp-agent.exe releve [--maintenant] [--inventaire]             envoie l'état (et l'inventaire, 1 fois par jour)
   sigp-agent.exe etat                                             affiche l'état de l'agent
   sigp-agent.exe apercu                                           montre ce qui serait envoyé, sans l'envoyer
   sigp-agent.exe desinstaller                                     retire l'agent de cette machine
@@ -169,6 +171,7 @@ func commandeInstaller(args []string) error {
 func commandeReleve(args []string) error {
 	options := flag.NewFlagSet("releve", flag.ContinueOnError)
 	maintenant := options.Bool("maintenant", false, "envoyer sans attendre")
+	forcerInventaire := options.Bool("inventaire", false, "joindre l'inventaire complet")
 	if err := options.Parse(args); err != nil {
 		return err
 	}
@@ -186,7 +189,16 @@ func commandeReleve(args []string) error {
 		_ = enregistrerConfig(c)
 		return err
 	}
+	if *forcerInventaire {
+		c.DernierInventaire = ""
+	}
 	return envoyerReleve(c, r)
+}
+
+// inventaireDu : l'inventaire complet part avec le relevé une fois par jour.
+func inventaireDu(c *configuration) bool {
+	t, err := time.Parse(time.RFC3339, c.DernierInventaire)
+	return err != nil || time.Since(t) >= 24*time.Hour
 }
 
 func envoyerReleve(c *configuration, r *Releve) error {
@@ -198,8 +210,16 @@ func envoyerReleve(c *configuration, r *Releve) error {
 	if err != nil {
 		return err
 	}
+	if r.Inventaire == nil && inventaireDu(c) {
+		if inventaire, err := collecterInventaire(); err != nil {
+			journaliser("ERREUR " + err.Error())
+		} else {
+			r.Inventaire = inventaire
+		}
+	}
 	var reponse struct {
-		Etat string `json:"etat"`
+		Etat              string `json:"etat"`
+		InventaireAttendu bool   `json:"inventaireAttendu"`
 	}
 	err = envoyer(c.Serveur+"/api/v1/agent-sigp/releves", string(cle), r, &reponse)
 	if err != nil {
@@ -208,7 +228,15 @@ func envoyerReleve(c *configuration, r *Releve) error {
 		c.DernierEnvoi = time.Now().Format(time.RFC3339)
 		c.DernierEtat = reponse.Etat
 		c.DerniereErreur = ""
-		journaliser("Relevé envoyé, état " + reponse.Etat)
+		if r.Inventaire != nil {
+			c.DernierInventaire = c.DernierEnvoi
+			journaliser("Relevé et inventaire complet envoyés, état " + reponse.Etat)
+		} else {
+			journaliser("Relevé envoyé, état " + reponse.Etat)
+		}
+		if reponse.InventaireAttendu {
+			c.DernierInventaire = "" // SIGP le redemande : il partira au prochain relevé.
+		}
 	}
 	_ = enregistrerConfig(c)
 	return err
@@ -219,6 +247,9 @@ func envoyerReleve(c *configuration, r *Releve) error {
 func commandeApercu() error {
 	r, err := collecter()
 	if err != nil {
+		return err
+	}
+	if r.Inventaire, err = collecterInventaire(); err != nil {
 		return err
 	}
 	contenu, err := json.MarshalIndent(r, "", "  ")
@@ -238,6 +269,7 @@ func commandeEtat() error {
 	fmt.Println("Serveur          :", c.Serveur)
 	fmt.Println("Inscrite le      :", c.InscritLe)
 	fmt.Println("Dernier envoi    :", valeurOu(c.DernierEnvoi, "aucun"))
+	fmt.Println("Dernier inventaire complet :", valeurOu(c.DernierInventaire, "aucun"))
 	fmt.Println("État de la machine :", valeurOu(c.DernierEtat, "inconnu"))
 	if c.DerniereErreur != "" {
 		fmt.Println("Dernière erreur  :", c.DerniereErreur)

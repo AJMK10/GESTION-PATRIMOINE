@@ -1409,6 +1409,7 @@ export function Application() {
               peutSignerMouvement={peutSignerMouvement}
               peutImprimerEtiquette={peutImprimerEtiquettes}
               peutConfirmerEtiquette={peutConfirmerEtiquettes}
+              peutVoirOrdinateur={permissions.includes('agent-sigp:lire')}
             />
           ) : vue === 'carte' && peutLireBiens ? (
             <Suspense fallback={<p className="etat">Chargement…</p>}>

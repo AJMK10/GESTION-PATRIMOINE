@@ -77,18 +77,90 @@ function Compter($fournisseur, $id) {
 } | ConvertTo-Json -Depth 6 -Compress
 `
 
+// Script d'inventaire (une fois par jour) : matériel, système, sécurité et logiciels installés pour
+// toute la machine. Jamais les fichiers, les documents, la navigation, ni les logiciels propres à un
+// utilisateur.
+const scriptInventaire = `
+$ErrorActionPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+function Txt($a) { if ($a) { (($a | Where-Object { $_ -ne 0 }) | ForEach-Object { [char]$_ }) -join '' } else { $null } }
+function Jour($d) { if ($d) { ([datetime]$d).ToString('yyyy-MM-dd') } else { $null } }
+$cs = Get-CimInstance Win32_ComputerSystem
+$os = Get-CimInstance Win32_OperatingSystem
+$bios = Get-CimInstance Win32_BIOS
+$carte = Get-CimInstance Win32_BaseBoard
+$boitier = Get-CimInstance Win32_SystemEnclosure
+$materiel = [pscustomobject]@{
+  typeBoitier = @($boitier.ChassisTypes)[0]
+  processeurs = @(Get-CimInstance Win32_Processor | ForEach-Object {
+    [pscustomobject]@{ nom = ([string]$_.Name).Trim(); coeurs = $_.NumberOfCores; threads = $_.NumberOfLogicalProcessors; frequenceMhz = $_.MaxClockSpeed } })
+  memoire = [pscustomobject]@{
+    totaleOctets = $cs.TotalPhysicalMemory
+    emplacements = (Get-CimInstance Win32_PhysicalMemoryArray | Measure-Object MemoryDevices -Sum).Sum
+    barrettes = @(Get-CimInstance Win32_PhysicalMemory | ForEach-Object {
+      [pscustomobject]@{ capaciteOctets = $_.Capacity; vitesseMhz = $_.ConfiguredClockSpeed; fabricant = ([string]$_.Manufacturer).Trim(); numeroSerie = ([string]$_.SerialNumber).Trim(); emplacement = [string]$_.DeviceLocator } })
+  }
+  carteMere = [pscustomobject]@{ fabricant = [string]$carte.Manufacturer; modele = [string]$carte.Product; numeroSerie = ([string]$carte.SerialNumber).Trim() }
+  bios = [pscustomobject]@{ fabricant = [string]$bios.Manufacturer; version = [string]$bios.SMBIOSBIOSVersion; date = Jour $bios.ReleaseDate }
+  disques = @(Get-PhysicalDisk | ForEach-Object {
+    [pscustomobject]@{ nom = [string]$_.FriendlyName; type = [string]$_.MediaType; tailleOctets = $_.Size; numeroSerie = ([string]$_.SerialNumber).Trim(); bus = [string]$_.BusType } })
+  cartesGraphiques = @(Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Remote|Mirror|Virtual' } | ForEach-Object {
+    [pscustomobject]@{ nom = [string]$_.Name; memoireMo = [math]::Round($_.AdapterRAM / 1MB); versionPilote = [string]$_.DriverVersion } })
+  reseau = @(Get-NetAdapter -Physical | ForEach-Object {
+    [pscustomobject]@{ nom = [string]$_.InterfaceDescription; mac = [string]$_.MacAddress; vitesseMbps = [math]::Round($_.Speed / 1000000) } })
+  ecrans = @(Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorID | ForEach-Object {
+    [pscustomobject]@{ fabricant = Txt $_.ManufacturerName; modele = Txt $_.UserFriendlyName; numeroSerie = Txt $_.SerialNumberID; annee = $_.YearOfManufacture } })
+  imprimantes = @(Get-CimInstance Win32_Printer | Where-Object { $_.Name -notmatch 'PDF|XPS|OneNote|Fax' -and $_.PortName -notmatch '^(PORTPROMPT|nul|SHRFAX|FILE)' } | ForEach-Object {
+    [pscustomobject]@{ nom = [string]$_.Name; pilote = [string]$_.DriverName; port = [string]$_.PortName; reseau = [bool]$_.Network } })
+}
+$licence = @(Get-CimInstance SoftwareLicensingProduct -Filter "ApplicationID='55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL")
+$systeme = [pscustomobject]@{
+  nom = [string]$os.Caption
+  version = [string]$os.Version
+  build = [int]$os.BuildNumber
+  architecture = [string]$os.OSArchitecture
+  installeLe = Jour $os.InstallDate
+  domaine = [string]$cs.Domain
+  active = if ($licence.Count -gt 0) { [bool]($licence | Where-Object { $_.LicenseStatus -eq 1 }) } else { $null }
+  adressesIp = @(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | ForEach-Object { [string]$_.IPAddress })
+}
+$antivirus = $null
+try {
+  $antivirus = @(Get-CimInstance -Namespace root\SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop | ForEach-Object {
+    $e = [int]$_.productState
+    [pscustomobject]@{ nom = [string]$_.displayName; actif = (($e -band 0x1000) -ne 0); aJour = (($e -band 0x10) -eq 0) } })
+} catch { $antivirus = $null }
+$profils = @(Get-NetFirewallProfile | Where-Object { $_.Name -ne 'Domain' -or $cs.PartOfDomain })
+$pareFeu = if ($profils.Count -gt 0) { -not ($profils | Where-Object { [string]$_.Enabled -ne 'True' }) } else { $null }
+$chiffrement = $null
+try { $chiffrement = ([string](Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop).ProtectionStatus -eq 'On') } catch { }
+$correctif = Get-HotFix | Where-Object { $_.InstalledOn } | Sort-Object InstalledOn -Descending | Select-Object -First 1
+$securite = [pscustomobject]@{
+  antivirus = $antivirus
+  pareFeuActif = $pareFeu
+  chiffrementDisque = $chiffrement
+  derniereMiseAJourLe = if ($correctif) { Jour $correctif.InstalledOn } else { $null }
+  redemarrageEnAttente = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
+}
+$logiciels = @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+  Where-Object { $_.DisplayName -and $_.SystemComponent -ne 1 -and -not $_.ParentKeyName -and -not $_.ReleaseType } | ForEach-Object {
+    [pscustomobject]@{ nom = [string]$_.DisplayName; version = [string]$_.DisplayVersion; editeur = [string]$_.Publisher; installeLe = [string]$_.InstallDate } })
+[pscustomobject]@{ materiel = $materiel; systeme = $systeme; securite = $securite; logiciels = $logiciels } | ConvertTo-Json -Depth 6 -Compress
+`
+
 // Releve est ce que l'agent envoie au serveur.
 type Releve struct {
 	Identite     map[string]any `json:"identite"`
 	Sante        map[string]any `json:"sante"`
+	Inventaire   map[string]any `json:"inventaire,omitempty"`
 	VersionAgent string         `json:"versionAgent"`
 }
 
-// collecter lance le script de relevé (PowerShell intégré à Windows) et y ajoute les adresses MAC.
-func collecter() (*Releve, error) {
-	ctx, annuler := context.WithTimeout(context.Background(), 3*time.Minute)
+// powershell lance un script avec le PowerShell intégré à Windows et rend sa sortie JSON.
+func powershell(script string, delai time.Duration) ([]byte, error) {
+	ctx, annuler := context.WithTimeout(context.Background(), delai)
 	defer annuler()
-	encode := utf16.Encode([]rune(scriptReleve))
+	encode := utf16.Encode([]rune(script))
 	octets := make([]byte, len(encode)*2)
 	for i, c := range encode {
 		octets[2*i] = byte(c)
@@ -100,9 +172,17 @@ func collecter() (*Releve, error) {
 	cmd.Stdout = &sortie
 	cmd.Stderr = &erreurs
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("relevé impossible : %v %s", err, strings.TrimSpace(erreurs.String()))
+		return nil, fmt.Errorf("%v %s", err, strings.TrimSpace(erreurs.String()))
 	}
-	texte := bytes.TrimPrefix(bytes.TrimSpace(sortie.Bytes()), []byte("\xef\xbb\xbf"))
+	return bytes.TrimPrefix(bytes.TrimSpace(sortie.Bytes()), []byte("\xef\xbb\xbf")), nil
+}
+
+// collecter lit l'état de santé de la machine et y ajoute les adresses MAC.
+func collecter() (*Releve, error) {
+	texte, err := powershell(scriptReleve, 3*time.Minute)
+	if err != nil {
+		return nil, fmt.Errorf("relevé impossible : %v", err)
+	}
 	var r Releve
 	if err := json.Unmarshal(texte, &r); err != nil {
 		return nil, fmt.Errorf("relevé illisible : %v", err)
@@ -113,6 +193,19 @@ func collecter() (*Releve, error) {
 	r.Identite["adressesMac"] = adressesMac()
 	r.VersionAgent = version
 	return &r, nil
+}
+
+// collecterInventaire lit l'inventaire complet (matériel, système, sécurité, logiciels).
+func collecterInventaire() (map[string]any, error) {
+	texte, err := powershell(scriptInventaire, 5*time.Minute)
+	if err != nil {
+		return nil, fmt.Errorf("inventaire impossible : %v", err)
+	}
+	var inventaire map[string]any
+	if err := json.Unmarshal(texte, &inventaire); err != nil {
+		return nil, fmt.Errorf("inventaire illisible : %v", err)
+	}
+	return inventaire, nil
 }
 
 // adressesMac : cartes réseau physiques (Ethernet, Wi-Fi), sans les cartes virtuelles connues.

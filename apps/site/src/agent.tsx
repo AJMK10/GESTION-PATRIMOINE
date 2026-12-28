@@ -32,8 +32,16 @@ const ATOUTS_AGENT: Array<[string, string]> = [
     'Un ordinateur vu en marche pendant un inventaire compte comme trouvé, avec la mention « Vu en marche par l’agent SIGP ».',
   ],
   [
+    'Inventaire complet de la machine',
+    'Processeur, mémoire, disques, écrans, imprimantes et logiciels installés, mis à jour chaque jour. Une pièce retirée ou échangée est signalée.',
+  ],
+  [
+    'Sécurité surveillée',
+    'Antivirus désactivé ou pas à jour, pare-feu coupé, Windows non activé ou sans mises à jour : vous êtes prévenu.',
+  ],
+  [
     'Respect de la vie privée',
-    'Seul l’état du matériel est relevé : jamais les fichiers, la navigation, l’écran ni le clavier.',
+    'L’agent relève la machine, jamais ce qu’en fait l’utilisateur : ni fichiers, ni navigation, ni écran, ni clavier.',
   ],
 ];
 

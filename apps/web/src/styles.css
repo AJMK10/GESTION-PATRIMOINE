@@ -12128,3 +12128,68 @@ span.photo-agrandie-image {
 .agent-sigp-resume ~ .table-wrap .badge-attribution {
   white-space: nowrap;
 }
+.agent-sigp-onglets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0.75rem 0 1rem;
+  border-bottom: 1px solid var(--bordure, #d9dee7);
+}
+.agent-sigp-onglets button {
+  padding: 0.5rem 0.9rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+.agent-sigp-onglets button.actif {
+  border-bottom-color: var(--primaire, #3f6fa8);
+  font-weight: 600;
+}
+.agent-sigp-recherche {
+  width: 100%;
+  margin-bottom: 0.75rem;
+}
+.agent-sigp-changements {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+.agent-sigp-changements li {
+  padding: 0.45rem 0.7rem;
+  border-left: 3px solid #9aa3ad;
+  border-radius: 4px;
+  background: rgba(154, 163, 173, 0.08);
+}
+.agent-sigp-changements li.retrait {
+  border-left-color: #c0392b;
+}
+.agent-sigp-changements li.ajout {
+  border-left-color: #2e9e5b;
+}
+.agent-sigp-inventaire {
+  margin: 0 0 1rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--bordure, #d9dee7);
+  border-radius: 10px;
+}
+.agent-sigp-inventaire h2 {
+  margin: 0 0 0.6rem;
+  font-size: 1.05rem;
+}
+.agent-sigp-jauge {
+  height: 8px;
+  border-radius: 99px;
+  background: rgba(154, 163, 173, 0.25);
+  overflow: hidden;
+  margin-bottom: 0.5rem;
+}
+.agent-sigp-jauge span {
+  display: block;
+  height: 100%;
+  background: #2e9e5b;
+}

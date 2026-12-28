@@ -11,8 +11,18 @@ import type { Acteur } from '../socle/identite/acteur.js';
 import { NotificationsService } from '../socle/notifications/notifications.service.js';
 import { NumerotationService } from '../socle/numerotation/numerotation.service.js';
 import {
+  calculerAlertesInventaire,
+  type Changement,
+  CODES_INVENTAIRE,
+  detecterChangements,
+  type InventairePoste,
+  normaliserInventaire,
+} from './inventaire-poste.js';
+import {
   type AlerteCalculee,
   calculerAlertes,
+  type CodeAlerte,
+  CODES_SANTE,
   etatGlobal,
   LIBELLES_ALERTES,
   normaliserIdentite,
@@ -32,6 +42,10 @@ const AGENT_SIGP = '00000000-0000-0000-0000-000000000000';
 export const INTERVALLE_MINUTES = 60;
 const INTERVALLE_MINIMAL_MS = 5 * 60_000;
 const CONSERVATION_RELEVES_JOURS = 90;
+const CONSERVATION_CHANGEMENTS_JOURS = 730;
+/** L'inventaire complet (matériel, logiciels) est redemandé une fois par jour. */
+const INVENTAIRE_PERIME_MS = 24 * 3600_000;
+const INVENTAIRE_MINIMAL_MS = 30 * 60_000;
 const DUREES_JETON = [7, 30, 90] as const;
 
 /** Empreinte de comparaison quand le préfixe est inconnu : même durée de réponse dans tous les cas. */
@@ -77,6 +91,7 @@ export interface PosteSupervise {
   silencieux: boolean;
   alertesOuvertes: number;
   retire: boolean;
+  typeMateriel: string | null;
 }
 
 export interface DetailPoste extends PosteSupervise {
@@ -84,11 +99,27 @@ export interface DetailPoste extends PosteSupervise {
   sante: SanteMachine | null;
   alertes: AlertePoste[];
   releves: { recuLe: string; etat: string }[];
+  inventaire: (InventairePoste & { recuLe: string }) | null;
+  changements: (Changement & { detecteLe: string })[];
+}
+
+/** Inventaire en cours : ordinateurs comptés par l'agent et ceux qu'il n'a pas encore vus. */
+export interface SuiviInventaire {
+  campagneId: string;
+  code: string | null;
+  libelle: string;
+  statut: string;
+  ordinateursSuivis: number;
+  ordinateursVus: number;
+  autresBiensVus: number;
+  nonVus: { posteId: string; nomMachine: string; codeBien: string; dernierReleveLe: string | null }[];
 }
 
 export interface ReponseReleve {
   intervalleMinutes: number;
   etat: 'BON' | 'ATTENTION' | 'PANNE';
+  /** L'agent doit joindre l'inventaire complet à son prochain envoi. */
+  inventaireAttendu: boolean;
 }
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
@@ -214,13 +245,13 @@ export class SupervisionService {
     });
   }
 
-  async listerPostes(entiteId: string): Promise<PosteSupervise[]> {
+  async listerPostes(entiteId: string, bienId?: string): Promise<PosteSupervise[]> {
     return this.base.avecEntites([entiteId], async (client) => {
       const r = await client.query<LignePoste>(
-        `${SELECT_POSTE} WHERE p.entite_id = $1 ORDER BY
+        `${SELECT_POSTE} WHERE p.entite_id = $1 AND ($2::uuid IS NULL OR p.bien_id = $2) ORDER BY
            p.revoque_le IS NOT NULL, CASE p.etat WHEN 'PANNE' THEN 0 WHEN 'ATTENTION' THEN 1 ELSE 2 END,
            p.nom_machine LIMIT 5000`,
-        [entiteId],
+        [entiteId, bienId ?? null],
       );
       return r.rows.map(versPoste);
     });
@@ -254,8 +285,39 @@ export class SupervisionService {
         `SELECT recu_le, etat FROM supervision.releve WHERE poste_id = $1 ORDER BY recu_le DESC LIMIT 48`,
         [id],
       );
+      const inv = await client.query<{
+        materiel: InventairePoste['materiel'];
+        systeme: InventairePoste['systeme'];
+        securite: InventairePoste['securite'];
+        logiciels: InventairePoste['logiciels'];
+        recu_le: Date;
+      }>(
+        `SELECT materiel, systeme, securite, logiciels, recu_le FROM supervision.inventaire_poste WHERE poste_id = $1`,
+        [id],
+      );
+      const changements = await client.query<Changement & { detecte_le: Date }>(
+        `SELECT categorie, nature, description, detecte_le FROM supervision.changement_poste
+         WHERE poste_id = $1 ORDER BY detecte_le DESC, categorie LIMIT 200`,
+        [id],
+      );
+      const i = inv.rows[0];
       return {
         ...versPoste(p),
+        inventaire: i
+          ? {
+              materiel: i.materiel,
+              systeme: i.systeme,
+              securite: i.securite,
+              logiciels: i.logiciels,
+              recuLe: i.recu_le.toISOString(),
+            }
+          : null,
+        changements: changements.rows.map((c) => ({
+          categorie: c.categorie,
+          nature: c.nature,
+          description: c.description,
+          detecteLe: c.detecte_le.toISOString(),
+        })),
         adressesMac: p.adresses_mac,
         sante: p.sante,
         alertes: alertes.rows.map((a) => ({
@@ -271,6 +333,70 @@ export class SupervisionService {
         })),
         releves: releves.rows.map((x) => ({ recuLe: x.recu_le.toISOString(), etat: x.etat })),
       };
+    });
+  }
+
+  /**
+   * Inventaires en cours : combien d'ordinateurs suivis par l'agent sont déjà comptés (vus en marche)
+   * et lesquels ne l'ont pas encore été (éteints, absents… à chercher sur place).
+   */
+  async suiviInventaires(entiteId: string): Promise<SuiviInventaire[]> {
+    return this.base.avecEntites([entiteId], async (client) => {
+      const campagnes = await client.query<{
+        id: string;
+        code: string | null;
+        libelle: string;
+        statut: string;
+      }>(
+        `SELECT id, code, libelle, statut FROM inventaire.campagne
+         WHERE entite_id = $1 AND statut IN ('OUVERTE', 'EN_COURS', 'COMPTAGE_TERMINE')
+         ORDER BY date_debut DESC LIMIT 10`,
+        [entiteId],
+      );
+      const resultat: SuiviInventaire[] = [];
+      for (const c of campagnes.rows) {
+        const postes = await client.query<{
+          poste_id: string;
+          nom_machine: string;
+          code_bien: string;
+          dernier_releve_le: Date | null;
+          vu: boolean;
+        }>(
+          `SELECT p.id AS poste_id, p.nom_machine, i.code_bien, p.dernier_releve_le,
+                  EXISTS (SELECT 1 FROM supervision.presence_campagne pc
+                          WHERE pc.campagne_id = $1 AND pc.bien_id = p.bien_id) AS vu
+           FROM supervision.poste p
+           JOIN inventaire.instantane_theorique i ON i.campagne_id = $1 AND i.bien_id = p.bien_id
+           WHERE p.entite_id = $2 AND p.revoque_le IS NULL
+           ORDER BY p.nom_machine`,
+          [c.id, entiteId],
+        );
+        const autres = await client.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM supervision.presence_campagne pc
+           WHERE pc.campagne_id = $1
+             AND NOT EXISTS (SELECT 1 FROM supervision.poste p WHERE p.bien_id = pc.bien_id AND p.revoque_le IS NULL)`,
+          [c.id],
+        );
+        resultat.push({
+          campagneId: c.id,
+          code: c.code,
+          libelle: c.libelle,
+          statut: c.statut,
+          ordinateursSuivis: postes.rows.length,
+          ordinateursVus: postes.rows.filter((x) => x.vu).length,
+          autresBiensVus: autres.rows[0]?.n ?? 0,
+          nonVus: postes.rows
+            .filter((x) => !x.vu)
+            .slice(0, 500)
+            .map((x) => ({
+              posteId: x.poste_id,
+              nomMachine: x.nom_machine,
+              codeBien: x.code_bien,
+              dernierReleveLe: iso(x.dernier_releve_le),
+            })),
+        });
+      }
+      return resultat;
     });
   }
 
@@ -520,22 +646,25 @@ export class SupervisionService {
     }
     const identite = normaliserIdentite(corps['identite']);
     const sante = normaliserSante(corps['sante']);
+    const inventaire = corps['inventaire'] == null ? null : normaliserInventaire(corps['inventaire']);
     const versionAgent =
       typeof corps['versionAgent'] === 'string' ? corps['versionAgent'].slice(0, 30) : null;
     const alertes = calculerAlertes(sante);
-    const etat = etatGlobal(alertes);
     const entiteId = ligne.entite_id;
     const posteId = ligne.id;
 
-    await this.base.avecEntites([entiteId], async (client) => {
+    return this.base.avecEntites([entiteId], async (client) => {
       const p = await client.query<{
         bien_id: string | null;
         dernier_releve_le: Date | null;
         uuid_materiel: string;
         nom_machine: string;
+        etat: ReponseReleve['etat'] | 'INCONNU';
+        inventaire_le: Date | null;
       }>(
-        `SELECT bien_id, dernier_releve_le, uuid_materiel, nom_machine FROM supervision.poste
-         WHERE id = $1 FOR UPDATE`,
+        `SELECT p.bien_id, p.dernier_releve_le, p.uuid_materiel, p.nom_machine, p.etat, i.recu_le AS inventaire_le
+         FROM supervision.poste p LEFT JOIN supervision.inventaire_poste i ON i.poste_id = p.id
+         WHERE p.id = $1 FOR UPDATE OF p`,
         [posteId],
       );
       const poste = p.rows[0]!;
@@ -544,8 +673,18 @@ export class SupervisionService {
         this.journalLog.warn(`Clé de la machine ${posteId} présentée par un autre matériel.`);
         throw new ErreurMetier('ACCES_REFUSE', 'Cette clé appartient à une autre machine.');
       }
-      if (poste.dernier_releve_le && Date.now() - poste.dernier_releve_le.getTime() < INTERVALLE_MINIMAL_MS) {
-        return; // Trop rapproché : rien à réenregistrer.
+      const maintenant = Date.now();
+      const inventaireAge = poste.inventaire_le ? maintenant - poste.inventaire_le.getTime() : Infinity;
+      const prendreReleve =
+        !poste.dernier_releve_le || maintenant - poste.dernier_releve_le.getTime() >= INTERVALLE_MINIMAL_MS;
+      const prendreInventaire = inventaire !== null && inventaireAge >= INVENTAIRE_MINIMAL_MS;
+      if (!prendreReleve && !prendreInventaire) {
+        // Trop rapproché : rien à réenregistrer.
+        return {
+          intervalleMinutes: INTERVALLE_MINUTES,
+          etat: poste.etat === 'INCONNU' ? 'BON' : poste.etat,
+          inventaireAttendu: inventaireAge >= INVENTAIRE_PERIME_MS,
+        };
       }
       let bienId = poste.bien_id;
       if (!bienId) {
@@ -557,38 +696,74 @@ export class SupervisionService {
           );
         }
       }
-      await client.query(
-        `UPDATE supervision.poste
-         SET numero_serie = $2, nom_machine = $3, fabricant = $4, modele = $5, systeme = $6, adresses_mac = $7,
-             version_agent = coalesce($8, version_agent), etat = $9, sante = $10::jsonb, dernier_releve_le = now(),
-             derniere_adresse_ip = $11::inet, nombre_releves = nombre_releves + 1
-         WHERE id = $1`,
-        [
+      if (prendreReleve) {
+        await client.query(
+          `UPDATE supervision.poste
+           SET numero_serie = $2, nom_machine = $3, fabricant = $4, modele = $5, systeme = $6, adresses_mac = $7,
+               version_agent = coalesce($8, version_agent), sante = $9::jsonb, dernier_releve_le = now(),
+               derniere_adresse_ip = $10::inet, nombre_releves = nombre_releves + 1
+           WHERE id = $1`,
+          [
+            posteId,
+            identite.numeroSerie,
+            identite.nomMachine,
+            identite.fabricant,
+            identite.modele,
+            identite.systeme,
+            identite.adressesMac,
+            versionAgent,
+            JSON.stringify(sante),
+            contexte.adresseIp,
+          ],
+        );
+        await this.mettreAJourAlertes(
+          client,
+          entiteId,
           posteId,
-          identite.numeroSerie,
+          bienId,
           identite.nomMachine,
-          identite.fabricant,
-          identite.modele,
-          identite.systeme,
-          identite.adressesMac,
-          versionAgent,
-          etat,
-          JSON.stringify(sante),
-          contexte.adresseIp,
-        ],
+          alertes,
+          CODES_SANTE,
+        );
+      }
+      if (prendreInventaire) {
+        const changements = await this.enregistrerInventaire(client, entiteId, posteId, inventaire);
+        await this.mettreAJourAlertes(
+          client,
+          entiteId,
+          posteId,
+          bienId,
+          identite.nomMachine,
+          calculerAlertesInventaire(inventaire, changements),
+          CODES_INVENTAIRE,
+        );
+      }
+      // État d'ensemble : la pire des alertes encore ouvertes (santé, sécurité, matériel).
+      const ouvertes = await client.query<{ niveau: 'ATTENTION' | 'PANNE' }>(
+        `SELECT niveau FROM supervision.alerte WHERE poste_id = $1 AND resolue_le IS NULL`,
+        [posteId],
       );
-      await client.query(
-        `INSERT INTO supervision.releve (entite_id, poste_id, etat, sante) VALUES ($1, $2, $3, $4::jsonb)`,
-        [entiteId, posteId, etat, JSON.stringify(sante)],
+      const etat = etatGlobal(
+        ouvertes.rows.map((o) => ({ code: 'PLANTAGES', niveau: o.niveau, message: '' })),
       );
-      await client.query(
-        `DELETE FROM supervision.releve WHERE poste_id = $1 AND recu_le < now() - make_interval(days => $2)`,
-        [posteId, CONSERVATION_RELEVES_JOURS],
-      );
-      await this.mettreAJourAlertes(client, entiteId, posteId, bienId, identite.nomMachine, alertes);
-      if (bienId) await this.noterPresence(client, entiteId, posteId, bienId, contexte.adresseIp);
+      await client.query(`UPDATE supervision.poste SET etat = $2 WHERE id = $1`, [posteId, etat]);
+      if (prendreReleve) {
+        await client.query(
+          `INSERT INTO supervision.releve (entite_id, poste_id, etat, sante) VALUES ($1, $2, $3, $4::jsonb)`,
+          [entiteId, posteId, etat, JSON.stringify(sante)],
+        );
+        await client.query(
+          `DELETE FROM supervision.releve WHERE poste_id = $1 AND recu_le < now() - make_interval(days => $2)`,
+          [posteId, CONSERVATION_RELEVES_JOURS],
+        );
+        await this.noterPresence(client, entiteId, posteId, bienId, contexte.adresseIp);
+      }
+      return {
+        intervalleMinutes: INTERVALLE_MINUTES,
+        etat,
+        inventaireAttendu: !prendreInventaire && inventaireAge >= INVENTAIRE_PERIME_MS,
+      };
     });
-    return { intervalleMinutes: INTERVALLE_MINUTES, etat };
   }
 
   // —— Outils ——
@@ -623,10 +798,13 @@ export class SupervisionService {
     bienId: string | null,
     nomMachine: string,
     alertes: AlerteCalculee[],
+    /** Famille d'alertes concernée : seules celles-ci peuvent être résolues par cet envoi. */
+    codesGeres: readonly CodeAlerte[],
   ): Promise<void> {
     const ouvertes = await client.query<{ id: string; code: string; niveau: string }>(
-      `SELECT id, code, niveau FROM supervision.alerte WHERE poste_id = $1 AND resolue_le IS NULL`,
-      [posteId],
+      `SELECT id, code, niveau FROM supervision.alerte
+       WHERE poste_id = $1 AND resolue_le IS NULL AND code = ANY ($2::text[])`,
+      [posteId, codesGeres],
     );
     const codes = new Set(alertes.map((a) => a.code));
     for (const o of ouvertes.rows) {
@@ -709,24 +887,81 @@ export class SupervisionService {
     return id;
   }
 
-  /** Pendant un inventaire ouvert, la machine en marche compte son bien (preuve de présence). */
+  /**
+   * Pendant un inventaire ouvert, la machine en marche compte son bien (preuve de présence), ainsi
+   * que les écrans qui y sont branchés quand leur numéro de série est celui d'un bien.
+   */
   private async noterPresence(
     client: PoolClient,
     entiteId: string,
     posteId: string,
-    bienId: string,
+    bienId: string | null,
     adresseIp: string | null,
   ): Promise<void> {
+    const inv = await client.query<{ series: string[] | null }>(
+      `SELECT array_agg(upper(btrim(e->>'numeroSerie'))) FILTER (WHERE e->>'numeroSerie' IS NOT NULL) AS series
+       FROM supervision.inventaire_poste i, jsonb_array_elements(i.materiel->'ecrans') e
+       WHERE i.poste_id = $1`,
+      [posteId],
+    );
+    const ecrans = inv.rows[0]?.series ?? [];
+    if (!bienId && ecrans.length === 0) return;
     await client.query(
       `INSERT INTO supervision.presence_campagne (campagne_id, bien_id, entite_id, poste_id, adresse_ip)
-       SELECT c.id, $2, $1, $3, $4::inet
+       SELECT c.id, i.bien_id, $1, $3, $4::inet
        FROM inventaire.campagne c
+       JOIN inventaire.instantane_theorique i ON i.campagne_id = c.id
+       JOIN patrimoine.bien b ON b.id = i.bien_id
        WHERE c.entite_id = $1 AND c.statut IN ('OUVERTE', 'EN_COURS')
-         AND EXISTS (SELECT 1 FROM inventaire.instantane_theorique i WHERE i.campagne_id = c.id AND i.bien_id = $2)
+         AND (i.bien_id = $2 OR upper(btrim(b.numero_serie)) = ANY ($5::text[]))
        ON CONFLICT (campagne_id, bien_id)
        DO UPDATE SET derniere_fois = now(), poste_id = EXCLUDED.poste_id, adresse_ip = EXCLUDED.adresse_ip`,
-      [entiteId, bienId, posteId, adresseIp],
+      [entiteId, bienId, posteId, adresseIp, ecrans],
     );
+  }
+
+  /** Remplace l'inventaire de la machine et note ce qui a changé depuis le précédent. */
+  private async enregistrerInventaire(
+    client: PoolClient,
+    entiteId: string,
+    posteId: string,
+    inventaire: InventairePoste,
+  ): Promise<Changement[]> {
+    const precedent = await client.query<InventairePoste>(
+      `SELECT materiel, systeme, securite, logiciels FROM supervision.inventaire_poste WHERE poste_id = $1`,
+      [posteId],
+    );
+    const changements = detecterChangements(precedent.rows[0] ?? null, inventaire);
+    await client.query(
+      `INSERT INTO supervision.inventaire_poste
+         (poste_id, entite_id, materiel, systeme, securite, logiciels, nombre_logiciels, recu_le)
+       VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, $6::jsonb, $7, now())
+       ON CONFLICT (poste_id) DO UPDATE SET materiel = EXCLUDED.materiel, systeme = EXCLUDED.systeme,
+         securite = EXCLUDED.securite, logiciels = EXCLUDED.logiciels,
+         nombre_logiciels = EXCLUDED.nombre_logiciels, recu_le = now()`,
+      [
+        posteId,
+        entiteId,
+        JSON.stringify(inventaire.materiel),
+        JSON.stringify(inventaire.systeme),
+        JSON.stringify(inventaire.securite),
+        JSON.stringify(inventaire.logiciels),
+        inventaire.logiciels.length,
+      ],
+    );
+    for (const c of changements) {
+      await client.query(
+        `INSERT INTO supervision.changement_poste (entite_id, poste_id, categorie, nature, description)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [entiteId, posteId, c.categorie, c.nature, c.description],
+      );
+    }
+    await client.query(
+      `DELETE FROM supervision.changement_poste
+       WHERE poste_id = $1 AND detecte_le < now() - make_interval(days => $2)`,
+      [posteId, CONSERVATION_CHANGEMENTS_JOURS],
+    );
+    return changements;
   }
 }
 
@@ -748,13 +983,16 @@ interface LignePoste {
   derniere_adresse_ip: string | null;
   alertes_ouvertes: number;
   revoque_le: Date | null;
+  type_materiel: string | null;
 }
 
 const SELECT_POSTE = `
   SELECT p.*, host(p.derniere_adresse_ip) AS derniere_adresse_ip, b.code_bien, b.libelle AS libelle_bien,
-         (SELECT count(*)::int FROM supervision.alerte a WHERE a.poste_id = p.id AND a.resolue_le IS NULL) AS alertes_ouvertes
+         (SELECT count(*)::int FROM supervision.alerte a WHERE a.poste_id = p.id AND a.resolue_le IS NULL) AS alertes_ouvertes,
+         inv.materiel->>'type' AS type_materiel
   FROM supervision.poste p
-  LEFT JOIN patrimoine.bien b ON b.id = p.bien_id`;
+  LEFT JOIN patrimoine.bien b ON b.id = p.bien_id
+  LEFT JOIN supervision.inventaire_poste inv ON inv.poste_id = p.id`;
 
 /** Une machine qui n'a rien envoyé depuis 7 jours est signalée « silencieuse ». */
 const SILENCE_MS = 7 * 24 * 3600_000;
@@ -779,5 +1017,6 @@ function versPoste(p: LignePoste): PosteSupervise {
       !p.revoque_le && (!p.dernier_releve_le || Date.now() - p.dernier_releve_le.getTime() > SILENCE_MS),
     alertesOuvertes: p.alertes_ouvertes,
     retire: !!p.revoque_le,
+    typeMateriel: p.type_materiel,
   };
 }
