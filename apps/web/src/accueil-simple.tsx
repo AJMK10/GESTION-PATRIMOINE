@@ -3,33 +3,36 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { appeler, ErreurApi, type EtatDemarrage, type Localisation } from './api.js';
 import { AlerteFlash } from './flash.js';
 import { Picto } from './picto.js';
+import { Trait } from './trait.js';
 
 type Naviguer = (vue: string, filtres?: Record<string, string>) => void;
 
 /* ------------------------------------------------------------------ Gros boutons de l'accueil */
 /** Droits exigés par chaque action ; un module absent de l'offre a déjà retiré les siens. */
-export function actionsAccueil(permissions: readonly string[]): { vue: string; titre: string }[] {
+export function actionsAccueil(
+  permissions: readonly string[],
+): { vue: string; titre: string; aide: string }[] {
   const a = (p: string) => permissions.includes(p);
   // Le gestionnaire a déjà ses cinq actions ; pour un simple utilisateur, signer est le geste principal.
   const simpleUtilisateur = !a('piece-entree:creer') && !a('piece-mouvement:creer');
   return [
     ...(simpleUtilisateur && a('portail:consulter')
-      ? [{ vue: 'portail', titre: 'Mes biens et signatures' }]
+      ? [{ vue: 'portail', titre: 'Mes biens et signatures', aide: 'Voir et signer vos remises' }]
       : []),
     ...(a('piece-entree:creer') && a('categorie:lire') && a('localisation:lire')
-      ? [{ vue: 'ajouter-bien', titre: 'Ajouter un bien' }]
+      ? [{ vue: 'ajouter-bien', titre: 'Ajouter un bien', aide: 'Enregistrer un nouveau bien' }]
       : []),
     ...(a('piece-mouvement:creer') && a('agent:lire') && a('bien:lire')
-      ? [{ vue: 'affecter-bien', titre: 'Affecter un bien' }]
+      ? [{ vue: 'affecter-bien', titre: 'Affecter un bien', aide: 'Remettre un bien à une personne' }]
       : []),
     ...(a('campagne:lire') && (a('campagne:creer') || a('constat:saisir'))
-      ? [{ vue: 'campagnes', titre: 'Faire un inventaire' }]
+      ? [{ vue: 'campagnes', titre: 'Faire un inventaire', aide: 'Lancer ou suivre un comptage' }]
       : []),
     ...(a('bien:lire') && (a('incident:declarer') || a('perte-vol:declarer'))
-      ? [{ vue: 'declarer', titre: 'Signaler une panne ou une perte' }]
+      ? [{ vue: 'declarer', titre: 'Signaler une panne ou une perte', aide: 'Prévenir le gestionnaire' }]
       : []),
     ...(a('bien:lire') && a('etiquette:imprimer')
-      ? [{ vue: 'etiquetage', titre: 'Imprimer des étiquettes' }]
+      ? [{ vue: 'etiquetage', titre: 'Imprimer des étiquettes', aide: 'Codes QR à coller sur les biens' }]
       : []),
   ];
 }
@@ -54,7 +57,13 @@ export function ActionsAccueil({
       {actions.map((a) => (
         <button key={a.vue} type="button" onClick={() => onNaviguer(a.vue)}>
           <Picto vue={a.vue} />
-          <span>{a.titre}</span>
+          <span className="accueil-action-texte">
+            <strong>{a.titre}</strong>
+            <small>{a.aide}</small>
+          </span>
+          <span className="accueil-action-fleche" aria-hidden="true">
+            <Trait nom="arrow-right" />
+          </span>
         </button>
       ))}
     </nav>

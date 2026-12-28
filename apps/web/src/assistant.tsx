@@ -231,8 +231,15 @@ export function Assistant({
   return (
     <>
       {!ouvert && (
-        <button type="button" className="assistant-bouton" onClick={() => setOuvert(true)}>
-          <span aria-hidden="true">?</span> Besoin d’aide
+        <button
+          type="button"
+          className="assistant-bouton"
+          aria-label="Besoin d’aide"
+          title="Besoin d’aide"
+          onClick={() => setOuvert(true)}
+        >
+          <span aria-hidden="true">?</span>
+          <em className="assistant-bouton-texte">Besoin d’aide</em>
         </button>
       )}
       {ouvert && (

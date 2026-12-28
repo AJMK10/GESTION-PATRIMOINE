@@ -8,7 +8,9 @@
       "points": [
         "Les chiffres de l’accueil sont rangés en cartes nettes, une ligne par chiffre, plus faciles à lire.",
         "Les alertes et « À traiter » s’affichent en listes simples, avec le nombre en évidence.",
-        "Un compte qui n’a pas accès aux chiffres ne voit plus de message d’erreur sur l’accueil."
+        "Les boutons de l’accueil sont plus sobres : une icône, un titre, une courte explication et une flèche.",
+        "Le bouton « Besoin d’aide » devient une petite pastille ronde qui ne cache plus le bas des pages.",
+        "Un compte qui n’a pas accès aux chiffres ne voit plus de message d’erreur ni de filtres inutiles sur l’accueil."
       ]
     },
     {

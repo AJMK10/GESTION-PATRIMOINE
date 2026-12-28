@@ -12526,3 +12526,205 @@ span.photo-agrandie-image {
   color: var(--sigp-muted);
   font-variant-numeric: tabular-nums;
 }
+
+/* Accueil : boutons d'action sobres, en ligne (icône, titre, aide, flèche). */
+.accueil-actions {
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.75rem;
+}
+
+.accueil-actions button,
+.accueil-actions button:first-child {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.85rem;
+  min-height: 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid #e6eaf0;
+  border-radius: 12px;
+  background: var(--sigp-card);
+  color: var(--sigp-heading);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.15s ease;
+}
+
+.accueil-actions button:hover,
+.accueil-actions button:first-child:hover {
+  border-color: color-mix(in srgb, var(--sigp-primary) 45%, #e6eaf0);
+  background: var(--sigp-card);
+  box-shadow: 0 6px 16px rgb(15 23 42 / 8%);
+  transform: translateY(-1px);
+}
+
+.accueil-actions button:active {
+  transform: none;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 6%);
+}
+
+.accueil-actions .picto {
+  flex: none;
+  width: 2.6rem;
+  height: 2.6rem;
+  padding: 0.6rem;
+}
+
+/* L'action principale garde un repère discret : sa pastille pleine. */
+.accueil-actions button:first-child .picto {
+  color: #fff;
+  background: var(--sigp-primary);
+}
+
+.accueil-action-texte {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.accueil-action-texte strong {
+  font-size: 0.95rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.accueil-action-texte small {
+  color: var(--sigp-muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.accueil-action-fleche {
+  flex: none;
+  color: #94a3b8;
+  transition:
+    color 0.15s ease,
+    transform 0.15s ease;
+}
+
+.accueil-actions button:hover .accueil-action-fleche,
+.bandeau-tutoriel:hover .accueil-action-fleche {
+  color: var(--sigp-primary);
+  transform: translateX(3px);
+}
+
+@media (max-width: 640px) {
+  .accueil-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .accueil-actions button {
+    min-height: 0;
+  }
+}
+
+/* Bandeau du guide : même famille que les boutons d'action. */
+.bandeau-tutoriel {
+  gap: 0.85rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid #e6eaf0;
+  border-radius: 12px;
+  background: var(--sigp-card);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.bandeau-tutoriel:hover {
+  border-color: color-mix(in srgb, var(--sigp-primary) 45%, #e6eaf0);
+  background: var(--sigp-card);
+  box-shadow: 0 6px 16px rgb(15 23 42 / 8%);
+}
+
+.bandeau-tutoriel:focus-visible {
+  outline: 3px solid var(--sigp-ring);
+  outline-offset: 2px;
+}
+
+.bandeau-tutoriel > .picto {
+  flex: none;
+  width: 2.3rem;
+  height: 2.3rem;
+  padding: 0.5rem;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.bandeau-tutoriel-texte {
+  flex: 1;
+  min-width: 0;
+}
+
+.bandeau-tutoriel-texte strong {
+  font-size: 0.92rem;
+  font-weight: 650;
+  color: var(--sigp-heading);
+}
+
+.bandeau-tutoriel-texte small {
+  color: var(--sigp-muted);
+  font-size: 0.8rem;
+}
+
+/* Boutons de l'en-tête de l'accueil : même hauteur, icône alignée. */
+.dash2-actions .bouton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.35rem;
+  padding: 0.45rem 0.9rem;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  font-weight: 550;
+}
+
+/* Répartition : le nombre de biens ne passe plus à la ligne, le nom s'abrège. */
+.dash2-repartition-ligne > span {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dash2-repartition-ligne em {
+  flex: none;
+}
+
+/* Bouton d'aide : une pastille ronde qui ne cache plus le contenu ; le texte apparaît au survol. */
+.assistant-bouton {
+  padding: 0.55rem;
+  gap: 0;
+  transition:
+    padding 0.18s ease,
+    gap 0.18s ease;
+}
+
+.assistant-bouton-texte {
+  max-width: 0;
+  overflow: hidden;
+  font-style: normal;
+  white-space: nowrap;
+  transition: max-width 0.2s ease;
+}
+
+.assistant-bouton:hover,
+.assistant-bouton:focus-visible {
+  padding: 0.55rem 1.1rem 0.55rem 0.55rem;
+  gap: 0.5rem;
+}
+
+.assistant-bouton:hover .assistant-bouton-texte,
+.assistant-bouton:focus-visible .assistant-bouton-texte {
+  max-width: 10rem;
+}
+
+.app-footer {
+  padding-right: 5rem;
+}

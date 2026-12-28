@@ -740,10 +740,13 @@ export function TableauDeBordPage({
     guide: (
       <>
         <button type="button" className="bandeau-tutoriel" onClick={() => onNaviguer({ vue: 'tutoriel' })}>
-          <img src="/pictos/tutoriel.svg" alt="" width={32} height={32} />
-          <span>
+          <Picto vue="tutoriel" />
+          <span className="bandeau-tutoriel-texte">
             <strong>Guide pas à pas</strong>
             <small>Les étapes de A à Z, dans l’ordre, avec ce qui reste à faire.</small>
+          </span>
+          <span className="accueil-action-fleche" aria-hidden="true">
+            <IconeTrait nom="arrow-right" />
           </span>
         </button>
         <GuideDemarrage
@@ -1111,7 +1114,7 @@ export function TableauDeBordPage({
                 Voir les biens
               </button>
             )}
-            {!recapPersonnel && (
+            {!recapPersonnel && peutLireChiffres && (
               <button
                 type="button"
                 className={`bouton dash2-bouton-picto${modeAvance ? '' : ' bouton-secondaire'}`}
@@ -1166,7 +1169,7 @@ export function TableauDeBordPage({
         </div>
       )}
 
-      {!recapPersonnel && (
+      {!recapPersonnel && peutLireChiffres && (
         <div className="dash2-filtres">
           {modeAvance ? (
             <div className="dash2-onglets" role="tablist" aria-label="Vue du tableau de bord">
