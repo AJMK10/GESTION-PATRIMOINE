@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 
 import {
   deplacerDUnCran,
@@ -460,8 +460,11 @@ export function TableauDeBordPage({
   const profilDemande = modeAvance ? profil : 'GLOBAL';
   const recapPersonnel = simpleUtilisateur && !modeAvance;
 
+  // Sans le droit de voir les chiffres, l'accueil garde ses autres blocs, sans message d'erreur.
+  const peutLireChiffres = permissions.includes('tableau-bord:lire');
+
   const charger = useCallback(async () => {
-    if (recapPersonnel) return;
+    if (recapPersonnel || !peutLireChiffres) return;
     setChargement(true);
     setMessage(null);
     try {
@@ -477,7 +480,7 @@ export function TableauDeBordPage({
     } finally {
       setChargement(false);
     }
-  }, [entiteId, profilDemande, recapPersonnel, siteId, exercice]);
+  }, [entiteId, profilDemande, recapPersonnel, peutLireChiffres, siteId, exercice]);
 
   useEffect(() => {
     void charger();
@@ -682,6 +685,49 @@ export function TableauDeBordPage({
     );
   };
 
+  /** Un chiffre sur une ligne : libellé à gauche, valeur alignée à droite (cartes thématiques). */
+  const ligneMesure = (
+    cle: string,
+    ton: string,
+    picto: string,
+    libelle: string,
+    valeur: ReactNode,
+    action: (() => void) | null,
+    titre?: string,
+  ): ReactNode => (
+    <li key={cle}>
+      <button
+        type="button"
+        className={`dash2-mesure ton-${ton}`}
+        disabled={!action || edition}
+        onClick={() => action?.()}
+        title={titre}
+      >
+        <span className="dash2-mesure-picto">
+          <Picto vue={picto} />
+        </span>
+        <span className="dash2-mesure-libelle">{libelle}</span>
+        <span className="dash2-mesure-valeur">{valeur}</span>
+      </button>
+    </li>
+  );
+
+  const ligneIndicateur = (ind: Indicateur): ReactNode => {
+    const v = valeurAffichee(ind);
+    return ligneMesure(
+      ind.code,
+      tonIndicateur(ind),
+      pictoIndicateur(ind.code),
+      ind.libelle,
+      <>
+        {v.principal}
+        {v.unite && <small>{v.unite}</small>}
+      </>,
+      ind.lien ? () => ouvrirLien(ind.lien) : null,
+      v.complet,
+    );
+  };
+
   // Contenu de chaque bloc ; un bloc absent ici n'a pas lieu d'être (droits, mode, données).
   const contenus: Partial<Record<IdBloc, ReactNode>> = {
     actions: (
@@ -713,6 +759,8 @@ export function TableauDeBordPage({
 
   if (recapPersonnel) {
     contenus['mon-recap'] = <RecapDetenteur entiteId={entiteId} onNaviguer={(vue) => onNaviguer({ vue })} />;
+  } else if (!peutLireChiffres) {
+    // Pas de chiffres pour ce compte : le bloc reste vide plutôt qu'en attente sans fin.
   } else if (chargement && !tableau) {
     contenus.chiffres = (
       <div className="dash2-squelette" aria-busy="true" aria-label="Chargement du tableau de bord">
@@ -787,17 +835,27 @@ export function TableauDeBordPage({
 
     if (sections.length > 0) {
       contenus.themes = (
-        <div className="accueil-themes">
+        <div
+          className="accueil-themes"
+          // Cartes réparties sans orpheline : 4 cartes → 2 par ligne, sinon 3 au plus.
+          style={
+            {
+              '--theme-colonnes': sections.length === 4 ? 2 : Math.min(sections.length, 3),
+            } as CSSProperties
+          }
+        >
           {sections.map((s) => (
-            <section key={s.titre} className="dash2-section">
-              <h2>
-                <Picto vue={s.picto} />
-                {s.titre}
-              </h2>
-              <ul className={`dash2-kpis secondaires${chargement ? ' recharge' : ''}`}>
-                {s.indicateurs.map((i) => carteIndicateur(i, false))}
+            <article key={s.titre} className="dash2-carte dash2-theme">
+              <header>
+                <h2>
+                  <Picto vue={s.picto} />
+                  {s.titre}
+                </h2>
+              </header>
+              <ul className={`dash2-mesures${chargement ? ' recharge' : ''}`}>
+                {s.indicateurs.map((i) => ligneIndicateur(i))}
               </ul>
-            </section>
+            </article>
           ))}
         </div>
       );
@@ -940,28 +998,14 @@ export function TableauDeBordPage({
           </h2>
           <p>Ce qui attend une action de votre part</p>
         </header>
-        <div className="dash2-compteurs">
-          <button type="button" onClick={() => onNaviguer({ vue: 'taches' })}>
-            <span className="dash2-compteur-picto ton-bleu">
-              <Picto vue="taches" />
-            </span>
-            <span>
-              <strong>{nbTaches}</strong>
-              <small>tâche{nbTaches > 1 ? 's' : ''} en attente</small>
-            </span>
-          </button>
-          <button type="button" onClick={() => onNaviguer({ vue: 'notifications' })}>
-            <span className="dash2-compteur-picto ton-violet">
-              <Picto vue="notifications" />
-            </span>
-            <span>
-              <strong>{nonLues}</strong>
-              <small>
-                notification{nonLues > 1 ? 's' : ''} non lue{nonLues > 1 ? 's' : ''}
-              </small>
-            </span>
-          </button>
-        </div>
+        <ul className="dash2-mesures">
+          {ligneMesure('taches', 'bleu', 'taches', 'Tâches en attente', nbTaches, () =>
+            onNaviguer({ vue: 'taches' }),
+          )}
+          {ligneMesure('notifications', 'violet', 'notifications', 'Notifications non lues', nonLues, () =>
+            onNaviguer({ vue: 'notifications' }),
+          )}
+        </ul>
       </article>
     );
 
@@ -981,26 +1025,20 @@ export function TableauDeBordPage({
             Aucune alerte active : tout est en ordre.
           </div>
         ) : (
-          <ul className="dash2-alertes">
-            {alertes.map((alerte, index) => (
-              <li key={`${alerte.code ?? 'a'}-${index}`}>
-                <button type="button" onClick={() => ouvrirLien(alerte.lien)} disabled={!alerte.lien}>
-                  <span className="dash2-alerte-picto">
-                    <Picto vue="declarer" />
-                  </span>
-                  <span className="dash2-alerte-texte">
-                    <strong>{alerte.message ?? alerte.code ?? 'Alerte'}</strong>
-                    {alerte.nombre != null && (
-                      <small>
-                        {alerte.nombre} élément{Number(alerte.nombre) > 1 ? 's' : ''} concerné
-                        {Number(alerte.nombre) > 1 ? 's' : ''}
-                      </small>
-                    )}
-                  </span>
-                  {alerte.lien && <Trait trace="fleche" className="dash2-alerte-fleche" />}
-                </button>
-              </li>
-            ))}
+          <ul className="dash2-mesures">
+            {alertes.map((alerte, index) =>
+              ligneMesure(
+                `${alerte.code ?? 'a'}-${index}`,
+                'ambre',
+                'declarer',
+                alerte.message ?? alerte.code ?? 'Alerte',
+                alerte.nombre ?? '',
+                alerte.lien ? () => ouvrirLien(alerte.lien) : null,
+                alerte.nombre != null
+                  ? `${alerte.nombre} élément${Number(alerte.nombre) > 1 ? 's' : ''} concerné${Number(alerte.nombre) > 1 ? 's' : ''}`
+                  : undefined,
+              ),
+            )}
           </ul>
         )}
       </article>

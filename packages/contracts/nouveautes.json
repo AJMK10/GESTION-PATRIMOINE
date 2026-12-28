@@ -2,6 +2,16 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.28-8",
+      "obligatoire": false,
+      "titre": "Un tableau de bord plus clair",
+      "points": [
+        "Les chiffres de l’accueil sont rangés en cartes nettes, une ligne par chiffre, plus faciles à lire.",
+        "Les alertes et « À traiter » s’affichent en listes simples, avec le nombre en évidence.",
+        "Un compte qui n’a pas accès aux chiffres ne voit plus de message d’erreur sur l’accueil."
+      ]
+    },
+    {
       "version": "2026.12.28-7",
       "obligatoire": false,
       "titre": "Des icônes en couleur",
