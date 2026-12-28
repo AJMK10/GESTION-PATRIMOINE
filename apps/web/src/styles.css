@@ -9252,8 +9252,42 @@ button.offre-pastille:hover {
   width: 2.5rem;
   height: 2.5rem;
   flex-shrink: 0;
-  color: var(--sigp-primary);
+  color: var(--teinte, var(--sigp-primary));
   vertical-align: middle;
+}
+
+/* Une couleur par famille de pages (picto.tsx) ; la variante claire sert sur le menu sombre. */
+.picto[data-teinte='bleu'] {
+  --teinte: #3b7ddd;
+  --teinte-claire: #7fb0f5;
+}
+.picto[data-teinte='sarcelle'] {
+  --teinte: #0d9488;
+  --teinte-claire: #2dd4bf;
+}
+.picto[data-teinte='vert'] {
+  --teinte: #16a34a;
+  --teinte-claire: #4ade80;
+}
+.picto[data-teinte='ambre'] {
+  --teinte: #d97706;
+  --teinte-claire: #fbbf24;
+}
+.picto[data-teinte='rouge'] {
+  --teinte: #dc2626;
+  --teinte-claire: #f87171;
+}
+.picto[data-teinte='violet'] {
+  --teinte: #7c3aed;
+  --teinte-claire: #a78bfa;
+}
+.picto[data-teinte='indigo'] {
+  --teinte: #4f46e5;
+  --teinte-claire: #818cf8;
+}
+
+.sidebar .picto {
+  color: var(--teinte-claire, currentColor);
 }
 
 /* Le dessin Lucide sert de masque : l'icône prend la couleur de .picto. */
@@ -9269,7 +9303,6 @@ button.offre-pastille:hover {
 }
 
 /* Dans le menu, les boutons et les pastilles colorées : la couleur du texte autour. */
-.sidebar .picto,
 .bouton .picto,
 .onglets .picto,
 .dropdown-item .picto,
@@ -9287,6 +9320,7 @@ button.offre-pastille:hover {
   padding: 0.55rem;
   border-radius: 10px;
   background: rgba(59, 125, 221, 0.1);
+  background: color-mix(in srgb, currentColor 12%, transparent);
 }
 
 .sidebar .picto {
