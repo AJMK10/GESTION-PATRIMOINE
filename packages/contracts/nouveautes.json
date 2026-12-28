@@ -2,6 +2,14 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.28-10",
+      "obligatoire": false,
+      "titre": "Fenêtres mieux cadrées",
+      "points": [
+        "Les champs des fenêtres (par exemple « Sortir un bien ») restent dans leur cadre, même avec un nom de bien très long : le texte est raccourci au lieu de faire déborder la fenêtre."
+      ]
+    },
+    {
       "version": "2026.12.28-9",
       "obligatoire": false,
       "titre": "Accueil plus simple à personnaliser, application mobile plus nette",
