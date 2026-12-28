@@ -575,7 +575,6 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
       setCodeConnexion('');
       setCodeDemande(false);
       setConnecte(true);
-      if (!opts?.silencieux) setMessage(`Connecté : ${user}`);
     } catch (e: unknown) {
       if (e instanceof ErreurConnexion && e.codePossible) setCodeDemande(true);
       setConnecte(false);
@@ -1339,7 +1338,7 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
                 {listeZonesSelect.length === 0 ? (
                   <p className="vide">Aucune zone dans cette campagne.</p>
                 ) : (
-                  <div className="carrousel" aria-label="Zones de la campagne">
+                  <div className="liste-zones" aria-label="Zones de la campagne">
                     {listeZonesSelect.map((z) => (
                       <button
                         type="button"
@@ -1348,20 +1347,26 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
                         aria-pressed={z.id === zoneId}
                         onClick={() => choisirZone(z.id)}
                       >
-                        <span className="carte-zone-tete">
-                          <strong>{z.code}</strong>
-                          <span className="carte-zone-nb">{z.nombreBiensAttendus}</span>
-                        </span>
-                        <small>{z.libelle}</small>
-                        <span className="carte-zone-visuel" aria-hidden>
+                        <span className="carte-zone-picto" aria-hidden>
                           <svg viewBox="0 0 24 24">
                             <path d="M4 20V8l8-4 8 4v12" />
                             <path d="M9 20v-5h6v5M8 10h.01M12 10h.01M16 10h.01" />
                           </svg>
                         </span>
-                        <span className="carte-zone-pied">
-                          <span>bien{z.nombreBiensAttendus > 1 ? 's' : ''}</span>
-                          <span className="carte-zone-choix">{z.id === zoneId ? 'Choisie' : 'Choisir'}</span>
+                        <span className="carte-zone-texte">
+                          <strong>{z.libelle}</strong>
+                          <small>{z.code}</small>
+                        </span>
+                        <span className="carte-zone-nb">
+                          {z.nombreBiensAttendus}
+                          <small>bien{z.nombreBiensAttendus > 1 ? 's' : ''}</small>
+                        </span>
+                        <span className="carte-zone-choix" aria-hidden>
+                          {z.id === zoneId && (
+                            <svg viewBox="0 0 24 24">
+                              <path d="M20 6 9 17l-5-5" />
+                            </svg>
+                          )}
                         </span>
                       </button>
                     ))}
@@ -1448,7 +1453,10 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
                       <path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3M7 12h10" />
                     </svg>
                   </span>
-                  Scanner
+                  <span className="raccourci-texte">
+                    <strong>Scanner</strong>
+                    <small>Compter un bien</small>
+                  </span>
                 </button>
                 <button type="button" className="raccourci" onClick={() => naviguer('file')}>
                   <span className="raccourci-rond" aria-hidden>
@@ -1457,7 +1465,10 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
                     </svg>
                     {pending > 0 && <i className="raccourci-badge">{pending > 9 ? '9+' : pending}</i>}
                   </span>
-                  Envois
+                  <span className="raccourci-texte">
+                    <strong>Envois</strong>
+                    <small>À synchroniser</small>
+                  </span>
                 </button>
                 <button type="button" className="raccourci" onClick={() => naviguer('ots')}>
                   <span className="raccourci-rond" aria-hidden>
@@ -1466,7 +1477,10 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
                       <path d="M9 8h6M9 12h6M9 16h3" />
                     </svg>
                   </span>
-                  Fiche bien
+                  <span className="raccourci-texte">
+                    <strong>Fiche bien</strong>
+                    <small>Chercher un bien</small>
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -1479,7 +1493,10 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
                       <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
                     </svg>
                   </span>
-                  Recharger
+                  <span className="raccourci-texte">
+                    <strong>Recharger</strong>
+                    <small>Liste de la zone</small>
+                  </span>
                 </button>
               </div>
             </section>
@@ -1942,6 +1959,9 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
                 <svg viewBox="0 0 24 24" aria-hidden>
                   <path d={o.trace} />
                 </svg>
+                <span className="nav-libelle" aria-hidden>
+                  {o.libelle}
+                </span>
                 {o.cle === 'file' && pending + photosEnAttente > 0 && (
                   <span className="nav-badge">
                     {pending + photosEnAttente > 9 ? '9+' : pending + photosEnAttente}
