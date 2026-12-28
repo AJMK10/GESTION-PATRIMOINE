@@ -9,7 +9,6 @@ import {
   type BlocAccueil,
   type DispositionAccueil,
   type IdBloc,
-  type TailleBloc,
 } from './accueil-disposition.js';
 import { ActionsAccueil, GuideDemarrage } from './accueil-simple.js';
 import {
@@ -22,6 +21,7 @@ import {
   type TableauDeBord,
 } from './api.js';
 import { AlerteFlash } from './flash.js';
+import { PanneauPersonnalisation } from './personnalisation-accueil.js';
 import { Picto } from './picto.js';
 import { PastilleOffre } from './offre.js';
 import { RecapDetenteur } from './recap-detenteur.js';
@@ -413,6 +413,7 @@ export function TableauDeBordPage({
   const [edition, setEdition] = useState(false);
   const [glisse, setGlisse] = useState<IdBloc | null>(null);
   const [survol, setSurvol] = useState<IdBloc | null>(null);
+  const [repere, setRepere] = useState<IdBloc | null>(null);
 
   useEffect(() => {
     let actif = true;
@@ -625,11 +626,11 @@ export function TableauDeBordPage({
     );
   }
 
-  const carteIndicateur = (ind: Indicateur, grand: boolean, editable = false): ReactNode => {
+  const carteIndicateur = (ind: Indicateur, grand: boolean): ReactNode => {
     const ton = tonIndicateur(ind);
     const v = valeurAffichee(ind);
     return (
-      <li key={ind.code} className={editable ? 'accueil-chiffre-editable' : undefined}>
+      <li key={ind.code}>
         <button
           type="button"
           className={`dash2-kpi ton-${ton}${grand ? ' grand' : ''}`}
@@ -653,34 +654,6 @@ export function TableauDeBordPage({
             </span>
           )}
         </button>
-        {editable && (
-          <span className="accueil-chiffre-outils">
-            <button
-              type="button"
-              aria-label={`Avancer « ${ind.libelle} »`}
-              title="Avancer"
-              onClick={() => decalerChiffre(ind.code, -1)}
-            >
-              ←
-            </button>
-            <button
-              type="button"
-              aria-label={`Reculer « ${ind.libelle} »`}
-              title="Reculer"
-              onClick={() => decalerChiffre(ind.code, 1)}
-            >
-              →
-            </button>
-            <button
-              type="button"
-              aria-label={`Retirer « ${ind.libelle} »`}
-              title="Retirer ce chiffre"
-              onClick={() => changerChiffres((c) => c.filter((x) => x !== ind.code))}
-            >
-              ✕
-            </button>
-          </span>
-        )}
       </li>
     );
   };
@@ -792,42 +765,8 @@ export function TableauDeBordPage({
           </div>
         )}
         <ul className={`dash2-kpis${chargement ? ' recharge' : ''}`}>
-          {principaux.map((i) => carteIndicateur(i, true, edition))}
+          {principaux.map((i) => carteIndicateur(i, true))}
         </ul>
-        {edition && (
-          <div className="accueil-ajout-chiffre">
-            {principaux.length >= NB_MAX_CHIFFRES ? (
-              <small>{NB_MAX_CHIFFRES} chiffres au plus : retirez-en un pour en ajouter un autre.</small>
-            ) : chiffresAjoutables.length > 0 ? (
-              <label>
-                <span>Ajouter un chiffre :</span>
-                <select
-                  value=""
-                  onChange={(e) => {
-                    const code = e.target.value;
-                    if (code) changerChiffres((c) => [...c, code]);
-                  }}
-                >
-                  <option value="">Choisir…</option>
-                  {chiffresAjoutables.map((i) => (
-                    <option key={i.code} value={i.code}>
-                      {i.libelle}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
-            {chiffresPerso && (
-              <button
-                type="button"
-                className="accueil-lien"
-                onClick={() => changerDisposition({ ...disposition, chiffres: null })}
-              >
-                Chiffres d’origine
-              </button>
-            )}
-          </div>
-        )}
         {modeAvance && secondaires.length > 0 && (
           <ul className={`dash2-kpis secondaires${chargement ? ' recharge' : ''}`}>
             {secondaires.map((i) => carteIndicateur(i, false))}
@@ -1050,8 +989,6 @@ export function TableauDeBordPage({
 
   const disponibles = disposition.blocs.filter((b) => contenus[b.id] !== undefined);
   const affiches = disponibles.filter((b) => !b.masque);
-  const masques = disponibles.filter((b) => b.masque);
-  const idsAffiches = new Set<string>(affiches.map((b) => b.id));
 
   function modifierBloc(id: IdBloc, changement: Partial<BlocAccueil>) {
     changerDisposition({
@@ -1060,8 +997,18 @@ export function TableauDeBordPage({
     });
   }
 
+  // Dans le panneau, l'ordre se règle aussi pour les blocs cachés.
+  const idsDisponibles = new Set<string>(disponibles.map((b) => b.id));
   function decalerBloc(id: IdBloc, sens: -1 | 1) {
-    changerDisposition({ ...disposition, blocs: deplacerDUnCran(disposition.blocs, id, sens, idsAffiches) });
+    changerDisposition({
+      ...disposition,
+      blocs: deplacerDUnCran(disposition.blocs, id, sens, idsDisponibles),
+    });
+  }
+
+  function fermerEdition() {
+    setEdition(false);
+    setRepere(null);
   }
 
   function deposerSur(cibleId: IdBloc) {
@@ -1073,7 +1020,34 @@ export function TableauDeBordPage({
   }
 
   return (
-    <section className="dash2">
+    <section className={`dash2${edition ? ' en-edition' : ''}`}>
+      {edition && (
+        <PanneauPersonnalisation
+          blocs={disponibles}
+          onModifier={modifierBloc}
+          onDecaler={decalerBloc}
+          onDeplacer={(source, cible) =>
+            changerDisposition({ ...disposition, blocs: deplacerVers(disposition.blocs, source, cible) })
+          }
+          onReinitialiser={() => void remettreParDefaut()}
+          onFermer={fermerEdition}
+          onReperer={setRepere}
+          chiffres={
+            contenus.chiffres !== undefined && indicateurs.length > 0
+              ? {
+                  choisis: principaux.map((i) => ({ code: i.code, libelle: i.libelle })),
+                  ajoutables: chiffresAjoutables.map((i) => ({ code: i.code, libelle: i.libelle })),
+                  maximum: NB_MAX_CHIFFRES,
+                  personnalises: Boolean(chiffresPerso),
+                  onDecaler: decalerChiffre,
+                  onRetirer: (code) => changerChiffres((c) => c.filter((x) => x !== code)),
+                  onAjouter: (code) => changerChiffres((c) => [...c, code]),
+                  onOrigine: () => changerDisposition({ ...disposition, chiffres: null }),
+                }
+              : undefined
+          }
+        />
+      )}
       <header className="dash2-entete">
         <div>
           <p className="dash2-date">{dateDuJour}</p>
@@ -1099,11 +1073,11 @@ export function TableauDeBordPage({
           <div className="dash2-actions">
             <button
               type="button"
-              className={`bouton${edition ? '' : ' bouton-secondaire'}`}
+              className={`bouton bouton-secondaire${edition ? ' actif' : ''}`}
               aria-pressed={edition}
               onClick={() => setEdition((e) => !e)}
             >
-              <IconeTrait nom={edition ? 'check' : 'pencil'} /> {edition ? 'Terminer' : 'Personnaliser'}
+              <IconeTrait nom="sliders-horizontal" /> Personnaliser
             </button>
             {!recapPersonnel && modeAvance && permissions.includes('bien:lire') && (
               <button
@@ -1128,46 +1102,6 @@ export function TableauDeBordPage({
           </div>
         </div>
       </header>
-
-      {edition && (
-        <div className="accueil-barre-edition" role="region" aria-label="Personnaliser l’accueil">
-          <p>
-            <strong>Personnalisez votre accueil.</strong> Glissez un bloc pour le déplacer (ou utilisez ↑ ↓),
-            changez sa taille, masquez ce qui ne vous sert pas. Vos choix sont enregistrés pour vous seul.
-          </p>
-          <div className="accueil-barre-actions">
-            {masques.length > 0 && (
-              <label>
-                <span>Réafficher :</span>
-                <select
-                  value=""
-                  onChange={(e) => {
-                    const id = e.target.value as IdBloc;
-                    if (id) modifierBloc(id, { masque: false });
-                  }}
-                >
-                  <option value="">Choisir un bloc…</option>
-                  {masques.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {TITRES_BLOCS[b.id]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <button
-              type="button"
-              className="bouton bouton-secondaire"
-              onClick={() => void remettreParDefaut()}
-            >
-              Remettre par défaut
-            </button>
-            <button type="button" className="bouton" onClick={() => setEdition(false)}>
-              Terminer
-            </button>
-          </div>
-        </div>
-      )}
 
       {!recapPersonnel && peutLireChiffres && (
         <div className="dash2-filtres">
@@ -1220,7 +1154,7 @@ export function TableauDeBordPage({
       <AlerteFlash message={message} />
 
       <div className={`accueil-blocs${edition ? ' edition' : ''}`}>
-        {affiches.map((b, i) => (
+        {affiches.map((b) => (
           <div
             key={b.id}
             className={[
@@ -1228,10 +1162,12 @@ export function TableauDeBordPage({
               `taille-${b.taille}`,
               glisse === b.id ? 'glisse' : '',
               glisse && survol === b.id && glisse !== b.id ? 'cible' : '',
+              edition && repere === b.id ? 'repere' : '',
             ]
               .filter(Boolean)
               .join(' ')}
             draggable={edition}
+            data-titre={TITRES_BLOCS[b.id]}
             onDragStart={(e) => {
               setGlisse(b.id);
               e.dataTransfer.effectAllowed = 'move';
@@ -1251,52 +1187,6 @@ export function TableauDeBordPage({
               setSurvol(null);
             }}
           >
-            {edition && (
-              <div className="accueil-bloc-outils">
-                <span className="accueil-poignee" aria-hidden="true" title="Glisser pour déplacer">
-                  ⠿
-                </span>
-                <strong>{TITRES_BLOCS[b.id]}</strong>
-                <span className="accueil-bloc-boutons">
-                  <button
-                    type="button"
-                    aria-label={`Monter « ${TITRES_BLOCS[b.id]} »`}
-                    title="Monter"
-                    disabled={i === 0}
-                    onClick={() => decalerBloc(b.id, -1)}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Descendre « ${TITRES_BLOCS[b.id]} »`}
-                    title="Descendre"
-                    disabled={i === affiches.length - 1}
-                    onClick={() => decalerBloc(b.id, 1)}
-                  >
-                    ↓
-                  </button>
-                  <select
-                    aria-label={`Taille de « ${TITRES_BLOCS[b.id]} »`}
-                    value={b.taille}
-                    onChange={(e) => modifierBloc(b.id, { taille: e.target.value as TailleBloc })}
-                  >
-                    <option value="petit">Petit</option>
-                    <option value="moyen">Moyen</option>
-                    <option value="large">Toute la largeur</option>
-                  </select>
-                  <button
-                    type="button"
-                    className="accueil-masquer"
-                    aria-label={`Masquer « ${TITRES_BLOCS[b.id]} »`}
-                    title="Masquer ce bloc"
-                    onClick={() => modifierBloc(b.id, { masque: true })}
-                  >
-                    ✕ Masquer
-                  </button>
-                </span>
-              </div>
-            )}
             <div className="accueil-bloc-contenu">{contenus[b.id]}</div>
           </div>
         ))}

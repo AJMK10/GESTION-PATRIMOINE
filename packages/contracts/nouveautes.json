@@ -2,6 +2,16 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.28-9",
+      "obligatoire": false,
+      "titre": "Personnaliser l’accueil, plus simplement",
+      "points": [
+        "« Personnaliser » ouvre un panneau sur le côté : tous les blocs y sont listés, avec un interrupteur pour les afficher ou les cacher.",
+        "La taille de chaque bloc se choisit en un clic (Petit, Moyen, Large) et l’ordre se change en glissant la ligne.",
+        "Les chiffres clés du haut se choisissent, se rangent et se retirent dans le même panneau ; l’accueil se met à jour en direct."
+      ]
+    },
+    {
       "version": "2026.12.28-8",
       "obligatoire": false,
       "titre": "Un tableau de bord plus clair",
