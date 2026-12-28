@@ -2,6 +2,15 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.28-5",
+      "obligatoire": false,
+      "titre": "Inventaire : chaque site avec ses propres biens",
+      "points": [
+        "Quand vous lancez un inventaire sur un site, seuls les biens de ce site comptent. Un bien d’un autre site, ou rangé sans site, ne bloque plus le lancement.",
+        "Les biens rangés directement sur un site, sans local précis, sont maintenant comptés avec ce site."
+      ]
+    },
+    {
       "version": "2026.12.28-4",
       "obligatoire": false,
       "titre": "Agent SIGP : vous décidez quels ordinateurs entrent dans vos biens",

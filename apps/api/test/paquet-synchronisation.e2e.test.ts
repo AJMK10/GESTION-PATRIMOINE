@@ -20,6 +20,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { AppModule } from '../src/app.module.js';
 import { preparer } from '../src/preparer.js';
+import { avecAdmin, ESSAI, preparerDonneesEssai } from './donnees-essai.js';
 import { environnementDisponible, jeton } from './jeton-test.js';
 
 process.env['DATABASE_URL'] ??= 'postgres://sigp_api:sigp_api_dev@localhost:5432/sigp';
@@ -30,8 +31,8 @@ process.env['OIDC_CLIENT_SECRET'] ??= 'sigp-web-dev-secret';
 process.env['OIDC_URI_RAPPEL'] ??= 'http://localhost:5173/auth/rappel';
 
 const ENTITE_PILOTE = '20000000-0000-0000-0000-000000000001';
-const SITE = '80000000-0000-0000-0000-000000000001';
-const BUREAU = '80000000-0000-0000-0000-000000000006';
+// Un local vide, propre à cet essai, dans le site des essais.
+const BUREAU = 'e2e00000-0000-0000-0000-000000000303';
 const AGENT = '40000000-0000-0000-0000-000000000001';
 const AGENT_BAMBA = '40000000-0000-0000-0000-000000000002';
 
@@ -46,6 +47,17 @@ describe('US-072 : paquet de synchronisation', () => {
       if (process.env['CI']) throw new Error('Keycloak est absent.');
       return;
     }
+    await preparerDonneesEssai();
+    await avecAdmin((db) =>
+      db.query(
+        `INSERT INTO referentiel.localisation
+           (id, entite_id, parent_id, site_id, code, libelle, niveau, identifiant_qr, cree_par)
+         VALUES ($1, $2, $3, $3, 'XPAQUET', 'Bureau du paquet (essais)', 'LOCAL', 'LOC-ESSAIS0000000002',
+                 '00000000-0000-0000-0000-000000000000')
+         ON CONFLICT (id) DO NOTHING`,
+        [BUREAU, ENTITE_PILOTE, ESSAI.site],
+      ),
+    );
     jetonGest = await jeton('a.bamba');
     jetonDpat = await jeton('k.traore');
     application = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter(), {
@@ -88,7 +100,7 @@ describe('US-072 : paquet de synchronisation', () => {
         code,
         libelle: `Paquet ${code}`,
         typeCampagne: 'PARTIEL',
-        perimetre: { siteIds: [SITE] },
+        perimetre: { siteIds: [ESSAI.site] },
         modeComptage: 'SIMPLE',
         politiqueMouvements: 'AVERTIR',
         dateDebutPrevue: '2026-12-01',
@@ -241,10 +253,15 @@ describe('US-072 : paquet de synchronisation', () => {
       const decide = await appeler(`/api/v1/ecarts-inventaire/${e.id}/decision`, {
         method: 'POST',
         ifMatch: `"${e.version}"`,
-        corps: { type: 'JUSTIFIER_SANS_REGULARISATION', motif: 'Justifié e2e inventaire' },
+        // L'excédent passe par un lot de régularisation ; une justification clôt l'écart sans lot.
+        corps:
+          e.resultatRapprochement === 'EXCEDENTAIRE'
+            ? { type: 'INTEGRER_EXCEDENT', motif: 'Chaise à intégrer (essai)' }
+            : { type: 'JUSTIFIER_SANS_REGULARISATION', motif: 'Justifié e2e inventaire' },
       });
       expect(decide.status, await decide.clone().text()).toBe(200);
-      decides.push(((await decide.json()) as EcartInventaire).id);
+      if (e.resultatRapprochement === 'EXCEDENTAIRE')
+        decides.push(((await decide.json()) as EcartInventaire).id);
     }
 
     const lotResp = await appeler(`/api/v1/campagnes-inventaire/${campagne.id}/lots-regularisation`, {
@@ -289,6 +306,7 @@ describe('US-072 : paquet de synchronisation', () => {
     campagne = (await (
       await appeler(`/api/v1/campagnes-inventaire/${campagne.id}`)
     ).json()) as CampagneInventaire;
-    expect(campagne.statut).toBe('CLOTUREE');
+    // La clôture attend la signature du procès-verbal par la commission.
+    expect(campagne.statut).toBe('VALIDEE');
   });
 });

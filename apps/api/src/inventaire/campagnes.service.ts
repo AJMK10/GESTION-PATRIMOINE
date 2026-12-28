@@ -334,6 +334,39 @@ export class CampagnesService {
         index += 1;
       }
 
+      // Biens rangés sur le site lui-même (ou sur un bâtiment, un étage) sans local précis :
+      // ils appartiennent au site et doivent être comptés avec lui.
+      const couverts = new Set([...dejaSet, ...propositions.flatMap((p) => p.localisationIds)]);
+      const sansLocal = await client.query<{ id: string; code: string; libelle: string; n: string }>(
+        `WITH RECURSIVE arbre AS (
+           SELECT l.id, l.code, l.libelle
+           FROM referentiel.localisation l
+           WHERE l.entite_id = $1 AND (l.id = ANY($2::uuid[]) OR l.site_id = ANY($2::uuid[]))
+           UNION
+           SELECT e.id, e.code, e.libelle
+           FROM referentiel.localisation e
+           JOIN arbre a ON e.parent_id = a.id
+           WHERE e.entite_id = $1
+         )
+         SELECT a.id, a.code, a.libelle, count(b.id)::text AS n
+         FROM arbre a
+         JOIN patrimoine.bien b ON b.localisation_id = a.id AND b.entite_id = $1
+         WHERE b.statut NOT IN ('REFORME', 'SORTI', 'ANNULE')
+         GROUP BY a.id, a.code, a.libelle
+         ORDER BY a.code`,
+        [entiteId, sites],
+      );
+      for (const lieu of sansLocal.rows) {
+        if (couverts.has(lieu.id)) continue;
+        couverts.add(lieu.id);
+        propositions.push({
+          code: `Z-${lieu.code}-SL`.slice(0, 30),
+          libelle: `${lieu.libelle} (biens sans local)`.slice(0, 150),
+          localisationIds: [lieu.id],
+          nombreBiensAttendus: Number(lieu.n),
+        });
+      }
+
       void campagne;
       return propositions;
     });
@@ -560,17 +593,22 @@ export class CampagnesService {
         if (!zones.rows[0]) {
           throw new ErreurMetier('REQUETE_INVALIDE', 'Créez au moins une zone avant l’ouverture.');
         }
+        // Seuls les biens des lieux à compter comptent : un bien d'un autre site, ou sans site,
+        // ne bloque pas l'inventaire.
         const nonEtiquetes = await client.query<{ n: string }>(
-          `SELECT count(*)::text AS n FROM patrimoine.bien
-            WHERE entite_id = $1 AND statut NOT IN ('SORTI', 'REFORME')
-              AND statut_etiquetage NOT IN ('CONFIRMEE', 'SANS_ETIQUETTE')`,
-          [entiteId],
+          `SELECT count(*)::text AS n FROM patrimoine.bien b
+            WHERE b.entite_id = $1 AND b.statut NOT IN ('SORTI', 'REFORME')
+              AND b.statut_etiquetage NOT IN ('CONFIRMEE', 'SANS_ETIQUETTE')
+              AND b.localisation_id IN (
+                SELECT zl.localisation_id FROM inventaire.zone_localisation zl WHERE zl.campagne_id = $2
+              )`,
+          [entiteId, campagneId],
         );
         const n = Number(nonEtiquetes.rows[0]!.n);
         if (n > 0) {
           throw new ErreurMetier(
             'TRANSITION_INTERDITE',
-            `${n} bien${n > 1 ? 's ne sont pas encore étiquetés' : ' n’est pas encore étiqueté'} : étiquetez tous les biens avant d’ouvrir l’inventaire.`,
+            `${n} bien${n > 1 ? 's de cet inventaire ne sont pas encore étiquetés' : ' de cet inventaire n’est pas encore étiqueté'} : étiquetez-les avant d’ouvrir l’inventaire.`,
             { regle: 'PARCOURS-ETIQUETAGE' },
           );
         }
