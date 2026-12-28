@@ -2107,3 +2107,9 @@ button.bouton-photo.petit {
 .position-scan.ok {
   color: var(--vert);
 }
+
+/* Petites icônes au trait dans un texte ou un bouton (trait.tsx). */
+.trait {
+  flex-shrink: 0;
+  vertical-align: -0.125em;
+}

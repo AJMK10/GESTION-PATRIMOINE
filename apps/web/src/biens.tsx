@@ -39,6 +39,7 @@ import { ParcoursBien } from './tutoriel.js';
 import { Picto } from './picto.js';
 import { RemiseSignee } from './remise-signee.js';
 import { SubventionsBien } from './subventions-bien.js';
+import { Trait } from './trait.js';
 
 type BienFiche = Bien & {
   localisation?: { id: string; code?: string; libelle?: string } | null;
@@ -1404,7 +1405,15 @@ export function Biens({
                   >
                     <Picto vue={a.vue} />
                     <strong>{a.titre}</strong>
-                    <small>{a.bloque ? `🔒 ${a.bloque}` : a.sous}</small>
+                    <small>
+                      {a.bloque ? (
+                        <>
+                          <Trait nom="lock" /> {a.bloque}
+                        </>
+                      ) : (
+                        a.sous
+                      )}
+                    </small>
                   </button>
                 ))}
               </nav>

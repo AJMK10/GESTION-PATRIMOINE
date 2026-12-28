@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { Trait } from './trait.js';
 
 /** Offre souscrite par entité (fournie par /api/v1/moi), null hors abonnement SaaS. */
 export type OffreSouscrite = { code: string; libelle: string };
@@ -42,7 +43,13 @@ export function PastilleOffre({
       </span>
       {(essai || lectureSeule) && (
         <span className={`offre-pastille-etat${lectureSeule ? ' verrouillee' : ''}`}>
-          {lectureSeule ? '🔒 Lecture seule' : 'Essai'}
+          {lectureSeule ? (
+            <>
+              <Trait nom="lock" /> Lecture seule
+            </>
+          ) : (
+            'Essai'
+          )}
         </span>
       )}
     </>

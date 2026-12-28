@@ -9247,9 +9247,46 @@ button.offre-pastille:hover {
 }
 
 .picto {
+  box-sizing: border-box;
+  display: inline-flex;
   width: 2.5rem;
   height: 2.5rem;
   flex-shrink: 0;
+  color: var(--sigp-primary);
+  vertical-align: middle;
+}
+
+/* Le dessin Lucide sert de masque : l'icône prend la couleur de .picto. */
+.picto-trait {
+  flex: 1;
+  background-color: currentColor;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+
+/* Dans le menu, les boutons et les pastilles colorées : la couleur du texte autour. */
+.sidebar .picto,
+.bouton .picto,
+.onglets .picto,
+.dropdown-item .picto,
+.dropdown-footer .picto,
+.console-liste .picto,
+[class*='-picto'] > .picto {
+  color: inherit;
+}
+
+/* Cartes et grands choix : icône bleue sur une pastille bleu pâle. */
+.rubrique-cartes .picto,
+.accueil-actions .picto,
+.simple-choix .picto,
+.fiche-actions .picto {
+  padding: 0.55rem;
+  border-radius: 10px;
+  background: rgba(59, 125, 221, 0.1);
 }
 
 .sidebar .picto {
@@ -9309,14 +9346,15 @@ button.offre-pastille:hover {
   content: '';
   width: 3rem;
   height: 3rem;
-  background: url('/pictos/vide.svg') center / contain no-repeat;
+  background-color: var(--sigp-muted);
+  -webkit-mask: url('/pictos/vide.svg') center / contain no-repeat;
+  mask: url('/pictos/vide.svg') center / contain no-repeat;
 }
 
-/* Icône posée sur fond bleu : une pastille blanche la garde lisible. */
+/* Icône posée sur fond bleu : blanche, sur une pastille claire. */
 .accueil-actions button:first-child .picto {
-  padding: 0.4rem;
-  border-radius: 10px;
-  background: #fff;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.18);
 }
 
 .fiche-actions .picto {
@@ -12233,4 +12271,10 @@ span.photo-agrandie-image {
   margin: 0 0 10px;
   display: grid;
   gap: 6px;
+}
+
+/* Petites icônes au trait dans un texte ou un bouton (trait.tsx). */
+.trait {
+  flex-shrink: 0;
+  vertical-align: -0.125em;
 }

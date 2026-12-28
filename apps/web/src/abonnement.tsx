@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { appeler, ErreurApi } from './api.js';
 import { AlerteFlash } from './flash.js';
+import { Trait } from './trait.js';
 
 interface DevisPaquets {
   nombre: number;
@@ -529,7 +530,9 @@ export function Abonnement({
             <ul className="abo-modules">
               {etat.modules.map((m) => (
                 <li key={m.code} className={m.inclus ? 'inclus' : 'verrouille'}>
-                  <span aria-hidden>{m.inclus ? '✓' : '🔒'}</span>
+                  <span aria-hidden>
+                    <Trait nom={m.inclus ? 'check' : 'lock'} />
+                  </span>
                   {m.libelle}
                   {!m.inclus && <em>offre supérieure</em>}
                 </li>

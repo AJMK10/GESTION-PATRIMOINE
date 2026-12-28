@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { appeler, type Parcours } from './api.js';
 import { Picto } from './picto.js';
 import { useActualisation } from './use-actualisation.js';
+import { Trait } from './trait.js';
 
 /* ------------------------------------------------------------------ Parcours d'un bien (fiche) */
 export interface EtapeBien {
@@ -26,7 +27,7 @@ export function ParcoursBien({ etapes }: { etapes: EtapeBien[] }) {
             aria-current={i === courante ? 'step' : undefined}
           >
             <span className="parcours-numero" aria-hidden>
-              {e.fait ? '✓' : i === courante ? i + 1 : '🔒'}
+              {e.fait ? '✓' : i === courante ? i + 1 : <Trait nom="lock" />}
             </span>
             <span>{e.titre}</span>
           </li>
@@ -391,7 +392,7 @@ export function Tutoriel({ entiteId, peutOuvrir, onNaviguer }: ProprietesTutorie
                     onClick={() => setOuverte(ouverte === cle ? null : cle)}
                   >
                     <span className="tutoriel-numero" aria-hidden>
-                      {e.fait ? '✓' : etat.verrou ? '🔒' : numero}
+                      {e.fait ? '✓' : etat.verrou ? <Trait nom="lock" /> : numero}
                     </span>
                     <span className="tutoriel-titre">
                       <strong>
@@ -412,7 +413,9 @@ export function Tutoriel({ entiteId, peutOuvrir, onNaviguer }: ProprietesTutorie
                         ))}
                       </ul>
                       {etat.verrou ? (
-                        <p className="tutoriel-verrou">🔒 {etat.verrou}</p>
+                        <p className="tutoriel-verrou">
+                          <Trait nom="lock" /> {etat.verrou}
+                        </p>
                       ) : accessible ? (
                         <button type="button" className="bouton" onClick={() => onNaviguer(e.vue)}>
                           Aller à cette étape

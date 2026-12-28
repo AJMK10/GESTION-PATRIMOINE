@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type PointerEvent as EvenementPointeur } f
 import { appeler, ErreurApi, type PieceMouvement } from './api.js';
 import { ApercuDocument, type DocumentGenere } from './document-imprimable.js';
 import { AlerteFlash } from './flash.js';
+import { Trait } from './trait.js';
 
 const MAX_PHOTOS = 3;
 
@@ -238,7 +239,7 @@ export function RemiseSignee({
                     e.target.value = '';
                   }}
                 />
-                <span aria-hidden>📷</span>
+                <Trait nom="camera" />
                 {photos.length === 0 ? 'Prendre une photo' : 'Une autre photo'}
               </label>
             )}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { appeler, ErreurApi } from './api.js';
+import { Trait } from './trait.js';
 
 type PageAide = { vue: string; titre: string };
 
@@ -129,7 +130,7 @@ function MiseEnForme({
       {blocs}
       {liens.slice(0, 2).map((vue) => (
         <button key={vue} type="button" className="assistant-montrer" onClick={() => onOuvrir(vue)}>
-          👉 Me montrer : {titres.get(vue)}
+          <Trait nom="arrow-right" /> Me montrer : {titres.get(vue)}
         </button>
       ))}
     </>
@@ -238,7 +239,9 @@ export function Assistant({
         <aside className="assistant-panneau" aria-label="Assistant SIGP">
           <header className="assistant-entete">
             <div>
-              <strong>💬 Assistant SIGP</strong>
+              <strong>
+                <Trait nom="message-circle" /> Assistant SIGP
+              </strong>
               <small>Page : {page.titre}</small>
             </div>
             <button
@@ -291,14 +294,14 @@ export function Assistant({
                             aria-label="Oui, utile"
                             onClick={() => donnerAvis(m.id, true)}
                           >
-                            👍
+                            <Trait nom="thumbs-up" />
                           </button>
                           <button
                             type="button"
                             aria-label="Non, pas utile"
                             onClick={() => donnerAvis(m.id, false)}
                           >
-                            👎
+                            <Trait nom="thumbs-down" />
                           </button>
                         </>
                       )}
@@ -335,7 +338,7 @@ export function Assistant({
               aria-label="Votre question"
             />
             <button type="submit" disabled={enCours || !saisie.trim() || inactif} aria-label="Envoyer">
-              ➤
+              <Trait nom="send-horizontal" />
             </button>
           </form>
           <footer className="assistant-pied">

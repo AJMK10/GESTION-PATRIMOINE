@@ -19,6 +19,7 @@ import { AlerteFlash } from './flash.js';
 import { Picto } from './picto.js';
 import { structureRacine, SuccesMouvement } from './mouvement-simple.js';
 import { RemiseSignee } from './remise-signee.js';
+import { Trait } from './trait.js';
 
 interface Proprietes {
   entiteId: string;
@@ -328,8 +329,11 @@ export function AffecterBien({
         {etiquetteManquante && bien && (
           <div className="simple-avis large">
             <p>
-              <strong>🔒 Ce bien n’est pas encore étiqueté.</strong> Les étapes se suivent : photo du bien,
-              puis étiquette (imprimée, collée et confirmée), puis affectation.
+              <strong>
+                <Trait nom="lock" /> Ce bien n’est pas encore étiqueté.
+              </strong>{' '}
+              Les étapes se suivent : photo du bien, puis étiquette (imprimée, collée et confirmée), puis
+              affectation.
             </p>
             <button
               type="button"

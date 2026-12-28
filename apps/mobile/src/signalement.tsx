@@ -4,6 +4,7 @@ import { CameraScan } from './camera-scan.js';
 import { jetonDepuisTexte } from './lien-signalement.js';
 import { reduirePhoto } from './photo.js';
 import { estModeStandalone, obtenirInviteInstallation, surInstallationDisponible } from './pwa.js';
+import { type NomTrait, Trait } from './trait.js';
 
 /**
  * Signalement sans compte : l'agent qui a du matériel étiqueté scanne l'étiquette (ou l'affiche du
@@ -42,12 +43,12 @@ type Ecran =
 const CLE_ORGANISATION = 'sigp-signalement-organisation';
 const CLE_ENVOIS = 'sigp-signalements-envoyes';
 
-const NATURES: Array<{ code: Exclude<Nature, 'SUGGESTION'>; libelle: string; icone: string }> = [
-  { code: 'PANNE', libelle: 'Panne', icone: '⚙️' },
-  { code: 'CASSE', libelle: 'Casse', icone: '💥' },
-  { code: 'VOL', libelle: 'Vol ou disparition', icone: '🔍' },
-  { code: 'DANGER', libelle: 'Danger', icone: '⚠️' },
-  { code: 'AUTRE', libelle: 'Autre problème', icone: '❓' },
+const NATURES: Array<{ code: Exclude<Nature, 'SUGGESTION'>; libelle: string; icone: NomTrait }> = [
+  { code: 'PANNE', libelle: 'Panne', icone: 'settings' },
+  { code: 'CASSE', libelle: 'Casse', icone: 'hammer' },
+  { code: 'VOL', libelle: 'Vol ou disparition', icone: 'search' },
+  { code: 'DANGER', libelle: 'Danger', icone: 'triangle-alert' },
+  { code: 'AUTRE', libelle: 'Autre problème', icone: 'circle-help' },
 ];
 
 const LIBELLES_ETAT: Record<Suivi['etat'], { texte: string; classe: string }> = {
@@ -189,7 +190,7 @@ export function EspaceSignalement({ onConnexion }: { onConnexion: () => void }) 
               className="signalement-choix"
               onClick={() => setEcran({ nom: 'scan', pour: 'probleme' })}
             >
-              <span aria-hidden>📷</span>
+              <Trait nom="camera" />
               <span>
                 <strong>Scanner une étiquette</strong>
                 <small>Signaler une panne ou un problème sur un équipement</small>
@@ -203,7 +204,7 @@ export function EspaceSignalement({ onConnexion }: { onConnexion: () => void }) 
                 else setEcran({ nom: 'scan', pour: 'suggestion' });
               }}
             >
-              <span aria-hidden>💡</span>
+              <Trait nom="lightbulb" />
               <span>
                 <strong>Faire une suggestion</strong>
                 <small>
@@ -212,7 +213,7 @@ export function EspaceSignalement({ onConnexion }: { onConnexion: () => void }) 
               </span>
             </button>
             <button type="button" className="signalement-choix" onClick={() => setEcran({ nom: 'suivi' })}>
-              <span aria-hidden>📋</span>
+              <Trait nom="clipboard-list" />
               <span>
                 <strong>Mes signalements</strong>
                 <small>Voir où en sont vos demandes</small>
@@ -395,7 +396,7 @@ function Formulaire({
                 aria-pressed={nature === n.code}
                 onClick={() => setNature(n.code)}
               >
-                <span aria-hidden>{n.icone}</span> {n.libelle}
+                <Trait nom={n.icone} /> {n.libelle}
               </button>
             ))}
             {cible.bien && (
@@ -405,7 +406,7 @@ function Formulaire({
                 aria-pressed={nature === 'SUGGESTION'}
                 onClick={() => setNature('SUGGESTION')}
               >
-                <span aria-hidden>💡</span> Suggestion
+                <Trait nom="lightbulb" /> Suggestion
               </button>
             )}
           </div>
@@ -430,7 +431,7 @@ function Formulaire({
 
       <p className="signalement-titre">Photo (facultatif)</p>
       <label htmlFor="sig-photo" className="signalement-photo">
-        <span aria-hidden>📷</span> {photo ? 'Changer la photo' : 'Prendre une photo'}
+        <Trait nom="camera" /> {photo ? 'Changer la photo' : 'Prendre une photo'}
       </label>
       <input
         id="sig-photo"

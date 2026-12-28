@@ -25,6 +25,7 @@ import {
 import { dataUrlEnBlob, preparerPhotoComptage } from './photo.js';
 import { estModeStandalone, obtenirInviteInstallation, surInstallationDisponible } from './pwa.js';
 import { ErreurConnexion, fetchApi, jetonCourant, oublierJetons, ouvrirSession } from './session.js';
+import { Trait } from './trait.js';
 
 type Vue = 'accueil' | 'scan' | 'file' | 'ots' | 'compte';
 type ModeScan = 'camera' | 'douchette' | 'saisie';
@@ -1632,7 +1633,7 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
                       className={`position-scan${etatPosition.etat === 'ok' ? ' ok' : ''}`}
                       title="La position du téléphone est notée à chaque bien scanné"
                     >
-                      <span aria-hidden>📍</span>{' '}
+                      <Trait nom="map-pin" />{' '}
                       {etatPosition.etat === 'ok'
                         ? `Position ± ${etatPosition.precision} m`
                         : etatPosition.etat === 'recherche'
@@ -1664,7 +1665,7 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
                         className="bouton-photo"
                         onClick={() => prendrePhoto(dernierConstat.id)}
                       >
-                        <span aria-hidden>📷</span> {dernierConstat.photoId ? 'Changer' : 'Photo'}
+                        <Trait nom="camera" /> {dernierConstat.photoId ? 'Changer' : 'Photo'}
                       </button>
                     )}
                   </div>
@@ -1829,7 +1830,14 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
                     <strong>{c.identifiantEtiquetteScanne ?? 'Sans code'}</strong>
                     <small>
                       {c.observation}
-                      {c.precisionMetres !== undefined ? ` · 📍 ± ${c.precisionMetres} m` : ''}
+                      {c.precisionMetres !== undefined ? (
+                        <>
+                          {' · '}
+                          <Trait nom="map-pin" /> ± {c.precisionMetres} m
+                        </>
+                      ) : (
+                        ''
+                      )}
                       {photoAEnvoyer(c)
                         ? ' · photo à envoyer'
                         : c.photoEtat === 'REFUSEE'
@@ -1843,7 +1851,7 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
                           className="bouton-photo petit"
                           onClick={() => prendrePhoto(c.id)}
                         >
-                          <span aria-hidden>📷</span> {c.photoId ? 'Changer la photo' : 'Photo'}
+                          <Trait nom="camera" /> {c.photoId ? 'Changer la photo' : 'Photo'}
                         </button>
                         {c.photoId && (
                           <button type="button" className="lien" onClick={() => void enleverPhoto(c.id)}>
@@ -1954,7 +1962,7 @@ function ApercuPhoto({ constat }: { constat: ConstatLocal }) {
     <img className="photo-miniature" src={constat.photoMiniature} alt="Photo du bien" />
   ) : (
     <span className="photo-miniature vide" aria-hidden>
-      📷
+      <Trait nom="camera" />
     </span>
   );
 }

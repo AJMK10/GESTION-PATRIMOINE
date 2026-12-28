@@ -13,6 +13,7 @@ import {
   nouveautesDepuis,
   nouveautesPour,
 } from './mise-a-jour-logique.js';
+import { Trait } from './trait.js';
 
 // Fichier identique dans l'application web et l'application mobile : le modifier dans les deux.
 
@@ -361,10 +362,17 @@ function AvantMiseAJour({
           </p>
         )}
         <div className="maj-avant-infos">
-          <p>⏱ Durée : quelques secondes. La page se recharge ensuite toute seule.</p>
-          <p>💾 Enregistrez d’abord ce que vous êtes en train de saisir.</p>
+          <p>
+            <Trait nom="clock" /> Durée : quelques secondes. La page se recharge ensuite toute seule.
+          </p>
+          <p>
+            <Trait nom="save" /> Enregistrez d’abord ce que vous êtes en train de saisir.
+          </p>
           {resteObligatoire !== null && (
-            <p>⚠ Correctif important : il s’installera automatiquement dans {resteObligatoire}.</p>
+            <p>
+              <Trait nom="triangle-alert" /> Correctif important : il s’installera automatiquement dans{' '}
+              {resteObligatoire}.
+            </p>
           )}
         </div>
         <div className="maj-avant-boutons">

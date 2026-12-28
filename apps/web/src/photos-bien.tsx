@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { appeler, deposerFichier, ErreurApi, type Document, type PageDocument } from './api.js';
 import { BoutonIcone } from './icones.js';
+import { Trait } from './trait.js';
 
 const MIMES_IMAGE = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
@@ -120,7 +121,7 @@ export function MiniaturePhoto({
       className={`${className} miniature-bien-vide${documentId && !echec ? ' miniature-bien-chargement' : ''}`}
       aria-hidden="true"
     >
-      {!documentId || echec ? '📷' : ''}
+      {!documentId || echec ? <Trait nom="camera" /> : ''}
     </span>
   );
 }

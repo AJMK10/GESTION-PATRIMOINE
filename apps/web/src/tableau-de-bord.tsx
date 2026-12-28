@@ -37,6 +37,7 @@ import {
   TITRE_RECAP,
   type ProfilUi,
 } from './recap-profil.js';
+import { Trait as IconeTrait } from './trait.js';
 
 /** Vues atteignables depuis un lien `sigp://` du tableau de bord. */
 export type VueDashboard =
@@ -1061,7 +1062,7 @@ export function TableauDeBordPage({
               aria-pressed={edition}
               onClick={() => setEdition((e) => !e)}
             >
-              {edition ? '✓ Terminer' : '✎ Personnaliser'}
+              <IconeTrait nom={edition ? 'check' : 'pencil'} /> {edition ? 'Terminer' : 'Personnaliser'}
             </button>
             {!recapPersonnel && modeAvance && permissions.includes('bien:lire') && (
               <button

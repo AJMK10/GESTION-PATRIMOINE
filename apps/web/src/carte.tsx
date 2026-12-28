@@ -15,6 +15,7 @@ import {
   type PageBienResume,
 } from './api.js';
 import { centreDuPays, lieuxAPlacer, type Position, regrouperParPosition } from './carte-points.js';
+import { Trait } from './trait.js';
 
 interface Proprietes {
   entiteId: string;
@@ -524,8 +525,8 @@ export function Carte({ entiteId, bienIdInitial, peutPlacer, onNaviguer }: Propr
 
           {!resultats && bienChoisi && biensParId.get(bienChoisi) && (
             <p className="carte-position-bien" role="status">
-              📍 <strong>{biensParId.get(bienChoisi)!.libelle}</strong> : position relevée à l’inventaire le{' '}
-              {dateCourte(biensParId.get(bienChoisi)!.releveLe)}
+              <Trait nom="map-pin" /> <strong>{biensParId.get(bienChoisi)!.libelle}</strong> : position
+              relevée à l’inventaire le {dateCourte(biensParId.get(bienChoisi)!.releveLe)}
               {biensParId.get(bienChoisi)!.precisionMetres != null &&
                 ` (± ${Math.round(biensParId.get(bienChoisi)!.precisionMetres!)} m)`}
               .
