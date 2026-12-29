@@ -83,6 +83,7 @@ import { AgentSigp } from './agent-sigp.js';
 import { Assistant } from './assistant.js';
 import { Profil } from './profil.js';
 import { RechercheGlobale, type PageRecherche } from './recherche-globale.js';
+import { FournisseurVisites } from './visite-guidee.js';
 import { TableauDeBordPage, type NavigationDashboard } from './tableau-de-bord.js';
 import { Taches } from './taches.js';
 import { Utilisateurs } from './utilisateurs.js';
@@ -885,771 +886,784 @@ export function Application() {
   );
 
   return (
-    <div className={`shell${sidebarReduite ? ' sidebar-collapsed' : ''}`}>
-      <aside className="sidebar">
-        <div className="sidebar-brand">
-          <span className="sidebar-brand-mark" aria-hidden>
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M12 2 2 7l10 5 10-5-10-5z" />
-              <path d="m2 17 10 5 10-5" />
-              <path d="m2 12 10 5 10-5" />
-            </svg>
-          </span>
-          {!sidebarReduite && (
-            <span className="sidebar-brand-text">
-              SIGP
-              <small>Patrimoine</small>
-            </span>
-          )}
-        </div>
-        <div className="sidebar-scroll">{menu}</div>
-        <div className="sidebar-editeur" title="SIGP — une solution Burinfort SA">
-          <span>Édité par</span>
-          <img src="/burinfort-sa.png" alt="Burinfort SA" width={120} height={32} />
-        </div>
-      </aside>
-
-      <div className="shell-main">
-        <header className="topbar">
-          <button
-            type="button"
-            className="topbar-icon"
-            title="Menu"
-            aria-label="Réduire le menu"
-            onClick={() => setSidebarReduite((v) => !v)}
-          >
-            <IconHamburger />
-          </button>
-          <div className="topbar-title-block">
-            <div className="topbar-breadcrumb">
-              <button type="button" onClick={() => allerA('tableau')}>
-                Accueil
-              </button>
-              {entree !== 'tableau' && entree !== vue && (
-                <>
-                  <span>/</span>
-                  <button type="button" onClick={() => allerA(entree)}>
-                    {TITRES[entree]}
-                  </button>
-                </>
-              )}
-              {vue !== 'tableau' && (
-                <>
-                  <span>/</span>
-                  <span>{TITRES[vue]}</span>
-                </>
-              )}
-            </div>
-            <div className="topbar-title">
-              <Picto vue={vue} />
-              {TITRES[vue]}
-            </div>
-          </div>
-          <RechercheGlobale
-            entiteId={entiteId}
-            pages={pagesRecherche}
-            peutChercherBiens={permissions.includes('bien:lire')}
-            onPage={(v) => allerA(v as Vue)}
-            onBien={(bienId) => allerA('biens', { bienId })}
-          />
-          <label>
-            Entité
-            <select
-              value={entiteId}
-              onChange={(e) => {
-                const suivante = e.target.value;
-                void appeler('/api/v1/moi/preferences', { corps: { derniereEntiteId: suivante } })
-                  .then(() => charger(suivante))
-                  .catch((erreur: unknown) => {
-                    setEtat({
-                      statut: 'erreur',
-                      message: erreur instanceof Error ? erreur.message : 'Erreur inattendue.',
-                      correlationId: erreur instanceof ErreurApi ? erreur.probleme.correlationId : undefined,
-                    });
-                  });
-              }}
-            >
-              {moi.entites.map((entite) => (
-                <option key={entite.id} value={entite.id}>
-                  {entite.raisonSociale}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <button
-            type="button"
-            className="topbar-icon"
-            title="Mes tâches"
-            onClick={() => {
-              setClocheOuverte(false);
-              allerA('taches');
-            }}
-            aria-label="Mes tâches"
-          >
-            <IconCheck />
-            {nbTaches > 0 && <span className="topbar-badge">{nbTaches > 99 ? '99+' : nbTaches}</span>}
-          </button>
-
-          <div className="topbar-user-menu">
-            <button
-              type="button"
-              className="topbar-icon"
-              title="Notifications"
-              aria-expanded={clocheOuverte}
-              onClick={() => {
-                setMenuOuvert(false);
-                setClocheOuverte((o) => !o);
-              }}
-            >
-              <IconBell />
-              {nonLues > 0 && (
-                <span className="topbar-badge topbar-badge-alerte">{nonLues > 99 ? '99+' : nonLues}</span>
-              )}
-            </button>
-            {clocheOuverte && (
-              <div className="topbar-dropdown topbar-dropdown-wide">
-                <div className="dropdown-header">Notifications</div>
-                {apercuNotifs.length === 0 ? (
-                  <p className="etat" style={{ padding: '0.75rem' }}>
-                    Aucune non lue
-                  </p>
-                ) : (
-                  apercuNotifs.map((n) => (
-                    <button
-                      key={n.id}
-                      type="button"
-                      className={`dropdown-item notif-item notif-${couleurNotification(n)}`}
-                      onClick={() => void ouvrirDepuisNotification(n, entiteId)}
-                    >
-                      <span className={`notif-puce notif-puce-${couleurNotification(n)}`}>
-                        {libelleCouleurNotif(couleurNotification(n))}
-                      </span>
-                      <strong>{n.titre}</strong>
-                      <small>{n.message || n.type}</small>
-                    </button>
-                  ))
-                )}
-                <button
-                  type="button"
-                  className="dropdown-footer"
-                  onClick={() => {
-                    setClocheOuverte(false);
-                    allerA('notifications');
-                  }}
-                >
-                  Tout voir
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="topbar-user-menu">
-            <button
-              type="button"
-              className="topbar-avatar"
-              onClick={() => {
-                setClocheOuverte(false);
-                setMenuOuvert((o) => !o);
-              }}
-              aria-expanded={menuOuvert}
-              aria-label="Menu compte"
-            >
-              <Avatar url={moi.photoProfilUrl} nom={moi.nomComplet ?? moi.email ?? '?'} taille={40} />
-              <span className="topbar-user-meta">
-                <strong>{moi.nomComplet ?? moi.email}</strong>
-                <small>{libelleProfilCourt(moi.profils)}</small>
-              </span>
+    <FournisseurVisites
+      utilisateurId={moi.utilisateurId}
+      permissions={permissions}
+      peutOuvrir={peutOuvrir}
+      vue={vue}
+      naviguer={(cible) => allerA(cible as Vue)}
+    >
+      <div className={`shell${sidebarReduite ? ' sidebar-collapsed' : ''}`}>
+        <aside className="sidebar">
+          <div className="sidebar-brand">
+            <span className="sidebar-brand-mark" aria-hidden>
               <svg
-                className="topbar-user-chevron"
                 width="16"
                 height="16"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2"
+                strokeWidth="2.2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                aria-hidden
               >
-                <polyline points="6 9 12 15 18 9" />
+                <path d="M12 2 2 7l10 5 10-5-10-5z" />
+                <path d="m2 17 10 5 10-5" />
+                <path d="m2 12 10 5 10-5" />
               </svg>
-            </button>
-            {menuOuvert && (
-              <div className="topbar-dropdown">
-                <div className="dropdown-header">Compte</div>
-                <button type="button" className="dropdown-item" onClick={() => allerA('profil')}>
-                  <span>
-                    <Picto vue="profil" /> Mon profil
-                  </span>
-                </button>
-                <button type="button" className="dropdown-item" onClick={() => allerA('tutoriel')}>
-                  <span>
-                    <Picto vue="tutoriel" /> Guide pas à pas
-                  </span>
-                </button>
-                <button type="button" className="dropdown-item" onClick={() => allerA('assistance')}>
-                  <span>
-                    <Picto vue="assistance" /> Aide et problèmes
-                  </span>
-                </button>
-                {peutLireUtilisateurs && (
-                  <button type="button" className="dropdown-item" onClick={() => allerA('utilisateurs')}>
-                    <span>
-                      <Picto vue="utilisateurs" /> Comptes et accès
-                    </span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="dropdown-footer"
-                  onClick={() => {
-                    setMenuOuvert(false);
-                    void fetch('/auth/deconnexion', { method: 'POST' }).then(() => {
-                      window.location.href = '/auth/connexion?force=1';
-                    });
-                  }}
-                >
-                  <Picto vue="deconnexion" /> Déconnexion
-                </button>
-              </div>
+            </span>
+            {!sidebarReduite && (
+              <span className="sidebar-brand-text">
+                SIGP
+                <small>Patrimoine</small>
+              </span>
             )}
           </div>
-        </header>
-        <BandeauAbonnement
-          abonnement={moi.abonnement}
-          onAction={peutVoirAbonnement ? () => allerA('abonnement') : undefined}
-        />
+          <div className="sidebar-scroll" data-visite="menu">
+            {menu}
+          </div>
+          <div className="sidebar-editeur" title="SIGP — une solution Burinfort SA">
+            <span>Édité par</span>
+            <img src="/burinfort-sa.png" alt="Burinfort SA" width={120} height={32} />
+          </div>
+        </aside>
 
-        <main className="content">
-          {vue === 'ajouter-bien' && actions.has('ajouter-bien') ? (
-            <AjouterBien
-              entiteId={entiteId}
-              peutGererLieux={peutGererLocalisations}
-              peutDeposerPhoto={peutDeposerDocument}
-              peutImprimer={peutLireBiens && peutImprimerEtiquettes}
-              peutAffecter={actions.has('affecter-bien')}
-              peutReceptionner={peutLirePieces}
-              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
-            />
-          ) : vue === 'affecter-bien' && actions.has('affecter-bien') ? (
-            <AffecterBien
-              entiteId={entiteId}
-              bienIdInitial={filtresVue?.bienId}
-              peutConfirmerEtiquette={peutConfirmerEtiquettes}
-              peutInviter={peutLireUtilisateurs && peutCreerUtilisateurs}
-              peutReglerValidation={peutReglerValidation}
-              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
-            />
-          ) : (vue === 'deplacer-bien' || vue === 'reprendre-bien') && actions.has('affecter-bien') ? (
-            <DeplacerBien
-              key={vue}
-              entiteId={entiteId}
-              action={vue === 'deplacer-bien' ? 'deplacer' : 'reprendre'}
-              bienIdInitial={filtresVue?.bienId}
-              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
-            />
-          ) : vue === 'declarer' && actions.has('declarer') ? (
-            <Declarer
-              entiteId={entiteId}
-              bienIdInitial={filtresVue?.bienId}
-              peutPanne={permissions.includes('incident:declarer')}
-              peutPerte={peutDeclarerPerte}
-              onAccueil={() => allerA('tableau')}
-            />
-          ) : vue === 'mouvements' || vue === 'comptabilite' ? (
-            pageRubrique(vue)
-          ) : vue === 'parametres' ? (
-            pageRubrique(
-              'parametres',
-              <>
-                {peutReglerValidation && !particulier && (
-                  <ReglageValidation key={entiteId} entiteId={entiteId} />
+        <div className="shell-main">
+          <header className="topbar">
+            <button
+              type="button"
+              className="topbar-icon"
+              title="Menu"
+              aria-label="Réduire le menu"
+              onClick={() => setSidebarReduite((v) => !v)}
+            >
+              <IconHamburger />
+            </button>
+            <div className="topbar-title-block">
+              <div className="topbar-breadcrumb">
+                <button type="button" onClick={() => allerA('tableau')}>
+                  Accueil
+                </button>
+                {entree !== 'tableau' && entree !== vue && (
+                  <>
+                    <span>/</span>
+                    <button type="button" onClick={() => allerA(entree)}>
+                      {TITRES[entree]}
+                    </button>
+                  </>
                 )}
-                <ReglageMiseAJour />
-                {!particulier && (
-                  <label className="simple-case">
-                    <input
-                      type="checkbox"
-                      checked={modeAvance}
-                      onChange={(e) => {
-                        ecrireAffichageDetaille(e.target.checked);
-                        setAffichageDetaille(e.target.checked);
-                      }}
-                    />
+                {vue !== 'tableau' && (
+                  <>
+                    <span>/</span>
+                    <span>{TITRES[vue]}</span>
+                  </>
+                )}
+              </div>
+              <div className="topbar-title">
+                <Picto vue={vue} />
+                {TITRES[vue]}
+              </div>
+            </div>
+            <RechercheGlobale
+              entiteId={entiteId}
+              pages={pagesRecherche}
+              peutChercherBiens={permissions.includes('bien:lire')}
+              onPage={(v) => allerA(v as Vue)}
+              onBien={(bienId) => allerA('biens', { bienId })}
+            />
+            <label>
+              Entité
+              <select
+                value={entiteId}
+                onChange={(e) => {
+                  const suivante = e.target.value;
+                  void appeler('/api/v1/moi/preferences', { corps: { derniereEntiteId: suivante } })
+                    .then(() => charger(suivante))
+                    .catch((erreur: unknown) => {
+                      setEtat({
+                        statut: 'erreur',
+                        message: erreur instanceof Error ? erreur.message : 'Erreur inattendue.',
+                        correlationId:
+                          erreur instanceof ErreurApi ? erreur.probleme.correlationId : undefined,
+                      });
+                    });
+                }}
+              >
+                {moi.entites.map((entite) => (
+                  <option key={entite.id} value={entite.id}>
+                    {entite.raisonSociale}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <button
+              type="button"
+              className="topbar-icon"
+              title="Mes tâches"
+              data-visite="taches"
+              onClick={() => {
+                setClocheOuverte(false);
+                allerA('taches');
+              }}
+              aria-label="Mes tâches"
+            >
+              <IconCheck />
+              {nbTaches > 0 && <span className="topbar-badge">{nbTaches > 99 ? '99+' : nbTaches}</span>}
+            </button>
+
+            <div className="topbar-user-menu">
+              <button
+                type="button"
+                className="topbar-icon"
+                title="Notifications"
+                data-visite="notifications"
+                aria-expanded={clocheOuverte}
+                onClick={() => {
+                  setMenuOuvert(false);
+                  setClocheOuverte((o) => !o);
+                }}
+              >
+                <IconBell />
+                {nonLues > 0 && (
+                  <span className="topbar-badge topbar-badge-alerte">{nonLues > 99 ? '99+' : nonLues}</span>
+                )}
+              </button>
+              {clocheOuverte && (
+                <div className="topbar-dropdown topbar-dropdown-wide">
+                  <div className="dropdown-header">Notifications</div>
+                  {apercuNotifs.length === 0 ? (
+                    <p className="etat" style={{ padding: '0.75rem' }}>
+                      Aucune non lue
+                    </p>
+                  ) : (
+                    apercuNotifs.map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        className={`dropdown-item notif-item notif-${couleurNotification(n)}`}
+                        onClick={() => void ouvrirDepuisNotification(n, entiteId)}
+                      >
+                        <span className={`notif-puce notif-puce-${couleurNotification(n)}`}>
+                          {libelleCouleurNotif(couleurNotification(n))}
+                        </span>
+                        <strong>{n.titre}</strong>
+                        <small>{n.message || n.type}</small>
+                      </button>
+                    ))
+                  )}
+                  <button
+                    type="button"
+                    className="dropdown-footer"
+                    onClick={() => {
+                      setClocheOuverte(false);
+                      allerA('notifications');
+                    }}
+                  >
+                    Tout voir
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="topbar-user-menu">
+              <button
+                type="button"
+                className="topbar-avatar"
+                onClick={() => {
+                  setClocheOuverte(false);
+                  setMenuOuvert((o) => !o);
+                }}
+                aria-expanded={menuOuvert}
+                aria-label="Menu compte"
+              >
+                <Avatar url={moi.photoProfilUrl} nom={moi.nomComplet ?? moi.email ?? '?'} taille={40} />
+                <span className="topbar-user-meta">
+                  <strong>{moi.nomComplet ?? moi.email}</strong>
+                  <small>{libelleProfilCourt(moi.profils)}</small>
+                </span>
+                <svg
+                  className="topbar-user-chevron"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden
+                >
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
+              {menuOuvert && (
+                <div className="topbar-dropdown">
+                  <div className="dropdown-header">Compte</div>
+                  <button type="button" className="dropdown-item" onClick={() => allerA('profil')}>
                     <span>
-                      Afficher tous les détails techniques sur les fiches, les comptes et l’accueil, sur cet
-                      appareil
+                      <Picto vue="profil" /> Mon profil
                     </span>
-                  </label>
-                )}
-              </>,
-            )
-          ) : vue === 'axes-analytiques' ? (
-            <AxesAnalytiques entiteId={entiteId} peutGerer={peutGererOrganisation} />
-          ) : vue === 'organisation' ? (
-            <Organisation entiteId={entiteId} peutGerer={peutGererOrganisation} />
-          ) : vue === 'localisations' ? (
-            <Localisations
-              entiteId={entiteId}
-              peutGerer={peutGererLocalisations}
-              peutImprimer={peutImprimerLocalisations}
-              {...(peutLireBiens ? { onCarte: () => allerA('carte') } : {})}
-            />
-          ) : vue === 'nomenclature' ? (
-            <Nomenclature
-              entiteId={entiteId}
-              peutGerer={peutGererNomenclature}
-              peutGererAttributs={peutGererAttributs}
-              peutValiderParametres={peutValiderParametresComptables}
-            />
-          ) : vue === 'fournisseurs' ? (
-            <Fournisseurs
-              entiteId={entiteId}
-              peutGerer={peutGererFournisseurs}
-              peutFusionner={peutFusionnerFournisseurs}
-            />
-          ) : vue === 'contrats' ? (
-            <Contrats entiteId={entiteId} peutGerer={peutGererContrats} />
-          ) : vue === 'signalements-agents' ? (
-            <SignalementsAgents
-              entiteId={entiteId}
-              peutTraiter={peutTraiterSignalementsAgents}
-              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
-            />
-          ) : vue === 'gmao' ? (
-            <Gmao
-              entiteId={entiteId}
-              peutGererOt={peutCreerOt}
-              peutGererPlans={peutGererPlans}
-              onglet={
-                filtresVue?.onglet === 'plans' || filtresVue?.onglet === 'conformite'
-                  ? filtresVue.onglet
-                  : 'ot'
-              }
-              filtresInitiaux={filtresVue}
-            />
-          ) : vue === 'assurances' ? (
-            <Exploitation
-              entiteId={entiteId}
-              key="assurances"
-              section="assurances"
-              peutGererAssurance={peutGererAssurance}
-            />
-          ) : vue === 'flotte' ? (
-            <Exploitation
-              entiteId={entiteId}
-              key="flotte"
-              section="flotte"
-              peutCreerFlotte={peutCreerFlotte}
-            />
-          ) : vue === 'sinistres' ? (
-            <Exploitation
-              entiteId={entiteId}
-              key="sinistres"
-              section="sinistres"
-              peutGererAssurance={peutGererAssurance}
-              peutValiderAssurance={permissions.includes('assurance:valider')}
-            />
-          ) : vue === 'reservations' ? (
-            <Exploitation
-              entiteId={entiteId}
-              key="reservations"
-              section="reservations"
-              peutCreerFlotte={peutCreerFlotte}
-              peutValiderFlotte={peutValiderFlotte}
-            />
-          ) : vue === 'infractions' ? (
-            <Exploitation
-              entiteId={entiteId}
-              key="infractions"
-              section="infractions"
-              peutCreerFlotte={peutCreerFlotte}
-            />
-          ) : vue === 'immeubles' ? (
-            <Exploitation
-              entiteId={entiteId}
-              key="immeubles"
-              section="immeubles"
-              peutGererImmobilier={peutGererImmobilier}
-            />
-          ) : vue === 'occupations' ? (
-            <Exploitation
-              entiteId={entiteId}
-              key="occupations"
-              section="occupations"
-              peutGererImmobilier={peutGererImmobilier}
-            />
-          ) : vue === 'loyers' ? (
-            <Exploitation
-              entiteId={entiteId}
-              key="loyers"
-              section="loyers"
-              peutGererImmobilier={peutGererImmobilier}
-            />
-          ) : vue === 'contentieux' ? (
-            <Exploitation
-              entiteId={entiteId}
-              key="contentieux"
-              section="contentieux"
-              peutGererImmobilier={peutGererImmobilier}
-            />
-          ) : vue === 'baux' ? (
-            <Exploitation
-              entiteId={entiteId}
-              key="baux"
-              section="baux"
-              peutGererImmobilier={peutGererImmobilier}
-            />
-          ) : vue === 'mro' ? (
-            <Exploitation entiteId={entiteId} key="mro" section="mro" peutCreerMro={peutCreerOt} />
-          ) : vue === 'demandes-equipement' ? (
-            <Exploitation
-              entiteId={entiteId}
-              key="demandes"
-              section="demandes"
-              peutCreerDemande={peutCreerDemandeEq}
-              peutValiderDemande={peutValiderDemandeEq}
-            />
-          ) : vue === 'prets' ? (
-            <Exploitation entiteId={entiteId} key="prets" section="prets" peutGererPret={peutGererPret} />
-          ) : vue === 'consolidation' ? (
-            <ConsolidationGroupe entiteId={entiteId} />
-          ) : vue === 'cles-api' ? (
-            <ClesApi entiteId={entiteId} />
-          ) : vue === 'agent-sigp' ? (
-            <AgentSigp
-              entiteId={entiteId}
-              peutGerer={permissions.includes('agent-sigp:gerer')}
-              peutAjouterBien={permissions.includes('piece-entree:creer')}
-              peutModifierBien={permissions.includes('bien:modifier')}
-              posteInitial={filtresVue?.posteId}
-            />
-          ) : vue === 'passations' ? (
-            <Passations
-              entiteId={entiteId}
-              peutLire={permissions.includes('passation:lire')}
-              peutGerer={permissions.includes('passation:gerer')}
-              peutValider={permissions.includes('passation:valider')}
-              passationInitiale={filtresVue?.passationId}
-              onOuvrirCampagne={(campagneId) => allerA('campagnes', { campagneId })}
-            />
-          ) : vue === 'connecteurs-bi' ? (
-            <Exploitation
-              entiteId={entiteId}
-              key="connecteurs"
-              section="connecteurs"
-              peutCreerCompteBi={peutCreerCompteBi}
-              peutApprouverCompteBi={peutApprouverCompteBi}
-            />
-          ) : vue === 'listes' ? (
-            <Listes
-              entiteId={entiteId}
-              peutGererListes={peutGererListes}
-              peutSaisirTaux={peutSaisirTaux}
-              peutLireTaux={peutLireTaux}
-            />
-          ) : vue === 'agents' ? (
-            <Agents entiteId={entiteId} peutGerer={peutGererAgents} />
-          ) : vue === 'cycle-de-vie' ? (
-            <CycleDeVie entiteId={entiteId} />
-          ) : vue === 'codification' ? (
-            <Codification
-              entiteId={entiteId}
-              peutModifier={peutModifierMasque}
-              peutValider={peutValiderMasque}
-              peutGererEtiquettes={peutGererEtiquettes}
-            />
-          ) : vue === 'imports' ? (
-            <Imports entiteId={entiteId} peutExecuter={peutExecuterImports} />
-          ) : vue === 'commandes' ? (
-            <Commandes entiteId={entiteId} peutGerer={peutGererCommandes} />
-          ) : vue === 'pieces-entree' ? (
-            <PiecesEntree
-              entiteId={entiteId}
-              utilisateurId={moi.utilisateurId}
-              peutCreer={peutCreerPieces}
-              peutValider={peutValiderPieces}
-              peutValiderValeur={peutValiderValeurPieces}
-              filtresInitiaux={filtresVue}
-            />
-          ) : vue === 'biens' ? (
-            <Biens
-              modeAvance={modeAvance}
-              peutAjouter={actions.has('ajouter-bien')}
-              peutSignaler={actions.has('declarer')}
-              peutSortir={peutCreerDossiersSortie && peutOuvrir('dossiers-sortie')}
-              peutProduireEtats={peutProduireEtats && peutExporterBiens}
-              peutLireSubventions={permissions.includes('subvention:lire')}
-              peutGererSubventions={permissions.includes('subvention:gerer')}
-              peutLireDetteLocative={permissions.includes('dette-locative:lire')}
-              peutGererDetteLocative={permissions.includes('dette-locative:gerer')}
-              peutDeclasser={permissions.includes('bien:declasser')}
-              peutGererRegime={permissions.includes('bien:regime')}
-              entiteId={entiteId}
-              filtresInitiaux={filtresVue}
-              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
-              peutRattacher={peutRattacherComposants}
-              peutCreerDecomposition={peutCreerDecomposition}
-              peutValiderDecomposition={peutValiderDecomposition}
-              peutDeposerDocument={peutDeposerDocument}
-              peutExporter={peutExporterBiens}
-              peutModifier={peutModifierBien}
-              peutCreerCorrection={peutCreerCorrection}
-              peutValiderCorrection={peutValiderCorrection}
-              peutCreerMouvement={peutCreerMouvement}
-              peutValiderMouvement={peutValiderMouvement}
-              peutSignerMouvement={peutSignerMouvement}
-              peutImprimerEtiquette={peutImprimerEtiquettes}
-              peutConfirmerEtiquette={peutConfirmerEtiquettes}
-              peutVoirOrdinateur={permissions.includes('agent-sigp:lire')}
-              peutCompleterDescription={
-                permissions.includes('agent-sigp:gerer') && permissions.includes('bien:modifier')
-              }
-            />
-          ) : vue === 'carte' && peutLireBiens ? (
-            <Suspense fallback={<p className="etat">Chargement…</p>}>
-              <Carte
-                key={entiteId}
+                  </button>
+                  <button type="button" className="dropdown-item" onClick={() => allerA('tutoriel')}>
+                    <span>
+                      <Picto vue="tutoriel" /> Guide pas à pas
+                    </span>
+                  </button>
+                  <button type="button" className="dropdown-item" onClick={() => allerA('assistance')}>
+                    <span>
+                      <Picto vue="assistance" /> Aide et problèmes
+                    </span>
+                  </button>
+                  {peutLireUtilisateurs && (
+                    <button type="button" className="dropdown-item" onClick={() => allerA('utilisateurs')}>
+                      <span>
+                        <Picto vue="utilisateurs" /> Comptes et accès
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="dropdown-footer"
+                    onClick={() => {
+                      setMenuOuvert(false);
+                      void fetch('/auth/deconnexion', { method: 'POST' }).then(() => {
+                        window.location.href = '/auth/connexion?force=1';
+                      });
+                    }}
+                  >
+                    <Picto vue="deconnexion" /> Déconnexion
+                  </button>
+                </div>
+              )}
+            </div>
+          </header>
+          <BandeauAbonnement
+            abonnement={moi.abonnement}
+            onAction={peutVoirAbonnement ? () => allerA('abonnement') : undefined}
+          />
+
+          <main className="content">
+            {vue === 'ajouter-bien' && actions.has('ajouter-bien') ? (
+              <AjouterBien
                 entiteId={entiteId}
-                bienIdInitial={filtresVue?.bienId}
-                peutPlacer={peutGererLocalisations}
+                peutGererLieux={peutGererLocalisations}
+                peutDeposerPhoto={peutDeposerDocument}
+                peutImprimer={peutLireBiens && peutImprimerEtiquettes}
+                peutAffecter={actions.has('affecter-bien')}
+                peutReceptionner={peutLirePieces}
                 onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
               />
-            </Suspense>
-          ) : vue === 'etiquetage' ? (
-            <Etiquetage
-              entiteId={entiteId}
-              peutImprimer={peutImprimerEtiquettes}
-              peutConfirmer={peutConfirmerEtiquettes}
-            />
-          ) : vue === 'panier' ? (
-            <PanierMouvements entiteId={entiteId} />
-          ) : vue === 'portail' ? (
-            <Portail entiteId={entiteId} />
-          ) : vue === 'circuits' ? (
-            <Circuits
-              entiteId={entiteId}
-              permissions={[
-                ...(peutLireCircuits ? ['circuit:lire'] : []),
-                ...(peutModifierCircuits ? ['circuit:modifier'] : []),
-                ...(peutValiderCircuits ? ['circuit:valider'] : []),
-              ]}
-            />
-          ) : vue === 'pipeline' ? (
-            <PipelineParcours
-              entiteId={entiteId}
-              filtresInitiaux={filtresVue}
-              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
-            />
-          ) : vue === 'reprises' ? (
-            <Reprises
-              entiteId={entiteId}
-              peutExecuter={peutExecuterReprises}
-              peutValiderTotaux={peutValiderTotauxReprise}
-            />
-          ) : vue === 'donnees-personnelles' ? (
-            <DonneesPersonnelles entiteId={entiteId} />
-          ) : vue === 'modeles-documents' ? (
-            <ModelesDocuments
-              entiteId={entiteId}
-              peutGerer={peutGererModeles}
-              peutValider={peutValiderCircuits}
-            />
-          ) : vue === 'schema-comptable' ? (
-            <SchemaComptable
-              entiteId={entiteId}
-              peutModifier={peutModifierSchema}
-              peutValider={peutValiderSchema}
-            />
-          ) : vue === 'exercices' ? (
-            <Exercices
-              entiteId={entiteId}
-              peutGerer={peutGererExercices}
-              peutCloturer={peutCloturerPeriodes}
-              peutDemanderReouverture={peutDemanderReouverture}
-              peutDemanderClotureExercice={peutDemanderClotureExercice}
-              filtresInitiaux={filtresVue}
-            />
-          ) : vue === 'ecritures' ? (
-            <Ecritures
-              entiteId={entiteId}
-              peutGenerer={peutGenererEcritures}
-              peutTransmettre={peutTransmettreExport}
-              filtresInitiaux={filtresVue}
-              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
-            />
-          ) : vue === 'valorisation' ? (
-            <OperationsValorisation
-              entiteId={entiteId}
-              peutCreer={peutCreerValorisation}
-              peutValider={peutValiderValorisation}
-              filtresInitiaux={filtresVue}
-              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
-            />
-          ) : vue === 'rapports' ? (
-            <Rapports entiteId={entiteId} filtresInitiaux={filtresVue} />
-          ) : vue === 'rapprochements' ? (
-            <Rapprochements
-              entiteId={entiteId}
-              peutExecuter={peutRapprochement}
-              filtresInitiaux={filtresVue}
-            />
-          ) : vue === 'dotations' ? (
-            <TraitementsDotation
-              entiteId={entiteId}
-              peutCreer={peutCreerDotations}
-              peutValider={peutValiderDotations}
-              filtresInitiaux={filtresVue}
-              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
-            />
-          ) : vue === 'campagnes' ? (
-            <Campagnes
-              entiteId={entiteId}
-              peutCreer={peutCreerCampagnes}
-              peutOuvrir={peutOuvrirCampagnes}
-              peutRapprocher={peutCreerCampagnes}
-              peutTraiterEcarts={peutTraiterEcarts}
-              peutValider={peutValiderCampagne}
-              peutSaisirConstats={peutSaisirConstats}
-              peutValiderZones={peutValiderZones}
-              filtresInitiaux={filtresVue}
-              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
-            />
-          ) : vue === 'dossiers-sortie' ? (
-            <DossiersSortie
-              entiteId={entiteId}
-              peutCreer={peutCreerDossiersSortie}
-              peutAvis={peutAvisReforme}
-              peutApprouver={peutApprouverPvReforme}
-              peutExecuter={peutExecuterSortie}
-              peutValiderExecution={peutValiderSortie}
-              filtresInitiaux={filtresVue}
-            />
-          ) : vue === 'declarations-perte' ? (
-            <DeclarationsPerte
-              entiteId={entiteId}
-              peutDeclarer={peutDeclarerPerte}
-              peutQualifier={peutQualifierPerte}
-              filtresInitiaux={filtresVue}
-              onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
-            />
-          ) : vue === 'sorties' ? (
-            <Sorties entiteId={entiteId} onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)} />
-          ) : vue === 'iec' ? (
-            <ImmobilisationsEnCours
-              entiteId={entiteId}
-              peutGerer={peutGererIec}
-              peutValider={peutValiderPieces}
-              peutValiderValeur={peutValiderValeurPieces}
-              peutCloturer={peutCloturerIec}
-              filtresInitiaux={filtresVue}
-            />
-          ) : vue === 'mobile' ? (
-            <ApplicationMobile
-              identifiant={moi.identifiant}
-              lectureSeule={Boolean(moi.abonnement?.lectureSeule)}
-            />
-          ) : vue === 'assistance' ? (
-            <Assistance entiteId={entiteId} />
-          ) : vue === 'tutoriel' ? (
-            <Tutoriel
-              entiteId={entiteId}
-              peutOuvrir={peutOuvrir}
-              onNaviguer={(cible) => allerA(cible as Vue)}
-            />
-          ) : vue === 'abonnement' ? (
-            <Abonnement
-              particulier={particulier}
-              entiteId={entiteId}
-              peutPayer={peutPayerAbonnement}
-              filtresInitiaux={filtresVue}
-              onIssuePaiement={montrerIssuePaiement}
-            />
-          ) : vue === 'profil' ? (
-            <Profil
-              entiteId={entiteId}
-              moi={moi}
-              particulier={particulier}
-              acces={groupesAcces}
-              onNaviguer={(cible) => allerA(cible as Vue)}
-              onPhotoChange={(photoProfilUrl) => {
-                setEtat((actuel) =>
-                  actuel.statut === 'pret' ? { ...actuel, moi: { ...actuel.moi, photoProfilUrl } } : actuel,
-                );
+            ) : vue === 'affecter-bien' && actions.has('affecter-bien') ? (
+              <AffecterBien
+                entiteId={entiteId}
+                bienIdInitial={filtresVue?.bienId}
+                peutConfirmerEtiquette={peutConfirmerEtiquettes}
+                peutInviter={peutLireUtilisateurs && peutCreerUtilisateurs}
+                peutReglerValidation={peutReglerValidation}
+                onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
+              />
+            ) : (vue === 'deplacer-bien' || vue === 'reprendre-bien') && actions.has('affecter-bien') ? (
+              <DeplacerBien
+                key={vue}
+                entiteId={entiteId}
+                action={vue === 'deplacer-bien' ? 'deplacer' : 'reprendre'}
+                bienIdInitial={filtresVue?.bienId}
+                onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
+              />
+            ) : vue === 'declarer' && actions.has('declarer') ? (
+              <Declarer
+                entiteId={entiteId}
+                bienIdInitial={filtresVue?.bienId}
+                peutPanne={permissions.includes('incident:declarer')}
+                peutPerte={peutDeclarerPerte}
+                onAccueil={() => allerA('tableau')}
+              />
+            ) : vue === 'mouvements' || vue === 'comptabilite' ? (
+              pageRubrique(vue)
+            ) : vue === 'parametres' ? (
+              pageRubrique(
+                'parametres',
+                <>
+                  {peutReglerValidation && !particulier && (
+                    <ReglageValidation key={entiteId} entiteId={entiteId} />
+                  )}
+                  <ReglageMiseAJour />
+                  {!particulier && (
+                    <label className="simple-case">
+                      <input
+                        type="checkbox"
+                        checked={modeAvance}
+                        onChange={(e) => {
+                          ecrireAffichageDetaille(e.target.checked);
+                          setAffichageDetaille(e.target.checked);
+                        }}
+                      />
+                      <span>
+                        Afficher tous les détails techniques sur les fiches, les comptes et l’accueil, sur cet
+                        appareil
+                      </span>
+                    </label>
+                  )}
+                </>,
+              )
+            ) : vue === 'axes-analytiques' ? (
+              <AxesAnalytiques entiteId={entiteId} peutGerer={peutGererOrganisation} />
+            ) : vue === 'organisation' ? (
+              <Organisation entiteId={entiteId} peutGerer={peutGererOrganisation} />
+            ) : vue === 'localisations' ? (
+              <Localisations
+                entiteId={entiteId}
+                peutGerer={peutGererLocalisations}
+                peutImprimer={peutImprimerLocalisations}
+                {...(peutLireBiens ? { onCarte: () => allerA('carte') } : {})}
+              />
+            ) : vue === 'nomenclature' ? (
+              <Nomenclature
+                entiteId={entiteId}
+                peutGerer={peutGererNomenclature}
+                peutGererAttributs={peutGererAttributs}
+                peutValiderParametres={peutValiderParametresComptables}
+              />
+            ) : vue === 'fournisseurs' ? (
+              <Fournisseurs
+                entiteId={entiteId}
+                peutGerer={peutGererFournisseurs}
+                peutFusionner={peutFusionnerFournisseurs}
+              />
+            ) : vue === 'contrats' ? (
+              <Contrats entiteId={entiteId} peutGerer={peutGererContrats} />
+            ) : vue === 'signalements-agents' ? (
+              <SignalementsAgents
+                entiteId={entiteId}
+                peutTraiter={peutTraiterSignalementsAgents}
+                onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
+              />
+            ) : vue === 'gmao' ? (
+              <Gmao
+                entiteId={entiteId}
+                peutGererOt={peutCreerOt}
+                peutGererPlans={peutGererPlans}
+                onglet={
+                  filtresVue?.onglet === 'plans' || filtresVue?.onglet === 'conformite'
+                    ? filtresVue.onglet
+                    : 'ot'
+                }
+                filtresInitiaux={filtresVue}
+              />
+            ) : vue === 'assurances' ? (
+              <Exploitation
+                entiteId={entiteId}
+                key="assurances"
+                section="assurances"
+                peutGererAssurance={peutGererAssurance}
+              />
+            ) : vue === 'flotte' ? (
+              <Exploitation
+                entiteId={entiteId}
+                key="flotte"
+                section="flotte"
+                peutCreerFlotte={peutCreerFlotte}
+              />
+            ) : vue === 'sinistres' ? (
+              <Exploitation
+                entiteId={entiteId}
+                key="sinistres"
+                section="sinistres"
+                peutGererAssurance={peutGererAssurance}
+                peutValiderAssurance={permissions.includes('assurance:valider')}
+              />
+            ) : vue === 'reservations' ? (
+              <Exploitation
+                entiteId={entiteId}
+                key="reservations"
+                section="reservations"
+                peutCreerFlotte={peutCreerFlotte}
+                peutValiderFlotte={peutValiderFlotte}
+              />
+            ) : vue === 'infractions' ? (
+              <Exploitation
+                entiteId={entiteId}
+                key="infractions"
+                section="infractions"
+                peutCreerFlotte={peutCreerFlotte}
+              />
+            ) : vue === 'immeubles' ? (
+              <Exploitation
+                entiteId={entiteId}
+                key="immeubles"
+                section="immeubles"
+                peutGererImmobilier={peutGererImmobilier}
+              />
+            ) : vue === 'occupations' ? (
+              <Exploitation
+                entiteId={entiteId}
+                key="occupations"
+                section="occupations"
+                peutGererImmobilier={peutGererImmobilier}
+              />
+            ) : vue === 'loyers' ? (
+              <Exploitation
+                entiteId={entiteId}
+                key="loyers"
+                section="loyers"
+                peutGererImmobilier={peutGererImmobilier}
+              />
+            ) : vue === 'contentieux' ? (
+              <Exploitation
+                entiteId={entiteId}
+                key="contentieux"
+                section="contentieux"
+                peutGererImmobilier={peutGererImmobilier}
+              />
+            ) : vue === 'baux' ? (
+              <Exploitation
+                entiteId={entiteId}
+                key="baux"
+                section="baux"
+                peutGererImmobilier={peutGererImmobilier}
+              />
+            ) : vue === 'mro' ? (
+              <Exploitation entiteId={entiteId} key="mro" section="mro" peutCreerMro={peutCreerOt} />
+            ) : vue === 'demandes-equipement' ? (
+              <Exploitation
+                entiteId={entiteId}
+                key="demandes"
+                section="demandes"
+                peutCreerDemande={peutCreerDemandeEq}
+                peutValiderDemande={peutValiderDemandeEq}
+              />
+            ) : vue === 'prets' ? (
+              <Exploitation entiteId={entiteId} key="prets" section="prets" peutGererPret={peutGererPret} />
+            ) : vue === 'consolidation' ? (
+              <ConsolidationGroupe entiteId={entiteId} />
+            ) : vue === 'cles-api' ? (
+              <ClesApi entiteId={entiteId} />
+            ) : vue === 'agent-sigp' ? (
+              <AgentSigp
+                entiteId={entiteId}
+                peutGerer={permissions.includes('agent-sigp:gerer')}
+                peutAjouterBien={permissions.includes('piece-entree:creer')}
+                peutModifierBien={permissions.includes('bien:modifier')}
+                posteInitial={filtresVue?.posteId}
+              />
+            ) : vue === 'passations' ? (
+              <Passations
+                entiteId={entiteId}
+                peutLire={permissions.includes('passation:lire')}
+                peutGerer={permissions.includes('passation:gerer')}
+                peutValider={permissions.includes('passation:valider')}
+                passationInitiale={filtresVue?.passationId}
+                onOuvrirCampagne={(campagneId) => allerA('campagnes', { campagneId })}
+              />
+            ) : vue === 'connecteurs-bi' ? (
+              <Exploitation
+                entiteId={entiteId}
+                key="connecteurs"
+                section="connecteurs"
+                peutCreerCompteBi={peutCreerCompteBi}
+                peutApprouverCompteBi={peutApprouverCompteBi}
+              />
+            ) : vue === 'listes' ? (
+              <Listes
+                entiteId={entiteId}
+                peutGererListes={peutGererListes}
+                peutSaisirTaux={peutSaisirTaux}
+                peutLireTaux={peutLireTaux}
+              />
+            ) : vue === 'agents' ? (
+              <Agents entiteId={entiteId} peutGerer={peutGererAgents} />
+            ) : vue === 'cycle-de-vie' ? (
+              <CycleDeVie entiteId={entiteId} />
+            ) : vue === 'codification' ? (
+              <Codification
+                entiteId={entiteId}
+                peutModifier={peutModifierMasque}
+                peutValider={peutValiderMasque}
+                peutGererEtiquettes={peutGererEtiquettes}
+              />
+            ) : vue === 'imports' ? (
+              <Imports entiteId={entiteId} peutExecuter={peutExecuterImports} />
+            ) : vue === 'commandes' ? (
+              <Commandes entiteId={entiteId} peutGerer={peutGererCommandes} />
+            ) : vue === 'pieces-entree' ? (
+              <PiecesEntree
+                entiteId={entiteId}
+                utilisateurId={moi.utilisateurId}
+                peutCreer={peutCreerPieces}
+                peutValider={peutValiderPieces}
+                peutValiderValeur={peutValiderValeurPieces}
+                filtresInitiaux={filtresVue}
+              />
+            ) : vue === 'biens' ? (
+              <Biens
+                modeAvance={modeAvance}
+                peutAjouter={actions.has('ajouter-bien')}
+                peutSignaler={actions.has('declarer')}
+                peutSortir={peutCreerDossiersSortie && peutOuvrir('dossiers-sortie')}
+                peutProduireEtats={peutProduireEtats && peutExporterBiens}
+                peutLireSubventions={permissions.includes('subvention:lire')}
+                peutGererSubventions={permissions.includes('subvention:gerer')}
+                peutLireDetteLocative={permissions.includes('dette-locative:lire')}
+                peutGererDetteLocative={permissions.includes('dette-locative:gerer')}
+                peutDeclasser={permissions.includes('bien:declasser')}
+                peutGererRegime={permissions.includes('bien:regime')}
+                entiteId={entiteId}
+                filtresInitiaux={filtresVue}
+                onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
+                peutRattacher={peutRattacherComposants}
+                peutCreerDecomposition={peutCreerDecomposition}
+                peutValiderDecomposition={peutValiderDecomposition}
+                peutDeposerDocument={peutDeposerDocument}
+                peutExporter={peutExporterBiens}
+                peutModifier={peutModifierBien}
+                peutCreerCorrection={peutCreerCorrection}
+                peutValiderCorrection={peutValiderCorrection}
+                peutCreerMouvement={peutCreerMouvement}
+                peutValiderMouvement={peutValiderMouvement}
+                peutSignerMouvement={peutSignerMouvement}
+                peutImprimerEtiquette={peutImprimerEtiquettes}
+                peutConfirmerEtiquette={peutConfirmerEtiquettes}
+                peutVoirOrdinateur={permissions.includes('agent-sigp:lire')}
+                peutCompleterDescription={
+                  permissions.includes('agent-sigp:gerer') && permissions.includes('bien:modifier')
+                }
+              />
+            ) : vue === 'carte' && peutLireBiens ? (
+              <Suspense fallback={<p className="etat">Chargement…</p>}>
+                <Carte
+                  key={entiteId}
+                  entiteId={entiteId}
+                  bienIdInitial={filtresVue?.bienId}
+                  peutPlacer={peutGererLocalisations}
+                  onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
+                />
+              </Suspense>
+            ) : vue === 'etiquetage' ? (
+              <Etiquetage
+                entiteId={entiteId}
+                peutImprimer={peutImprimerEtiquettes}
+                peutConfirmer={peutConfirmerEtiquettes}
+              />
+            ) : vue === 'panier' ? (
+              <PanierMouvements entiteId={entiteId} />
+            ) : vue === 'portail' ? (
+              <Portail entiteId={entiteId} />
+            ) : vue === 'circuits' ? (
+              <Circuits
+                entiteId={entiteId}
+                permissions={[
+                  ...(peutLireCircuits ? ['circuit:lire'] : []),
+                  ...(peutModifierCircuits ? ['circuit:modifier'] : []),
+                  ...(peutValiderCircuits ? ['circuit:valider'] : []),
+                ]}
+              />
+            ) : vue === 'pipeline' ? (
+              <PipelineParcours
+                entiteId={entiteId}
+                filtresInitiaux={filtresVue}
+                onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
+              />
+            ) : vue === 'reprises' ? (
+              <Reprises
+                entiteId={entiteId}
+                peutExecuter={peutExecuterReprises}
+                peutValiderTotaux={peutValiderTotauxReprise}
+              />
+            ) : vue === 'donnees-personnelles' ? (
+              <DonneesPersonnelles entiteId={entiteId} />
+            ) : vue === 'modeles-documents' ? (
+              <ModelesDocuments
+                entiteId={entiteId}
+                peutGerer={peutGererModeles}
+                peutValider={peutValiderCircuits}
+              />
+            ) : vue === 'schema-comptable' ? (
+              <SchemaComptable
+                entiteId={entiteId}
+                peutModifier={peutModifierSchema}
+                peutValider={peutValiderSchema}
+              />
+            ) : vue === 'exercices' ? (
+              <Exercices
+                entiteId={entiteId}
+                peutGerer={peutGererExercices}
+                peutCloturer={peutCloturerPeriodes}
+                peutDemanderReouverture={peutDemanderReouverture}
+                peutDemanderClotureExercice={peutDemanderClotureExercice}
+                filtresInitiaux={filtresVue}
+              />
+            ) : vue === 'ecritures' ? (
+              <Ecritures
+                entiteId={entiteId}
+                peutGenerer={peutGenererEcritures}
+                peutTransmettre={peutTransmettreExport}
+                filtresInitiaux={filtresVue}
+                onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
+              />
+            ) : vue === 'valorisation' ? (
+              <OperationsValorisation
+                entiteId={entiteId}
+                peutCreer={peutCreerValorisation}
+                peutValider={peutValiderValorisation}
+                filtresInitiaux={filtresVue}
+                onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
+              />
+            ) : vue === 'rapports' ? (
+              <Rapports entiteId={entiteId} filtresInitiaux={filtresVue} />
+            ) : vue === 'rapprochements' ? (
+              <Rapprochements
+                entiteId={entiteId}
+                peutExecuter={peutRapprochement}
+                filtresInitiaux={filtresVue}
+              />
+            ) : vue === 'dotations' ? (
+              <TraitementsDotation
+                entiteId={entiteId}
+                peutCreer={peutCreerDotations}
+                peutValider={peutValiderDotations}
+                filtresInitiaux={filtresVue}
+                onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
+              />
+            ) : vue === 'campagnes' ? (
+              <Campagnes
+                entiteId={entiteId}
+                peutCreer={peutCreerCampagnes}
+                peutOuvrir={peutOuvrirCampagnes}
+                peutRapprocher={peutCreerCampagnes}
+                peutTraiterEcarts={peutTraiterEcarts}
+                peutValider={peutValiderCampagne}
+                peutSaisirConstats={peutSaisirConstats}
+                peutValiderZones={peutValiderZones}
+                filtresInitiaux={filtresVue}
+                onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
+              />
+            ) : vue === 'dossiers-sortie' ? (
+              <DossiersSortie
+                entiteId={entiteId}
+                peutCreer={peutCreerDossiersSortie}
+                peutAvis={peutAvisReforme}
+                peutApprouver={peutApprouverPvReforme}
+                peutExecuter={peutExecuterSortie}
+                peutValiderExecution={peutValiderSortie}
+                filtresInitiaux={filtresVue}
+              />
+            ) : vue === 'declarations-perte' ? (
+              <DeclarationsPerte
+                entiteId={entiteId}
+                peutDeclarer={peutDeclarerPerte}
+                peutQualifier={peutQualifierPerte}
+                filtresInitiaux={filtresVue}
+                onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)}
+              />
+            ) : vue === 'sorties' ? (
+              <Sorties entiteId={entiteId} onNaviguer={(cible, filtres) => allerA(cible as Vue, filtres)} />
+            ) : vue === 'iec' ? (
+              <ImmobilisationsEnCours
+                entiteId={entiteId}
+                peutGerer={peutGererIec}
+                peutValider={peutValiderPieces}
+                peutValiderValeur={peutValiderValeurPieces}
+                peutCloturer={peutCloturerIec}
+                filtresInitiaux={filtresVue}
+              />
+            ) : vue === 'mobile' ? (
+              <ApplicationMobile
+                identifiant={moi.identifiant}
+                lectureSeule={Boolean(moi.abonnement?.lectureSeule)}
+              />
+            ) : vue === 'assistance' ? (
+              <Assistance entiteId={entiteId} />
+            ) : vue === 'tutoriel' ? (
+              <Tutoriel
+                entiteId={entiteId}
+                peutOuvrir={peutOuvrir}
+                onNaviguer={(cible) => allerA(cible as Vue)}
+              />
+            ) : vue === 'abonnement' ? (
+              <Abonnement
+                particulier={particulier}
+                entiteId={entiteId}
+                peutPayer={peutPayerAbonnement}
+                filtresInitiaux={filtresVue}
+                onIssuePaiement={montrerIssuePaiement}
+              />
+            ) : vue === 'profil' ? (
+              <Profil
+                entiteId={entiteId}
+                moi={moi}
+                particulier={particulier}
+                acces={groupesAcces}
+                onNaviguer={(cible) => allerA(cible as Vue)}
+                onPhotoChange={(photoProfilUrl) => {
+                  setEtat((actuel) =>
+                    actuel.statut === 'pret' ? { ...actuel, moi: { ...actuel.moi, photoProfilUrl } } : actuel,
+                  );
+                }}
+              />
+            ) : vue === 'notifications' ? (
+              <Notifications
+                entiteId={entiteId}
+                surChange={() => rafraichirBadges(entiteId)}
+                onOuvrir={(n) => void ouvrirDepuisNotification(n, entiteId)}
+              />
+            ) : vue === 'utilisateurs' ? (
+              <Utilisateurs
+                entiteId={entiteId}
+                particulier={particulier}
+                modeAvance={modeAvance}
+                peutCreer={peutCreerUtilisateurs}
+                peutGererAgents={peutGererAgents}
+                peutApprouver={permissions.includes('attribution:approuver')}
+              />
+            ) : vue === 'taches' ? (
+              <Taches entiteId={entiteId} surChange={() => rafraichirBadges(entiteId)} />
+            ) : (
+              <TableauDeBordPage
+                entiteId={entiteId}
+                moi={moi}
+                nbTaches={nbTaches}
+                nonLues={nonLues}
+                permissions={permissions}
+                modeAvance={modeAvance}
+                simpleUtilisateur={simpleUtilisateur}
+                particulier={particulier}
+                onNaviguer={naviguerDepuisDashboard}
+                onVoirAbonnement={peutVoirAbonnement ? () => allerA('abonnement') : undefined}
+              />
+            )}
+          </main>
+          {issuePaiement && (
+            <CadenasPaiement
+              resultat={issuePaiement}
+              onFermer={fermerIssuePaiement}
+              onVoirFacture={() => {
+                fermerIssuePaiement();
+                allerA('abonnement');
               }}
             />
-          ) : vue === 'notifications' ? (
-            <Notifications
-              entiteId={entiteId}
-              surChange={() => rafraichirBadges(entiteId)}
-              onOuvrir={(n) => void ouvrirDepuisNotification(n, entiteId)}
-            />
-          ) : vue === 'utilisateurs' ? (
-            <Utilisateurs
-              entiteId={entiteId}
-              particulier={particulier}
-              modeAvance={modeAvance}
-              peutCreer={peutCreerUtilisateurs}
-              peutGererAgents={peutGererAgents}
-              peutApprouver={permissions.includes('attribution:approuver')}
-            />
-          ) : vue === 'taches' ? (
-            <Taches entiteId={entiteId} surChange={() => rafraichirBadges(entiteId)} />
-          ) : (
-            <TableauDeBordPage
-              entiteId={entiteId}
-              moi={moi}
-              nbTaches={nbTaches}
-              nonLues={nonLues}
-              permissions={permissions}
-              modeAvance={modeAvance}
-              simpleUtilisateur={simpleUtilisateur}
-              particulier={particulier}
-              onNaviguer={naviguerDepuisDashboard}
-              onVoirAbonnement={peutVoirAbonnement ? () => allerA('abonnement') : undefined}
-            />
           )}
-        </main>
-        {issuePaiement && (
-          <CadenasPaiement
-            resultat={issuePaiement}
-            onFermer={fermerIssuePaiement}
-            onVoirFacture={() => {
-              fermerIssuePaiement();
-              allerA('abonnement');
-            }}
+
+          <Assistant
+            entiteId={entiteId}
+            page={{ vue, titre: TITRES[vue] }}
+            pages={pagesRecherche.map((p) => ({ vue: p.vue, titre: p.titre }))}
+            onNaviguer={(cible) => allerA(cible as Vue)}
           />
-        )}
 
-        <Assistant
-          entiteId={entiteId}
-          page={{ vue, titre: TITRES[vue] }}
-          pages={pagesRecherche.map((p) => ({ vue: p.vue, titre: p.titre }))}
-          onNaviguer={(cible) => allerA(cible as Vue)}
-        />
-
-        <footer className="app-footer">
-          <span>
-            <strong>SIGP</strong> © {new Date().getFullYear()}
-          </span>
-          <ul>
-            <li>Support</li>
-            <li>Aide</li>
-            <li>Confidentialité</li>
-          </ul>
-        </footer>
+          <footer className="app-footer">
+            <span>
+              <strong>SIGP</strong> © {new Date().getFullYear()}
+            </span>
+            <ul>
+              <li>Support</li>
+              <li>Aide</li>
+              <li>Confidentialité</li>
+            </ul>
+          </footer>
+        </div>
       </div>
-    </div>
+    </FournisseurVisites>
   );
 }
 

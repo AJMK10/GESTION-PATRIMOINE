@@ -13262,3 +13262,394 @@ span.photo-agrandie-image {
     box-shadow: 0 -12px 32px rgb(15 23 42 / 18%);
   }
 }
+
+/* ------------------------------------------------------------------ Visites guidées (bulles d'aide) */
+.visite-voile {
+  position: fixed;
+  z-index: 4000;
+  background: rgb(15 23 42 / 55%);
+}
+
+.visite-anneau {
+  position: fixed;
+  z-index: 4001;
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 0 5px var(--sigp-primary);
+  pointer-events: none;
+  transition:
+    top 0.2s ease,
+    left 0.2s ease,
+    width 0.2s ease,
+    height 0.2s ease;
+}
+
+.visite-anneau.attend {
+  animation: visite-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes visite-pulse {
+  50% {
+    box-shadow:
+      0 0 0 2px #fff,
+      0 0 0 9px color-mix(in srgb, var(--sigp-primary) 45%, transparent);
+  }
+}
+
+.visite-bulle {
+  position: fixed;
+  z-index: 4002;
+  box-sizing: border-box;
+  padding: 1rem 1.1rem 0.95rem;
+  border-radius: 14px;
+  background: #fff;
+  color: var(--sigp-text);
+  box-shadow: 0 18px 48px rgb(15 23 42 / 28%);
+  animation: visite-apparition 0.18s ease-out;
+}
+
+.visite-bulle.etroite {
+  right: 0.75rem;
+  bottom: 0.75rem;
+  left: 0.75rem;
+}
+
+@keyframes visite-apparition {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .visite-bulle,
+  .visite-anneau,
+  .visite-anneau.attend {
+    animation: none;
+    transition: none;
+  }
+}
+
+.visite-fleche {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  background: #fff;
+  transform: rotate(45deg);
+}
+
+.visite-fleche.haut {
+  top: -7px;
+}
+
+.visite-fleche.bas {
+  bottom: -7px;
+}
+
+.visite-fleche.gauche,
+.visite-fleche.droite {
+  margin-top: -7px;
+  margin-left: 0;
+}
+
+.visite-fleche.gauche {
+  left: -7px;
+}
+
+.visite-fleche.droite {
+  right: -7px;
+}
+
+.visite-tete {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.visite-nom {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--sigp-primary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.visite-compteur {
+  color: var(--sigp-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.visite-fermer {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin: -0.25rem -0.35rem -0.25rem 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--sigp-muted);
+  cursor: pointer;
+}
+
+.visite-fermer:hover {
+  background: #f1f4f8;
+  color: var(--sigp-heading);
+}
+
+.visite-points {
+  display: flex;
+  gap: 0.25rem;
+  margin: 0.55rem 0 0.7rem;
+}
+
+.visite-points span {
+  flex: 1;
+  height: 3px;
+  border-radius: 999px;
+  background: #e5e9f0;
+}
+
+.visite-points .fait,
+.visite-points .actuel {
+  background: var(--sigp-primary);
+}
+
+.visite-points .fait {
+  opacity: 0.45;
+}
+
+.visite-bulle h2 {
+  margin: 0 0 0.3rem;
+  color: var(--sigp-heading);
+  font-size: 1.02rem;
+  font-weight: 650;
+  outline: none;
+}
+
+.visite-bulle p {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.visite-avertissement {
+  display: flex;
+  gap: 0.45rem;
+  margin-top: 0.65rem !important;
+  padding: 0.5rem 0.65rem;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 0.82rem !important;
+}
+
+.visite-avertissement .trait {
+  flex: none;
+  margin-top: 0.2rem;
+}
+
+.visite-attente {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.65rem !important;
+  color: var(--sigp-primary);
+  font-size: 0.8rem !important;
+  font-weight: 600;
+}
+
+.visite-pulsation {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--sigp-primary);
+  animation: visite-point 1.2s ease-in-out infinite;
+}
+
+@keyframes visite-point {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.visite-pied {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.95rem;
+}
+
+.visite-passer {
+  padding: 0.3rem 0;
+  border: 0;
+  background: none;
+  color: var(--sigp-muted);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.visite-passer:hover {
+  color: var(--sigp-heading);
+  text-decoration: underline;
+}
+
+.visite-boutons {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.visite-boutons .bouton {
+  min-height: 2.1rem;
+  padding: 0.35rem 0.85rem;
+  font-size: 0.85rem;
+}
+
+.visite-bulle button:focus-visible {
+  outline: 2px solid var(--sigp-primary);
+  outline-offset: 2px;
+}
+
+/* Page « Guide pas à pas » : les visites proposées */
+.visites {
+  margin-bottom: 1.5rem;
+}
+
+.visites-tete h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.visites-tete p {
+  margin: 0.2rem 0 0.8rem;
+  color: var(--sigp-muted);
+  font-size: 0.85rem;
+}
+
+.visites ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.visite-carte {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    'picto texte'
+    'action action';
+  align-items: start;
+  gap: 0.75rem 0.8rem;
+  width: 100%;
+  height: 100%;
+  padding: 1rem;
+  border: 1px solid #e6eaf0;
+  border-radius: 12px;
+  background: var(--sigp-card);
+  color: var(--sigp-heading);
+  font: inherit;
+  text-align: left;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.visite-carte:hover {
+  border-color: color-mix(in srgb, var(--sigp-primary) 45%, #e6eaf0);
+  box-shadow: 0 6px 16px rgb(15 23 42 / 8%);
+}
+
+.visite-carte:focus-visible {
+  outline: 3px solid var(--sigp-ring);
+  outline-offset: 2px;
+}
+
+.visite-carte-picto {
+  grid-area: picto;
+}
+
+.visite-carte-picto .picto {
+  width: 2.4rem;
+  height: 2.4rem;
+  padding: 0.55rem;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.visite-carte-texte {
+  display: grid;
+  grid-area: texte;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.visite-carte-texte strong {
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.visite-carte-texte small {
+  color: var(--sigp-muted);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.visite-carte-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.6rem;
+  margin-top: 0.2rem;
+  color: var(--sigp-muted);
+  font-size: 0.74rem;
+}
+
+.visite-carte-faite {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  color: #15803d;
+  font-weight: 600;
+}
+
+.visite-carte-action {
+  display: inline-flex;
+  grid-area: action;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.8rem;
+  border-radius: 8px;
+  background: #eef4ff;
+  color: var(--sigp-primary);
+  font-size: 0.84rem;
+  font-weight: 600;
+  transition: background 0.15s ease;
+}
+
+.visite-carte:hover .visite-carte-action {
+  background: var(--sigp-primary);
+  color: #fff;
+}
+
+.tutoriel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

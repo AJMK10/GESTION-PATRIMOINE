@@ -226,7 +226,7 @@ export function AjouterBien({
         </div>
       ) : (
         <form className="simple-formulaire" onSubmit={(e) => void enregistrer(e)}>
-          <label className="simple-champ large">
+          <label className="simple-champ large" data-visite="bien-nom">
             <span className="simple-libelle">Nom du bien</span>
             <input
               value={libelle}
@@ -246,7 +246,7 @@ export function AjouterBien({
               placeholder="Ex. INV-0045 — sinon SIGP le crée"
             />
           </label>
-          <label className="simple-champ">
+          <label className="simple-champ" data-visite="bien-categorie">
             <span className="simple-libelle">Catégorie</span>
             <select value={categorieId} onChange={(e) => setCategorieId(e.target.value)} required>
               <option value="">Choisir…</option>
@@ -257,7 +257,7 @@ export function AjouterBien({
               ))}
             </select>
           </label>
-          <label className="simple-champ">
+          <label className="simple-champ" data-visite="bien-lieu">
             <span className="simple-libelle">Lieu</span>
             <select value={lieuId} onChange={(e) => setLieuId(e.target.value)} required>
               {!lieuId && <option value="">Choisir…</option>}
@@ -281,7 +281,7 @@ export function AjouterBien({
               />
             </label>
           )}
-          <label className="simple-champ">
+          <label className="simple-champ" data-visite="bien-achat">
             <span className="simple-libelle">Valeur d’achat (FCFA)</span>
             <input
               value={valeur}
@@ -305,7 +305,7 @@ export function AjouterBien({
             <small>Une date approximative suffit.</small>
           </label>
           {peutDeposerPhoto && (
-            <div className="simple-champ large">
+            <div className="simple-champ large" data-visite="bien-photo">
               <span className="simple-libelle">Photo (obligatoire)</span>
               <div className="simple-photo">
                 {apercu && <img src={apercu} alt="Aperçu de la photo du bien" />}
@@ -326,7 +326,7 @@ export function AjouterBien({
               </div>
             </div>
           )}
-          <div className="simple-valider large">
+          <div className="simple-valider large" data-visite="bien-enregistrer">
             <button
               type="submit"
               className="bouton"

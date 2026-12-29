@@ -249,10 +249,10 @@ export function AffecterBien({
         </div>
       )}
       <form className="simple-formulaire" onSubmit={(e) => void envoyer(e)}>
-        <div className="large">
+        <div className="large" data-visite="affecter-bien">
           <ChoixBien entiteId={entiteId} statuts={STATUTS} bien={bien} onChoisir={changerBien} />
         </div>
-        <fieldset className="simple-choix trois large">
+        <fieldset className="simple-choix trois large" data-visite="affecter-cible">
           <legend className="simple-libelle">L’affecter à</legend>
           {CIBLES.map((c) => (
             <label key={c.cible} className={cible === c.cible ? 'actif' : undefined}>
@@ -311,7 +311,7 @@ export function AffecterBien({
             </span>
           </label>
         )}
-        <label className="simple-champ">
+        <label className="simple-champ" data-visite="affecter-lieu">
           <span className="simple-libelle">Où sera-t-il ?</span>
           <select value={lieuId} onChange={(e) => setLieuId(e.target.value)} required>
             <option value="">Choisir…</option>
@@ -344,7 +344,7 @@ export function AffecterBien({
             </button>
           </div>
         )}
-        <div className="simple-valider large">
+        <div className="simple-valider large" data-visite="affecter-valider">
           <button
             type="submit"
             className="bouton"

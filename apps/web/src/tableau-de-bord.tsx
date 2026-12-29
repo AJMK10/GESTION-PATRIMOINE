@@ -1075,6 +1075,7 @@ export function TableauDeBordPage({
               type="button"
               className={`bouton bouton-secondaire${edition ? ' actif' : ''}`}
               aria-pressed={edition}
+              data-visite="personnaliser"
               onClick={() => setEdition((e) => !e)}
             >
               <IconeTrait nom="sliders-horizontal" /> Personnaliser

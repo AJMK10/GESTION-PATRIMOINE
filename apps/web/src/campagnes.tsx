@@ -1001,6 +1001,7 @@ export function Campagnes({
               action="ajouter"
               avecLibelle
               libelle="Nouvel inventaire"
+              data-visite="inventaire-nouveau"
               onClick={ouvrirModalCreation}
             />
           ) : (
@@ -1009,7 +1010,7 @@ export function Campagnes({
             </p>
           )}
         </div>
-        <div className="ak-card-body">
+        <div className="ak-card-body" data-visite="inventaire-liste">
           <AlerteFlash message={message} />
           {preparation && (
             <div className="inventaire-preparation" role="status">
@@ -1173,11 +1174,11 @@ export function Campagnes({
             void creer();
           }}
         >
-          <label>
+          <label data-visite="inventaire-nom">
             Nom de l’inventaire
             <input value={libelle} onChange={(e) => setLibelle(e.target.value)} required />
           </label>
-          <label>
+          <label data-visite="inventaire-ou">
             Où compter ?
             <select value={siteId} onChange={(e) => setSiteId(e.target.value)} required>
               <option value="TOUS">Tous les sites{sites.length ? ` (${sites.length})` : ''}</option>
@@ -1188,7 +1189,7 @@ export function Campagnes({
               ))}
             </select>
           </label>
-          <label>
+          <label data-visite="inventaire-qui">
             Qui compte ?
             <select value={compteurId} onChange={(e) => setCompteurId(e.target.value)} required>
               {agents.length === 0 && <option value="">Aucune personne</option>}
@@ -1213,6 +1214,7 @@ export function Campagnes({
           <button
             type="submit"
             className="bouton"
+            data-visite="inventaire-creer"
             disabled={sites.length === 0 || !compteurId || !!preparation}
           >
             Créer et démarrer l’inventaire

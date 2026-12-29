@@ -198,7 +198,7 @@ export function RechercheGlobale({ entiteId, pages, peutChercherBiens, onPage, o
   let index = -1;
 
   return (
-    <div className="topbar-search rg" ref={zone}>
+    <div className="topbar-search rg" ref={zone} data-visite="recherche">
       <svg
         width="16"
         height="16"

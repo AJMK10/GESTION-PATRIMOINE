@@ -4,6 +4,7 @@ import { appeler, type Parcours } from './api.js';
 import { Picto } from './picto.js';
 import { useActualisation } from './use-actualisation.js';
 import { Trait } from './trait.js';
+import { useVisites } from './visite-guidee.js';
 
 /* ------------------------------------------------------------------ Parcours d'un bien (fiche) */
 export interface EtapeBien {
@@ -303,6 +304,9 @@ interface ProprietesTutoriel {
 export function Tutoriel({ entiteId, peutOuvrir, onNaviguer }: ProprietesTutoriel) {
   const [parcours, setParcours] = useState<Parcours | null>(null);
   const [ouverte, setOuverte] = useState<string | null>(null);
+  const { disponibles, faites: visitesFaites, lancer } = useVisites();
+  const visiteDeLaPage = (vue: string) =>
+    disponibles.find((v) => v.id !== 'decouvrir' && v.etapes[0]?.vue === vue);
 
   const charger = useCallback(() => {
     void appeler<Parcours>('/api/v1/demarrage/parcours', { entiteId })
@@ -358,6 +362,44 @@ export function Tutoriel({ entiteId, peutOuvrir, onNaviguer }: ProprietesTutorie
           </div>
         )}
       </header>
+      {disponibles.length > 0 && (
+        <section className="visites" aria-labelledby="visites-titre">
+          <div className="visites-tete">
+            <h2 id="visites-titre">Visites guidées</h2>
+            <p>Des bulles vous guident directement sur les écrans, clic par clic.</p>
+          </div>
+          <ul>
+            {disponibles.map((v) => {
+              const faite = visitesFaites.has(v.id);
+              return (
+                <li key={v.id}>
+                  <button type="button" className="visite-carte" onClick={() => lancer(v.id)}>
+                    <span className="visite-carte-picto" aria-hidden>
+                      <Picto vue={v.id === 'decouvrir' ? 'tableau' : (v.etapes[0]?.vue ?? 'tutoriel')} />
+                    </span>
+                    <span className="visite-carte-texte">
+                      <strong>{v.titre}</strong>
+                      <small>{v.resume}</small>
+                      <span className="visite-carte-meta">
+                        {v.mode === 'visite' ? 'Visite' : 'À faire avec le guide'} · {v.etapes.length} étapes
+                        {faite && (
+                          <span className="visite-carte-faite">
+                            <Trait nom="check" /> Déjà suivie
+                          </span>
+                        )}
+                      </span>
+                    </span>
+                    <span className="visite-carte-action">
+                      {faite ? 'Revoir' : 'Me guider'} <Trait nom="arrow-right" />
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
       {!parcours && (
         <p className="etat">
           L’avancement de votre espace n’est pas disponible pour votre compte : le guide reste lisible.
@@ -417,9 +459,24 @@ export function Tutoriel({ entiteId, peutOuvrir, onNaviguer }: ProprietesTutorie
                           <Trait nom="lock" /> {etat.verrou}
                         </p>
                       ) : accessible ? (
-                        <button type="button" className="bouton" onClick={() => onNaviguer(e.vue)}>
-                          Aller à cette étape
-                        </button>
+                        <div className="tutoriel-actions">
+                          {visiteDeLaPage(e.vue) && (
+                            <button
+                              type="button"
+                              className="bouton"
+                              onClick={() => lancer(visiteDeLaPage(e.vue)!.id)}
+                            >
+                              Me guider pas à pas
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className={visiteDeLaPage(e.vue) ? 'bouton bouton-secondaire' : 'bouton'}
+                            onClick={() => onNaviguer(e.vue)}
+                          >
+                            Aller à cette étape
+                          </button>
+                        </div>
                       ) : (
                         <p className="etat">
                           Votre rôle ne donne pas accès à cette page : demandez à un administrateur.

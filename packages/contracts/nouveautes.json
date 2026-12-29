@@ -2,10 +2,12 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
-      "version": "2026.12.28-10",
+      "version": "2026.12.29-1",
       "obligatoire": false,
-      "titre": "Fenêtres mieux cadrées",
+      "titre": "Des bulles d’aide qui vous guident sur les écrans",
       "points": [
+        "À votre première connexion, une courte visite vous montre l’essentiel : le menu, la recherche, vos tâches et l’aide.",
+        "Dans le Guide pas à pas, « Me guider » lance des bulles qui vous accompagnent clic par clic : ajouter un bien, affecter un bien, faire un inventaire.",
         "Les champs des fenêtres (par exemple « Sortir un bien ») restent dans leur cadre, même avec un nom de bien très long : le texte est raccourci au lieu de faire déborder la fenêtre."
       ]
     },
