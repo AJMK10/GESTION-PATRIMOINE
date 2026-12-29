@@ -14,13 +14,19 @@ import {
 import { PageAgent } from './agent.js';
 import { CadreConnexion } from './cadre-connexion.js';
 import { type PageLegale, PageLegaleVue } from './legal.js';
-import { PageMobile, SectionMobile } from './mobile.js';
-import { ChiffresCles, CircuitDonnee, CommentCaMarche, delai, useApparitions } from './motion.js';
-import { BandeauPhoto, BandesPhotos, HeroDiaporama, Nouveautes, PourQui } from './photos.js';
+import { PageMobile } from './mobile.js';
+import { ChiffresCles, delai, useApparitions } from './motion.js';
+import { BandesPhotos, Nouveautes, PourQui } from './photos.js';
+import { PageBiens } from './biens-3d.js';
+import { Conseiller } from './conseiller.js';
+import { AppelFinal3D, EnTetePage3D, useCartes3D } from './pages-3d.js';
+import { CircuitDonnee3D, CommentCaMarche3D } from './schemas-3d.js';
+import { HeroTroisD, TelephoneFixe } from './vitrine-3d.js';
 
 type Page =
   | 'accueil'
   | 'fonctionnalites'
+  | 'biens'
   | 'mobile'
   | 'agent'
   | 'tarifs'
@@ -35,6 +41,7 @@ function lireRoute(): { page: Page; params: URLSearchParams } {
   const [chemin = '', requete = ''] = window.location.hash.replace(/^#\/?/, '').split('?');
   const pages: Page[] = [
     'fonctionnalites',
+    'biens',
     'mobile',
     'agent',
     'tarifs',
@@ -62,6 +69,7 @@ export function Site() {
   const [erreurOffres, setErreurOffres] = useState<string | null>(null);
   // Apparitions au défilement : relancées à chaque page et quand les offres arrivent.
   useApparitions(`${route.page}:${offres.length}`);
+  useCartes3D(`${route.page}:${offres.length}`);
 
   useEffect(() => {
     const surChangement = () => {
@@ -87,6 +95,7 @@ export function Site() {
       <main>
         {route.page === 'accueil' && <Accueil offres={offres} />}
         {route.page === 'fonctionnalites' && <Fonctionnalites />}
+        {route.page === 'biens' && <PageBiens />}
         {route.page === 'mobile' && <PageMobile />}
         {route.page === 'agent' && <PageAgent />}
         {route.page === 'tarifs' && <Tarifs offres={offres} erreur={erreurOffres} />}
@@ -110,6 +119,7 @@ export function Site() {
         )}
       </main>
       {!pleinEcran && <PiedDePage />}
+      {!pleinEcran && <Conseiller page={route.page} />}
     </>
   );
 }
@@ -217,13 +227,11 @@ function Accueil({ offres }: { offres: Offre[] }) {
   const essentiel = offres.find((o) => o.code === 'ESSENTIEL');
   return (
     <>
-      <HeroDiaporama
+      <HeroTroisD
         mention={`14 jours gratuits · sans carte bancaire${
           essentiel?.prixMensuel ? ` · à partir de ${prix(essentiel.prixMensuel)} HT / mois` : ''
         }`}
       />
-
-      <PourQui />
 
       <section className="bande-problemes">
         <div className="conteneur grille-3">
@@ -248,13 +256,17 @@ function Accueil({ offres }: { offres: Offre[] }) {
         </div>
       </section>
 
+      <TelephoneFixe />
+
+      <PourQui />
+
       <BandesPhotos />
 
       <ChiffresCles />
 
       <Nouveautes />
 
-      <CommentCaMarche />
+      <CommentCaMarche3D />
 
       <section className="section">
         <div className="conteneur">
@@ -274,9 +286,7 @@ function Accueil({ offres }: { offres: Offre[] }) {
         </div>
       </section>
 
-      <CircuitDonnee />
-
-      <SectionMobile />
+      <CircuitDonnee3D />
 
       <section className="section">
         <div className="conteneur">
@@ -414,16 +424,23 @@ const MODULES: Array<{ titre: string; points: string[] }> = [
 function Fonctionnalites() {
   return (
     <>
-      <BandeauPhoto nom="archives" className="entete-photo">
-        <div className="conteneur titre-section" data-apparition>
-          <p className="surtitre surtitre-clair">Fonctionnalités</p>
-          <h1>Tout le cycle de vie du bien, de la commande à la sortie</h1>
-          <p>
-            Planification, acquisition, immatriculation, affectation, maintenance, inventaire, valorisation,
-            réforme. Chaque étape alimente automatiquement la comptabilité.
-          </p>
-        </div>
-      </BandeauPhoto>
+      <EnTetePage3D
+        etiquette="Fonctionnalités"
+        debut="Tout le cycle de vie du bien,"
+        accent="de la commande à la sortie."
+        texte="Planification, acquisition, immatriculation, affectation, maintenance, inventaire, valorisation, réforme. Chaque étape alimente automatiquement la comptabilité."
+        visuel="portable"
+        actions={
+          <>
+            <a href="#/inscription" className="v3-bouton v3-bouton-plein">
+              Démarrer l’essai gratuit <span aria-hidden>→</span>
+            </a>
+            <a href="#/demo" className="v3-bouton v3-bouton-cadre">
+              Demander une démo
+            </a>
+          </>
+        }
+      />
       <section className="section">
         <div className="conteneur grille-modules">
           {MODULES.map((m, i) => (
@@ -639,17 +656,14 @@ function Tarifs({ offres, erreur }: { offres: Offre[]; erreur: string | null }) 
   const professionnelles = offres.filter((o) => !o.clientele.includes('PARTICULIER'));
   return (
     <>
-      <section className="section entete-page">
-        <div className="conteneur titre-section" data-apparition>
-          <p className="surtitre">Tarifs</p>
-          <h1>Des offres simples, en francs CFA</h1>
-          <p>
-            Le prix dépend du nombre de biens que vous gérez. Tous les plans incluent l’hébergement, les mises
-            à jour et le support.
-          </p>
-          <Bascule valeur={periodicite} onChange={setPeriodicite} offres={offres} />
-        </div>
-      </section>
+      <EnTetePage3D
+        etiquette="Tarifs"
+        debut="Des offres simples,"
+        accent="en francs CFA."
+        texte="Le prix dépend du nombre de biens que vous gérez. Tous les plans incluent l’hébergement, les mises à jour et le support."
+      >
+        <Bascule valeur={periodicite} onChange={setPeriodicite} offres={offres} />
+      </EnTetePage3D>
       <section className="section section-serree">
         <div className="conteneur">
           {erreur ? (
@@ -1392,7 +1406,7 @@ function Demo({ offreInitiale }: { offreInitiale: string | null }) {
   }
 
   return (
-    <section className="section">
+    <section className="section page-demo">
       <div className="conteneur grille-inscription">
         <div className="colonne-argument">
           <p className="surtitre">Démonstration</p>
@@ -1511,24 +1525,7 @@ function Demo({ offreInitiale }: { offreInitiale: string | null }) {
 /* ------------------------------------------------------------------ Communs */
 
 function AppelFinal() {
-  return (
-    <BandeauPhoto nom="pont-hauban" className="appel-final">
-      <div className="conteneur appel-ligne">
-        <div>
-          <h2>Prêt à fiabiliser votre patrimoine ?</h2>
-          <p>Créez votre espace en 2 minutes et importez vos premiers biens dès aujourd’hui.</p>
-        </div>
-        <div className="actions">
-          <a href="#/inscription" className="bouton bouton-blanc">
-            Démarrer l’essai gratuit
-          </a>
-          <a href="#/demo" className="bouton bouton-contour">
-            Parler à un expert
-          </a>
-        </div>
-      </div>
-    </BandeauPhoto>
-  );
+  return <AppelFinal3D />;
 }
 
 function PiedDePage() {
@@ -1551,6 +1548,7 @@ function PiedDePage() {
         <div>
           <h4>Produit</h4>
           <a href="#/fonctionnalites">Fonctionnalités</a>
+          <a href="#/biens">Biens gérés</a>
           <a href="#/agent">Télécharger l’agent SIGP</a>
           <a href="#/tarifs">Tarifs</a>
           <a href="#/inscription">Essai gratuit</a>

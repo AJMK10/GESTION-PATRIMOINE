@@ -4,6 +4,8 @@
  * client (page « Agent SIGP sur les ordinateurs ») pour inscrire une machine.
  */
 import { URL_APPLICATION } from './api.js';
+import { EnTetePage3D } from './pages-3d.js';
+import { SchemaAgent3D } from './schema-agent-3d.js';
 
 const TELECHARGEMENTS = [
   {
@@ -57,65 +59,40 @@ const ETAPES_AGENT: Array<[string, string]> = [
   ],
 ];
 
-/** Illustration d'un ordinateur suivi (aucune donnée réelle). */
-function Ordinateur() {
-  return (
-    <div className="ordinateur" aria-hidden>
-      <div className="ordinateur-ecran">
-        <div className="ordinateur-entete">
-          <small>Agent SIGP</small>
-          <b>PC-COMPTA-03</b>
-        </div>
-        <ul className="ordinateur-etats">
-          <li>
-            <span className="pastille p0" /> Disque SSD — bon
-          </li>
-          <li>
-            <span className="pastille p0" /> Lecteur C: — 214 Go libres
-          </li>
-          <li className="alerte">
-            <span className="pastille p1" /> Batterie usée — 38 %
-          </li>
-        </ul>
-        <div className="ordinateur-pied">
-          <b>N° de série reconnu</b>
-          <small>Rattaché au bien INF-2026-000142</small>
-        </div>
-      </div>
-      <div className="ordinateur-socle" />
-    </div>
-  );
-}
-
 /** Page dédiée (#/agent). */
 export function PageAgent() {
   return (
     <>
-      <section className="section entete-page">
-        <div className="conteneur grille-mobile">
-          <div>
-            <p className="surtitre">Agent SIGP pour Windows</p>
-            <h1>Vos ordinateurs se signalent eux-mêmes</h1>
-            <p className="chapo">
-              Un petit programme installé sur chaque ordinateur le reconnaît par son numéro de série, même si
-              l’étiquette a été arrachée, signale ses pannes à la maintenance et le compte pendant les
-              inventaires.
-            </p>
-            <p className="actions">
-              {/* Routage par ancre (#/…) : on fait défiler au lieu de changer l'adresse. */}
-              <button
-                type="button"
-                className="bouton bouton-primaire"
-                onClick={() => document.getElementById('telecharger')?.scrollIntoView({ behavior: 'smooth' })}
-              >
-                Télécharger l’agent
-              </button>
-              <a href="#/demo" className="bouton bouton-secondaire">
-                Voir une démonstration
-              </a>
-            </p>
+      <EnTetePage3D
+        etiquette="Agent SIGP pour Windows"
+        debut="Vos ordinateurs"
+        accent="se signalent eux-mêmes."
+        texte="Un petit programme installé sur chaque ordinateur le reconnaît par son numéro de série, même si l’étiquette a été arrachée, signale ses pannes à la maintenance et le compte pendant les inventaires."
+        visuel="agent"
+        actions={
+          <>
+            {/* Routage par ancre (#/…) : on fait défiler au lieu de changer l'adresse. */}
+            <button
+              type="button"
+              className="v3-bouton v3-bouton-plein"
+              onClick={() => document.getElementById('telecharger')?.scrollIntoView({ behavior: 'smooth' })}
+            >
+              Télécharger l’agent <span aria-hidden>→</span>
+            </button>
+            <a href="#/demo" className="v3-bouton v3-bouton-cadre">
+              Voir une démonstration
+            </a>
+          </>
+        }
+      />
+
+      <section className="section section-claire">
+        <div className="conteneur">
+          <div className="titre-section" data-apparition>
+            <p className="surtitre">Ce que l’agent remonte</p>
+            <h2>Chaque pièce de l’ordinateur, jusqu’à sa fiche dans SIGP</h2>
           </div>
-          <Ordinateur />
+          <SchemaAgent3D />
         </div>
       </section>
 

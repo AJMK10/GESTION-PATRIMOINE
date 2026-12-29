@@ -12,6 +12,7 @@ import {
 import { createPortal } from 'react-dom';
 
 import { Trait } from './trait.js';
+import { MISANDRO, PortraitMisandro } from './misandro.js';
 
 /**
  * Bulles d'aide sur les écrans (visites guidées) : la zone utile reste éclairée, le reste s'assombrit,
@@ -102,9 +103,9 @@ export const VISITES: readonly Visite[] = [
       },
       {
         cible: '.assistant-bouton',
-        titre: 'Besoin d’aide ?',
+        titre: 'Besoin d’aide ? C’est moi.',
         texte:
-          'Ce bouton est toujours là. Le Guide pas à pas, dans le menu de votre compte, propose aussi d’autres visites comme celle-ci.',
+          'Cliquez sur ma photo, en bas à droite, pour poser une question ou pour que je vous montre un geste à l’écran. Le Guide pas à pas, dans le menu de votre compte, propose d’autres visites comme celle-ci.',
         facultative: true,
       },
     ],
@@ -613,7 +614,10 @@ function Bulle({ visite, index, vue, naviguer, onAller, onFin }: ProprietesBulle
           />
         )}
         <div className="visite-tete">
-          <span className="visite-nom">{visite.titre}</span>
+          <PortraitMisandro taille="mini" />
+          <span className="visite-nom">
+            {MISANDRO.prenom} · {visite.titre}
+          </span>
           <span className="visite-compteur">
             {index + 1} sur {visite.etapes.length}
           </span>

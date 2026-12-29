@@ -3,6 +3,7 @@
  * L'application elle-même est réservée aux clients (essai ou abonnement) : le site la présente
  * et renvoie vers l'inscription ; le lien d'installation est dans l'espace client et l'e-mail de bienvenue.
  */
+import { EnTetePage3D } from './pages-3d.js';
 
 const ATOUTS_MOBILE: Array<[string, string]> = [
   ['Scan par la caméra', 'QR codes et codes-barres de vos étiquettes, sans lecteur dédié.'],
@@ -90,27 +91,23 @@ export function SectionMobile() {
 export function PageMobile() {
   return (
     <>
-      <section className="section entete-page">
-        <div className="conteneur grille-mobile">
-          <div>
-            <p className="surtitre">Application mobile d’inventaire</p>
-            <h1>Inventoriez vos biens en scannant, même hors connexion</h1>
-            <p className="chapo">
-              Incluse dans toutes les offres SIGP, essai gratuit compris. Elle s’installe sur Android et
-              iPhone en quelques secondes, sans passer par un store, et se met à jour toute seule.
-            </p>
-            <p className="actions">
-              <a href="#/inscription" className="bouton bouton-primaire">
-                Démarrer l’essai gratuit
-              </a>
-              <a href="#/demo" className="bouton bouton-secondaire">
-                Voir une démonstration
-              </a>
-            </p>
-          </div>
-          <Telephone />
-        </div>
-      </section>
+      <EnTetePage3D
+        etiquette="Application mobile d’inventaire"
+        debut="Inventoriez vos biens en scannant,"
+        accent="même hors connexion."
+        texte="Incluse dans toutes les offres SIGP, essai gratuit compris. Elle s’installe sur Android et iPhone en quelques secondes, sans passer par un store, et se met à jour toute seule."
+        visuel="telephone"
+        actions={
+          <>
+            <a href="#/inscription" className="v3-bouton v3-bouton-plein">
+              Démarrer l’essai gratuit <span aria-hidden>→</span>
+            </a>
+            <a href="#/demo" className="v3-bouton v3-bouton-cadre">
+              Voir une démonstration
+            </a>
+          </>
+        }
+      />
 
       <section className="section">
         <div className="conteneur">

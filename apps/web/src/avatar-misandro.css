@@ -1,0 +1,181 @@
+/* Misandro dessiné : gestes du bras, mouvements de tête, clignements. Repères en unités du dessin. */
+
+.avatar-mis {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.avatar-mis .bras-g,
+.avatar-mis .avant-bras-g,
+.avatar-mis .bras-d,
+.avatar-mis .tete,
+.avatar-mis .sourcils {
+  transform-box: view-box;
+}
+
+/* Bras qui fait les gestes : épaule (94, 200), coude (94, 244) */
+.avatar-mis .bras-g {
+  transform-origin: 94px 200px;
+  transform: rotate(6deg);
+  transition: transform 0.6s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+.avatar-mis .avant-bras-g {
+  transform-origin: 94px 244px;
+  transform: rotate(0deg);
+  transition:
+    transform 0.6s cubic-bezier(0.3, 1.3, 0.5, 1),
+    opacity 0.2s;
+}
+.avatar-mis.geste-repos .avant-bras-g {
+  opacity: 0;
+}
+.avatar-mis .bras-d {
+  transform-origin: 206px 200px;
+  transform: rotate(-6deg);
+}
+
+/* Coucou : la main près de la tête, qui s'agite */
+.avatar-mis.geste-coucou .bras-g {
+  transform: rotate(140deg);
+}
+.avatar-mis.geste-coucou .avant-bras-g {
+  transform: rotate(40deg);
+  animation: mis-coucou-main 0.42s ease-in-out 0.45s infinite alternate;
+}
+@keyframes mis-coucou-main {
+  from {
+    transform: rotate(26deg);
+  }
+  to {
+    transform: rotate(58deg);
+  }
+}
+
+/* Montre : le doigt pointé en haut à gauche (vers le menu de l'application) */
+.avatar-mis.geste-montre .bras-g {
+  transform: rotate(60deg);
+}
+.avatar-mis.geste-montre .avant-bras-g {
+  transform: rotate(90deg);
+  animation: mis-montre 1.1s ease-in-out 0.6s infinite alternate;
+}
+@keyframes mis-montre {
+  from {
+    transform: rotate(90deg);
+  }
+  to {
+    transform: rotate(98deg);
+  }
+}
+
+/* Explique : la main ouverte devant la poitrine, qui accompagne la parole */
+.avatar-mis.geste-explique .bras-g,
+.avatar-mis.geste-pouce .bras-g {
+  transform: rotate(-12deg);
+}
+.avatar-mis.geste-explique .avant-bras-g {
+  transform: rotate(184deg);
+  animation: mis-explique 0.9s ease-in-out 0.6s infinite alternate;
+}
+@keyframes mis-explique {
+  from {
+    transform: rotate(176deg);
+  }
+  to {
+    transform: rotate(192deg);
+  }
+}
+.avatar-mis.geste-pouce .avant-bras-g {
+  transform: rotate(182deg);
+}
+
+/* Tête : léger balancement au repos, hochements quand il parle. Cou : (150, 172) */
+.avatar-mis .tete {
+  transform-origin: 150px 172px;
+  animation: mis-tete-repos 6s ease-in-out infinite;
+}
+.avatar-mis.parle .tete {
+  animation: mis-tete-parle 1.7s ease-in-out infinite;
+}
+.avatar-mis.geste-coucou .tete {
+  animation: mis-tete-coucou 1.2s ease-in-out 2;
+}
+@keyframes mis-tete-repos {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  35% {
+    transform: rotate(2deg) translateY(-0.5px);
+  }
+  70% {
+    transform: rotate(-1.5deg);
+  }
+}
+@keyframes mis-tete-parle {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  20% {
+    transform: rotate(-3deg) translateY(1px);
+  }
+  45% {
+    transform: rotate(2.5deg) translateY(-1px);
+  }
+  70% {
+    transform: rotate(-1deg) translateY(1.5px);
+  }
+}
+@keyframes mis-tete-coucou {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-5deg) translateY(1px);
+  }
+}
+
+/* Sourcils qui se lèvent en parlant (expressivité) */
+.avatar-mis .sourcils {
+  transform-origin: 150px 86px;
+  transition: transform 0.3s;
+}
+.avatar-mis.parle .sourcils {
+  animation: mis-sourcils 2.3s ease-in-out infinite;
+}
+.avatar-mis.geste-coucou .sourcils,
+.avatar-mis.geste-pouce .sourcils {
+  transform: translateY(-2.5px);
+}
+@keyframes mis-sourcils {
+  0%,
+  60%,
+  100% {
+    transform: none;
+  }
+  70%,
+  85% {
+    transform: translateY(-3px);
+  }
+}
+
+/* Clignement */
+.avatar-mis .paupiere {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+  transform: scaleY(0);
+  transition: transform 0.07s ease-in;
+}
+.avatar-mis.cligne .paupiere {
+  transform: scaleY(1.05);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .avatar-mis *,
+  .avatar-mis {
+    animation: none !important;
+  }
+}

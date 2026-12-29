@@ -1,7 +1,18 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { appeler, ErreurApi } from './api.js';
+import {
+  DISCOURS_APPLICATION,
+  IconeSon,
+  MISANDRO,
+  PortraitMisandro,
+  SceneMisandro,
+  texteALire,
+  useVoixMisandro,
+  voixDisponible,
+} from './misandro.js';
 import { Trait } from './trait.js';
+import { useVisites } from './visite-guidee.js';
 
 type PageAide = { vue: string; titre: string };
 
@@ -58,6 +69,9 @@ const SUGGESTIONS: Record<string, string[]> = {
     'Comment retirer l’accès à quelqu’un ?',
   ],
 };
+const ACCUEIL =
+  'Bonjour, je suis Misandro, votre guide SIGP. Posez-moi une question sur l’application, ou laissez-moi vous montrer pas à pas.';
+
 const SUGGESTIONS_GENERALES = [
   'Que puis-je faire sur cette page ?',
   'Par où commencer avec SIGP ?',
@@ -160,6 +174,20 @@ export function Assistant({
   const [quota, setQuota] = useState<Quota | null>(null);
   const fil = useRef<HTMLDivElement>(null);
   const prochainId = useRef(1);
+  const voix = useVoixMisandro();
+  const { disponibles, faites, lancer } = useVisites();
+  const { son, dire, taire } = voix;
+
+  // Misandro lit à voix haute son accueil, puis chaque nouvelle réponse, quand le son est activé.
+  const derniere = messages[messages.length - 1];
+  useEffect(() => {
+    if (!ouvert || !son || voix.enPresentation) return;
+    if (derniere?.role === 'assistant' && !derniere.erreur) dire(texteALire(derniere.texte));
+    else if (!derniere) dire(ACCUEIL);
+  }, [ouvert, son, derniere, dire, voix.enPresentation]);
+  useEffect(() => {
+    if (!ouvert) taire();
+  }, [ouvert, taire]);
 
   useEffect(() => {
     if (!ouvert) return;
@@ -227,46 +255,94 @@ export function Assistant({
 
   const suggestions = SUGGESTIONS[page.vue] ?? SUGGESTIONS_GENERALES;
   const inactif = quota !== null && !quota.actif;
+  // Les visites guidées que Misandro propose : d'abord celles pas encore faites.
+  const visitesProposees = [...disponibles]
+    .sort((a, b) => Number(faites.has(a.id)) - Number(faites.has(b.id)))
+    .slice(0, 3);
+  function guider(id: string) {
+    setOuvert(false);
+    lancer(id);
+  }
 
   return (
     <>
       {!ouvert && (
         <button
           type="button"
-          className="assistant-bouton"
-          aria-label="Besoin d’aide"
-          title="Besoin d’aide"
+          className="assistant-bouton avec-misandro"
+          aria-label={`Besoin d’aide ? Demandez à ${MISANDRO.prenom}`}
+          title={`Besoin d’aide ? Demandez à ${MISANDRO.prenom}`}
           onClick={() => setOuvert(true)}
         >
-          <span aria-hidden="true">?</span>
-          <em className="assistant-bouton-texte">Besoin d’aide</em>
+          <PortraitMisandro />
+          <em className="assistant-bouton-texte">
+            Besoin d’aide ?<small>{MISANDRO.prenom} vous guide</small>
+          </em>
         </button>
       )}
       {ouvert && (
-        <aside className="assistant-panneau" aria-label="Assistant SIGP">
+        <aside
+          className="assistant-panneau avec-misandro"
+          aria-label={`${MISANDRO.prenom}, ${MISANDRO.role}`}
+        >
           <header className="assistant-entete">
-            <div>
-              <strong>
-                <Trait nom="message-circle" /> Assistant SIGP
-              </strong>
-              <small>Page : {page.titre}</small>
-            </div>
-            <button
-              type="button"
-              className="assistant-fermer"
-              aria-label="Fermer"
-              onClick={() => setOuvert(false)}
+            <SceneMisandro
+              parle={voix.parle}
+              geste={voix.gesteDiscours}
+              sousTitre={voix.sousTitre}
+              progression={voix.progression}
             >
-              ✕
-            </button>
+              <div className="mis-outils">
+                {voixDisponible && (
+                  <button
+                    type="button"
+                    className={`mis-outil${son ? ' actif' : ''}`}
+                    onClick={voix.basculerSon}
+                    aria-pressed={son}
+                    aria-label={son ? 'Couper la voix' : `Écouter ${MISANDRO.prenom}`}
+                    title={son ? 'Couper la voix' : `Écouter ${MISANDRO.prenom}`}
+                  >
+                    <IconeSon actif={son} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="mis-outil"
+                  aria-label="Fermer"
+                  title="Fermer"
+                  onClick={() => setOuvert(false)}
+                >
+                  <Trait nom="x" />
+                </button>
+              </div>
+            </SceneMisandro>
+            <div className="mis-identite">
+              <div>
+                <strong>{MISANDRO.prenom}</strong>
+                <small>
+                  {MISANDRO.role} · Page : {page.titre}
+                </small>
+              </div>
+              {voix.parle && (
+                <span className="mis-parle-etat">
+                  <b aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </b>
+                  Parle
+                </span>
+              )}
+            </div>
           </header>
 
           <div className="assistant-fil" ref={fil} aria-live="polite">
             <div className="assistant-message assistant">
-              <p>Bonjour ! Je peux vous expliquer comment utiliser SIGP, étape par étape.</p>
+              <p>{ACCUEIL}</p>
               {inactif ? (
                 <p>
-                  L’assistant n’est pas encore activé. En attendant, ouvrez le{' '}
+                  Je ne peux pas encore répondre aux questions écrites. En attendant, je vous montre
+                  directement à l’écran, ou ouvrez le{' '}
                   <button type="button" className="assistant-lien" onClick={() => ouvrirPage('tutoriel')}>
                     Guide pas à pas
                   </button>
@@ -283,6 +359,32 @@ export function Assistant({
                     ))}
                   </div>
                 )
+              )}
+              {messages.length === 0 && (
+                <div className="mis-visites">
+                  <button
+                    type="button"
+                    className="mis-presenter"
+                    onClick={() =>
+                      voix.enPresentation ? voix.taire() : voix.presenter(DISCOURS_APPLICATION)
+                    }
+                  >
+                    <span aria-hidden="true">{voix.enPresentation ? '■' : '▶'}</span>
+                    {voix.enPresentation ? 'Arrêter la présentation' : 'Présentation de SIGP (30 s)'}
+                  </button>
+                  {visitesProposees.length > 0 && <small>Je vous montre à l’écran :</small>}
+                  {visitesProposees.map((v) => (
+                    <button key={v.id} type="button" onClick={() => guider(v.id)}>
+                      <span aria-hidden="true">▶</span>
+                      {v.titre}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {!son && voixDisponible && (
+                <button type="button" className="mis-ecouter" onClick={voix.basculerSon}>
+                  <IconeSon actif /> Écouter {MISANDRO.prenom}
+                </button>
               )}
             </div>
             {messages.map((m) => (
@@ -320,7 +422,7 @@ export function Assistant({
               </div>
             ))}
             {enCours && (
-              <div className="assistant-message assistant attente" aria-label="L’assistant écrit">
+              <div className="assistant-message assistant attente" aria-label={`${MISANDRO.prenom} écrit`}>
                 <span />
                 <span />
                 <span />
@@ -350,7 +452,8 @@ export function Assistant({
           </form>
           <footer className="assistant-pied">
             <small>
-              Ne saisissez pas d’informations confidentielles.
+              Réponses écrites par l’assistant automatique (IA) de SIGP. Ne saisissez pas d’informations
+              confidentielles.
               {quota && quota.actif && (
                 <>
                   {' '}

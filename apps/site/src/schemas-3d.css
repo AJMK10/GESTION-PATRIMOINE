@@ -1,0 +1,594 @@
+/* Schémas en 3D : plateau incliné, blocs en relief, chemin et points de données qui circulent. */
+
+@property --h {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 26px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.schema {
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(900px 480px at 70% 60%, #eef4ff, transparent 70%), #fff;
+}
+
+/* ------------------------------------------------------------------ Scène et plateau */
+.iso-scene {
+  position: relative;
+  width: 100%;
+  perspective: 2400px;
+}
+.iso-zoom {
+  position: absolute;
+  left: 50%;
+  top: 64%;
+  transform-style: preserve-3d;
+}
+.iso-plateau {
+  position: relative;
+  transform-style: preserve-3d;
+}
+.iso-sol {
+  position: absolute;
+  inset: -40px;
+  border-radius: 36px;
+  background:
+    linear-gradient(rgba(37, 99, 235, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(37, 99, 235, 0.07) 1px, transparent 1px),
+    linear-gradient(135deg, #f8fbff, #eaf1fd);
+  background-size:
+    40px 40px,
+    40px 40px,
+    auto;
+  box-shadow:
+    inset 0 0 0 1px rgba(37, 99, 235, 0.12),
+    0 40px 60px -30px rgba(15, 23, 42, 0.25);
+}
+.iso-chemin {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  transform: translateZ(1px);
+}
+.iso-chemin path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.iso-chemin-fond {
+  stroke: rgba(37, 99, 235, 0.14);
+  stroke-width: 16;
+}
+.iso-chemin-flux {
+  stroke: #3b82f6;
+  stroke-width: 3;
+  stroke-dasharray: 2 14;
+  animation: iso-flux 1.2s linear infinite;
+}
+@keyframes iso-flux {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+
+/* Point de données qui suit le chemin */
+.iso-paquet {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: #2563eb;
+  box-shadow:
+    0 0 0 4px rgba(37, 99, 235, 0.18),
+    0 0 18px 4px rgba(59, 130, 246, 0.6);
+  offset-anchor: center;
+  offset-rotate: 0deg;
+  transform: translateZ(4px);
+}
+.iso-paquet-guide {
+  transition: offset-distance 1.2s cubic-bezier(0.65, 0, 0.35, 1);
+}
+.iso-paquet-boucle {
+  width: 14px;
+  height: 14px;
+  animation-name: iso-course;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+@keyframes iso-course {
+  from {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  4% {
+    opacity: 1;
+  }
+  96% {
+    opacity: 1;
+  }
+  to {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+
+/* ------------------------------------------------------------------ Blocs en relief */
+.iso-bloc {
+  --t: 100px;
+  --h: 26px;
+  --dessus: linear-gradient(135deg, #ffffff, #eef3fc);
+  --cote-a: #cfdcf6;
+  --encre-bloc: #2563eb;
+  position: absolute;
+  width: var(--t);
+  height: var(--t);
+  translate: -50% -50%;
+  transform-style: preserve-3d;
+  transition:
+    --h 0.8s cubic-bezier(0.34, 1.56, 0.64, 1),
+    --cote-a 0.5s;
+}
+.iso-bloc.actif {
+  --h: 64px;
+  --dessus: linear-gradient(135deg, #3b82f6, #1d4ed8);
+  --cote-a: #2f62d9;
+  --encre-bloc: #fff;
+}
+.iso-ombre {
+  position: absolute;
+  inset: 4px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.28);
+  filter: blur(calc(6px + var(--h) * 0.2));
+  transform: translate(calc(var(--h) * 0.25), calc(var(--h) * 0.25));
+}
+.iso-face {
+  position: absolute;
+}
+.iso-face.avant {
+  left: 0;
+  top: 100%;
+  width: 100%;
+  height: var(--h);
+  transform-origin: top;
+  transform: rotateX(90deg);
+  background: var(--cote-a);
+  border-radius: 0 0 6px 6px;
+}
+.iso-face.gauche {
+  right: 100%;
+  top: 0;
+  width: var(--h);
+  height: 100%;
+  transform-origin: right;
+  transform: rotateY(90deg);
+  background: var(--cote-a);
+}
+.iso-dessus {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--dessus);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.7),
+    inset 0 -2px 0 rgba(37, 99, 235, 0.08);
+  color: var(--encre-bloc);
+  transform: translateZ(var(--h));
+  transition: color 0.4s;
+}
+.iso-dessus svg {
+  width: 44%;
+  height: 44%;
+  transform: rotate(calc(var(--rz, 0deg)));
+}
+/* Lueur qui passe sur le dessus du bloc quand un point de données arrive */
+.iso-dessus::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 2px #3b82f6,
+    0 0 24px 6px rgba(59, 130, 246, 0.55);
+  opacity: 0;
+}
+.schema-circuit .iso-dessus::after {
+  animation: iso-pouls var(--cadence, 2s) ease-out var(--passage, 0s) infinite;
+}
+@keyframes iso-pouls {
+  0% {
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  45%,
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Étiquette debout au-dessus du bloc, tournée vers la personne qui lit */
+.iso-etiquette {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform-origin: 0 0;
+  transform: translateZ(calc(var(--h) + 6px)) var(--contre) translate(-50%, calc(-100% - 46px));
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+/* Fil qui relie l'étiquette à son bloc */
+.iso-etiquette::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 2px;
+  height: 46px;
+  translate: -50% 0;
+  background: linear-gradient(#94a3b8, rgba(148, 163, 184, 0));
+}
+.iso-titre {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #fff;
+  color: #0b1f3a;
+  font-size: 0.86rem;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow:
+    0 8px 20px -8px rgba(15, 23, 42, 0.3),
+    0 0 0 1px #e2e8f0;
+  transition:
+    background 0.4s,
+    color 0.4s;
+}
+.iso-titre em {
+  font-family: var(--mono, monospace);
+  font-style: normal;
+  color: #2563eb;
+  margin-right: 4px;
+}
+.iso-bloc.actif .iso-titre {
+  background: #0b1f3a;
+  color: #fff;
+}
+.iso-bloc.actif .iso-titre em {
+  color: #93c5fd;
+}
+
+/* ------------------------------------------------------------------ Objets posés sur les blocs */
+.objet {
+  width: 132px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow:
+    0 18px 34px -14px rgba(15, 23, 42, 0.4),
+    0 0 0 1px #e2e8f0;
+  font-size: 0.72rem;
+  transform-origin: bottom center;
+}
+.iso-bloc:not(.actif) .objet {
+  display: none;
+}
+.iso-bloc.actif .objet {
+  animation: objet-arrive 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+@keyframes objet-arrive {
+  from {
+    opacity: 0;
+    transform: scale(0.6) translateY(24px);
+  }
+}
+.objet b {
+  display: block;
+  color: #0b1f3a;
+  font-size: 0.75rem;
+}
+.objet-tableur b {
+  margin: -10px -12px 8px;
+  padding: 6px 12px;
+  border-radius: 12px 12px 0 0;
+  background: #16a34a;
+  color: #fff;
+}
+.objet-tableur span {
+  display: block;
+  height: 7px;
+  margin-top: 5px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #22c55e 0 22%, #e2e8f0 22%);
+}
+.iso-bloc.actif .objet-tableur span {
+  animation: objet-ligne 1.6s ease-in-out calc(var(--i) * 160ms) infinite;
+}
+@keyframes objet-ligne {
+  50% {
+    transform: translateX(14px);
+    opacity: 0.3;
+  }
+}
+.objet-qr {
+  display: block;
+  width: 46px;
+  height: 46px;
+  border-radius: 4px;
+  background:
+    linear-gradient(90deg, #0b1f3a 0 30%, transparent 30% 70%, #0b1f3a 70%) top / 100% 30% no-repeat,
+    linear-gradient(90deg, #0b1f3a 0 30%, transparent 30%) bottom / 100% 30% no-repeat,
+    repeating-linear-gradient(90deg, #0b1f3a 0 4px, transparent 4px 8px) center / 100% 26% no-repeat,
+    #fff;
+  box-shadow: inset 0 0 0 3px #fff;
+}
+.objet-etiquette {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-top: 6px solid #2563eb;
+}
+.objet-etiquette small {
+  color: #64748b;
+  font-family: var(--mono, monospace);
+  font-size: 0.62rem;
+}
+.objet-telephone {
+  width: 92px;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 12px 8px 10px;
+  border-radius: 18px;
+  background: #0b1220;
+  box-shadow:
+    0 18px 34px -14px rgba(15, 23, 42, 0.5),
+    0 0 0 2px #8e9196;
+}
+.objet-telephone .objet-qr {
+  width: 52px;
+  height: 52px;
+}
+.objet-telephone small {
+  color: #34d399;
+  font-weight: 700;
+}
+.objet-balayage {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  top: 14px;
+  height: 2px;
+  background: #34d399;
+  box-shadow: 0 0 10px 2px rgba(52, 211, 153, 0.7);
+}
+.iso-bloc.actif .objet-balayage {
+  animation: objet-balaye 1.4s ease-in-out infinite alternate;
+}
+@keyframes objet-balaye {
+  to {
+    top: 62px;
+  }
+}
+.objet-compta small {
+  display: block;
+  margin-top: 3px;
+  color: #475569;
+  font-family: var(--mono, monospace);
+  font-size: 0.62rem;
+}
+.objet-barres {
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  height: 34px;
+  margin-top: 8px;
+}
+.objet-barres i {
+  flex: 1;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(#60a5fa, #2563eb);
+  transform-origin: bottom;
+}
+.iso-bloc.actif .objet-barres i {
+  animation: objet-monte 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.iso-bloc.actif .objet-barres i:nth-child(2) {
+  animation-delay: 0.1s;
+}
+.iso-bloc.actif .objet-barres i:nth-child(3) {
+  animation-delay: 0.2s;
+}
+.iso-bloc.actif .objet-barres i:nth-child(4) {
+  animation-delay: 0.3s;
+}
+@keyframes objet-monte {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+/* ------------------------------------------------------------------ Comment ça marche */
+.schema-etapes {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.8fr) 1.2fr;
+  gap: 40px;
+  align-items: center;
+}
+.schema-liste {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-left: 1px solid #e2e8f0;
+}
+.schema-liste button {
+  position: relative;
+  display: flex;
+  gap: 16px;
+  width: 100%;
+  padding: 14px 0 14px 20px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.schema-liste button::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 14px;
+  bottom: 14px;
+  width: 2px;
+  background: transparent;
+  transition: background 0.3s;
+}
+.schema-liste button.actif::before {
+  background: #2563eb;
+  box-shadow: 0 0 10px rgba(37, 99, 235, 0.5);
+}
+.schema-liste button:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+.schema-num {
+  padding-top: 3px;
+  font-family: var(--mono, monospace);
+  font-size: 0.8rem;
+  color: #94a3b8;
+}
+.schema-liste button.actif .schema-num {
+  color: #2563eb;
+}
+.schema-textes strong {
+  display: block;
+  color: #64748b;
+  font-size: 1.06rem;
+  transition: color 0.3s;
+}
+.schema-liste button.actif strong {
+  color: #0b1f3a;
+}
+.schema-textes > span {
+  display: block;
+  max-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  color: #475569;
+  transition:
+    max-height 0.5s ease,
+    opacity 0.4s ease,
+    margin 0.4s ease;
+}
+.schema-liste button.actif .schema-textes > span {
+  max-height: 8em;
+  margin-top: 6px;
+  opacity: 1;
+}
+.schema-progression {
+  position: absolute;
+  left: -1px;
+  top: 14px;
+  width: 2px;
+  height: calc(100% - 28px);
+  background: #93c5fd;
+  transform-origin: top;
+  animation: schema-avance linear forwards;
+}
+.schema-progression.en-pause {
+  animation-play-state: paused;
+}
+@keyframes schema-avance {
+  from {
+    transform: scaleY(0);
+  }
+}
+.schema-cadre {
+  min-width: 0;
+}
+
+/* Entrée : les blocs sortent du plateau les uns après les autres */
+.schema-etapes:not(.visible) .iso-bloc,
+.schema-circuit-cadre:not(.visible) .iso-bloc {
+  --h: 0px;
+  opacity: 0;
+}
+.iso-bloc {
+  opacity: 1;
+  transition:
+    --h 0.8s cubic-bezier(0.34, 1.56, 0.64, 1) calc(var(--rang) * 120ms),
+    opacity 0.5s ease calc(var(--rang) * 120ms);
+}
+.iso-bloc.actif {
+  transition: --h 0.8s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* ------------------------------------------------------------------ Circuit de la donnée */
+.iso-titre-circuit {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  text-align: center;
+}
+.iso-titre-circuit em {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin: 0 0 2px;
+  border-radius: 7px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 0.72rem;
+}
+.iso-titre-circuit b {
+  font-size: 0.92rem;
+}
+.iso-titre-circuit small {
+  color: #64748b;
+  font-size: 0.74rem;
+  font-weight: 500;
+}
+.schema-circuit .iso-scene.etroit .iso-titre-circuit {
+  font-size: 1.1rem;
+}
+
+/* ------------------------------------------------------------------ Petits écrans */
+@media (max-width: 900px) {
+  .schema-etapes {
+    grid-template-columns: 1fr;
+  }
+  .schema-cadre {
+    order: -1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iso-paquet-boucle {
+    display: none;
+  }
+  .iso-bloc {
+    --h: 26px !important;
+    opacity: 1 !important;
+  }
+}

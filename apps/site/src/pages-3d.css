@@ -1,0 +1,591 @@
+/* Le design « 3D blanc » de l'accueil, étendu à toutes les pages du site. */
+
+/* ------------------------------------------------------------------ En-tête de page */
+.p3-entete {
+  --p: 0;
+  --mx: 0;
+  --my: 0;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(56px, 8vw, 104px) 0 clamp(48px, 7vw, 88px);
+  background: radial-gradient(1100px 600px at 70% 50%, #eef4ff, #fff 70%);
+  color: #334155;
+}
+.p3-entete.centre {
+  text-align: center;
+  background: radial-gradient(1000px 520px at 50% 60%, #eef4ff, #fff 70%);
+}
+.p3-entete-grille {
+  display: grid;
+  align-items: center;
+  gap: clamp(32px, 5vw, 72px);
+}
+.p3-entete.avec-visuel .p3-entete-grille {
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+}
+.p3-entete .v3-etiquette {
+  animation: v3-leve 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both;
+}
+.p3-entete h1 {
+  margin: 0;
+  color: var(--encre-3d, #0b1f3a);
+  font-size: clamp(2rem, 3.9vw, 3.15rem);
+  font-weight: 800;
+  line-height: 1.06;
+  letter-spacing: -0.035em;
+}
+.p3-entete.centre h1 {
+  max-width: 900px;
+  margin: 0 auto;
+}
+.p3-chapo {
+  max-width: 560px;
+  margin: 22px 0 0;
+  color: #475569;
+  font-size: 1.12rem;
+  line-height: 1.6;
+  animation: v3-leve 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.7s both;
+}
+.p3-entete.centre .p3-chapo {
+  margin-inline: auto;
+}
+.p3-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 30px;
+  animation: v3-leve 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.85s both;
+}
+.p3-entete.centre .p3-actions {
+  justify-content: center;
+}
+.p3-entete-texte > :last-child:not(.p3-actions):not(.p3-chapo):not(h1) {
+  animation: v3-leve 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.85s both;
+}
+.p3-visuel {
+  position: relative;
+  display: grid;
+  place-items: center;
+  perspective: 1600px;
+  animation: v3-arrive 1.5s cubic-bezier(0.16, 1, 0.3, 1) 0.3s both;
+}
+.p3-portable {
+  width: min(100%, 560px);
+  padding-bottom: 28px;
+  transform-style: preserve-3d;
+  transform: rotateY(calc(-14deg + var(--mx) * 6deg))
+    rotateX(calc(6deg + var(--my) * -3deg + var(--p) * -6deg));
+  transition: transform 0.4s ease-out;
+}
+.p3-telephone {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 10px 0 20px;
+}
+.p3-telephone .v3-mobile {
+  transform: rotateY(calc(-16deg + var(--mx) * 10deg + var(--p) * 20deg))
+    rotateX(calc(6deg + var(--my) * -4deg));
+}
+.p3-orbite {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border: 1px dashed rgba(37, 99, 235, 0.25);
+  border-radius: 50%;
+  translate: -50% -50%;
+  animation: p3-tourne 40s linear infinite;
+}
+.p3-orbite-1 {
+  width: 420px;
+  height: 420px;
+}
+.p3-orbite-2 {
+  width: 560px;
+  height: 560px;
+  animation-direction: reverse;
+  animation-duration: 60s;
+}
+@keyframes p3-tourne {
+  to {
+    rotate: 360deg;
+  }
+}
+
+/* ------------------------------------------------------------------ Écran de l'agent SIGP */
+.p3-bureau {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 90% at 20% 0%, #3b82f6 0%, transparent 60%),
+    radial-gradient(90% 80% at 100% 100%, #7c3aed 0%, transparent 60%), #0b1f3a;
+  font-family: inherit;
+}
+.p3-fenetre {
+  position: absolute;
+  left: 8%;
+  top: 9%;
+  width: 56%;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.55);
+  font-size: clamp(6px, 1.05vw, 11px);
+  animation: p3-fenetre 0.8s cubic-bezier(0.16, 1, 0.3, 1) 1.2s both;
+}
+@keyframes p3-fenetre {
+  from {
+    opacity: 0;
+    transform: scale(0.9) translateY(10px);
+  }
+}
+.p3-fenetre-titre {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0.6em 0.9em;
+  background: #f1f5f9;
+  color: #0b1f3a;
+  font-weight: 700;
+}
+.p3-fenetre-titre i {
+  width: 0.8em;
+  height: 0.8em;
+  margin-left: auto;
+  border-radius: 2px;
+  background: #cbd5e1;
+}
+.p3-fenetre-titre i + i {
+  margin-left: 0;
+}
+.p3-fenetre-logo {
+  width: 1.1em;
+  height: 1.1em;
+  border-radius: 3px;
+  background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+}
+.p3-fenetre-corps {
+  padding: 0.9em 1em 1em;
+  color: #0b1f3a;
+}
+.p3-machine {
+  margin: 0 0 0.6em;
+}
+.p3-machine small {
+  display: block;
+  color: #64748b;
+}
+.p3-machine b {
+  font-size: 1.35em;
+}
+.p3-fenetre ul {
+  display: grid;
+  gap: 0.45em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.p3-fenetre li {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.45em 0.6em;
+  border-radius: 5px;
+  background: #f8fafc;
+  animation: v3-glisse 0.5s ease calc(1.7s + var(--i) * 0.35s) both;
+}
+.p3-fenetre li.alerte {
+  background: #fff7ed;
+  color: #b45309;
+  box-shadow: inset 3px 0 0 #f59e0b;
+}
+.p3-fenetre li span {
+  width: 0.75em;
+  height: 0.75em;
+  border-radius: 50%;
+}
+.p3-fenetre li .ok {
+  background: #22c55e;
+}
+.p3-fenetre li .ko {
+  background: #f59e0b;
+  animation: v3-clignote 1.2s steps(2) infinite;
+}
+.p3-bien {
+  margin: 0.7em 0 0;
+  color: #64748b;
+}
+.p3-notification {
+  position: absolute;
+  right: 5%;
+  bottom: 16%;
+  display: grid;
+  gap: 2px;
+  padding: 0.7em 1em;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 14px 30px -10px rgba(0, 0, 0, 0.5);
+  color: #0b1f3a;
+  font-size: clamp(6px, 1vw, 10.5px);
+  border-left: 3px solid #2563eb;
+  animation: p3-notification 6s ease 3.4s infinite both;
+}
+.p3-notification small {
+  color: #64748b;
+}
+@keyframes p3-notification {
+  0% {
+    opacity: 0;
+    transform: translateX(30px);
+  }
+  8%,
+  80% {
+    opacity: 1;
+    transform: none;
+  }
+  92%,
+  100% {
+    opacity: 0;
+    transform: translateX(30px);
+  }
+}
+.p3-barre-taches {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px;
+  background: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(6px);
+}
+.p3-barre-taches span {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.35);
+}
+.p3-barre-taches span.actif {
+  background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+  box-shadow: 0 2px 0 #93c5fd;
+}
+
+/* ------------------------------------------------------------------ Titres et sections, partout */
+main .surtitre {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--mono, monospace);
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+}
+main .surtitre::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  background: currentColor;
+  box-shadow: 0 0 10px rgba(37, 99, 235, 0.5);
+}
+main .titre-section h2,
+main .section h2 {
+  letter-spacing: -0.03em;
+}
+main .section-claire {
+  position: relative;
+  isolation: isolate;
+  background:
+    linear-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px) 0 0 / 72px 72px,
+    linear-gradient(90deg, rgba(15, 23, 42, 0.04) 1px, transparent 1px) 0 0 / 72px 72px,
+    linear-gradient(180deg, #f6f9ff, #eef4ff);
+}
+
+/* ------------------------------------------------------------------ Cartes en relief, numérotées */
+main .grille-modules,
+main .grille-2,
+main .grille-offres {
+  counter-reset: carte;
+}
+main .carte-module,
+main .carte-atout,
+main .etapes > li {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  counter-increment: carte;
+}
+main .carte-module::after,
+main .carte-atout:not(.carte-telechargement)::after {
+  content: counter(carte, decimal-leading-zero);
+  position: absolute;
+  top: 18px;
+  right: 20px;
+  font-family: var(--mono, monospace);
+  font-size: 0.78rem;
+  letter-spacing: 0.1em;
+  color: #94a3b8;
+  transition: color 0.3s;
+}
+main .carte-module:hover::after,
+main .carte-atout:hover::after {
+  color: #2563eb;
+}
+main .carte-module h3,
+main .carte-atout h3 {
+  padding-right: 34px;
+}
+main .carte-module::before,
+main .carte-atout::before,
+main .carte-offre::before,
+main .etapes > li::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    420px circle at var(--gx, 50%) var(--gy, 0%),
+    rgba(37, 99, 235, 0.09),
+    transparent 45%
+  );
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+main .p3-actif::before {
+  opacity: 1;
+}
+main .carte-module > *,
+main .carte-atout > *,
+main .carte-offre > *,
+main .etapes > li > * {
+  position: relative;
+  z-index: 1;
+}
+/* Barre bleue qui se dessine en haut de la carte au survol */
+main .carte-module,
+main .carte-atout {
+  background-image: linear-gradient(90deg, #2563eb, #60a5fa);
+  background-repeat: no-repeat;
+  background-size: 0% 3px;
+  background-position: 0 0;
+  background-color: #fff;
+  transition:
+    background-size 0.5s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.3s,
+    border-color 0.3s;
+}
+main .carte-module:hover,
+main .carte-atout:hover {
+  background-size: 100% 3px;
+  border-color: #c7d7f7;
+}
+
+/* Inclinaison 3D : posée par le script sur les cartes, une fois apparues */
+main .p3-incline {
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+main .p3-incline:not([data-apparition]),
+main .p3-incline.apparu {
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+}
+main .p3-incline.p3-actif {
+  transition:
+    transform 0.25s ease-out,
+    box-shadow 0.3s,
+    border-color 0.3s,
+    background-size 0.5s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.7s;
+}
+main .p3-incline:hover {
+  box-shadow: 0 26px 50px -24px rgba(15, 23, 42, 0.35);
+}
+
+/* Étapes numérotées : gros chiffre en filigrane */
+main .etapes > li .numero {
+  box-shadow: 0 8px 18px -6px rgba(37, 99, 235, 0.6);
+}
+
+/* ------------------------------------------------------------------ Démonstration */
+.page-demo {
+  background: radial-gradient(1000px 560px at 80% 30%, #eef4ff, #fff 70%);
+}
+.page-demo .grille-inscription {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  align-items: start;
+  gap: clamp(32px, 5vw, 64px);
+}
+.page-demo .colonne-argument {
+  position: sticky;
+  top: 96px;
+}
+.page-demo .colonne-argument h1 {
+  margin: 12px 0 16px;
+  color: #0b1f3a;
+  font-size: clamp(2rem, 3.6vw, 2.9rem);
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+}
+.page-demo .colonne-argument .liste-coches {
+  display: grid;
+  gap: 10px;
+  margin: 24px 0 0;
+}
+.page-demo .carte-formulaire {
+  margin: 0;
+}
+button.v3-bouton {
+  border: 0;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+@media (max-width: 900px) {
+  .page-demo .grille-inscription {
+    grid-template-columns: 1fr;
+  }
+  .page-demo .colonne-argument {
+    position: static;
+  }
+}
+
+/* ------------------------------------------------------------------ Bandeau final */
+.p3-appel {
+  --p: 0;
+  padding: clamp(56px, 7vw, 96px) 0;
+  background: #fff;
+}
+.p3-appel-panneau {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 24px;
+  padding: clamp(36px, 5vw, 64px) clamp(28px, 5vw, 64px) 0;
+  border-radius: 28px;
+  background: linear-gradient(135deg, #1e40af, #2563eb 55%, #3b82f6);
+  color: #fff;
+  box-shadow: 0 40px 80px -36px rgba(37, 99, 235, 0.7);
+}
+.p3-appel-grille {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 48px 48px;
+  background-position: calc(var(--p) * 120px) 0;
+  mask-image: linear-gradient(90deg, #000, transparent 85%);
+}
+.p3-appel-lueur {
+  position: absolute;
+  right: -10%;
+  top: -40%;
+  z-index: -1;
+  width: 60%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 255, 255, 0.35), transparent);
+  filter: blur(10px);
+}
+.p3-appel-texte {
+  padding-bottom: clamp(36px, 5vw, 64px);
+}
+.p3-appel h2 {
+  margin: 0 0 12px;
+  color: #fff;
+  font-size: clamp(1.8rem, 3.4vw, 2.7rem);
+  letter-spacing: -0.03em;
+}
+.p3-appel p {
+  margin: 0;
+  color: #dbeafe;
+  font-size: 1.08rem;
+}
+.p3-etiquette-claire {
+  color: #bfdbfe;
+}
+.p3-etiquette-claire .v3-carre {
+  background: #fff;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.7);
+}
+.p3-appel .p3-actions {
+  animation: none;
+}
+.p3-bouton-blanc {
+  background: #fff;
+  color: #1d4ed8;
+}
+.p3-bouton-blanc:hover {
+  background: #eff6ff;
+}
+.p3-bouton-contour {
+  color: #fff;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.6);
+}
+.p3-bouton-contour:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.p3-appel-misandro {
+  position: relative;
+  width: clamp(220px, 24vw, 300px);
+  aspect-ratio: 300 / 250;
+  align-self: end;
+}
+.p3-appel-bulle {
+  position: absolute;
+  z-index: 1;
+  left: -12px;
+  top: 10%;
+  padding: 8px 14px;
+  border-radius: 14px 14px 14px 4px;
+  background: #fff;
+  color: #0b1f3a;
+  font-weight: 700;
+  font-size: 0.88rem;
+  white-space: nowrap;
+  box-shadow: 0 14px 30px -12px rgba(0, 0, 0, 0.45);
+  animation: p3-bulle 3s ease-in-out infinite;
+}
+@keyframes p3-bulle {
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+/* ------------------------------------------------------------------ Petits écrans */
+@media (max-width: 900px) {
+  .p3-entete.avec-visuel .p3-entete-grille {
+    grid-template-columns: 1fr;
+  }
+  .p3-visuel {
+    order: 2;
+  }
+  .p3-orbite-1 {
+    width: 320px;
+    height: 320px;
+  }
+  .p3-orbite-2 {
+    width: 420px;
+    height: 420px;
+  }
+  .p3-appel-panneau {
+    grid-template-columns: 1fr;
+    padding-bottom: 0;
+  }
+  .p3-appel-texte {
+    padding-bottom: 0;
+  }
+  .p3-appel-misandro {
+    justify-self: center;
+  }
+}

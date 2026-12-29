@@ -2,6 +2,16 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.29-2",
+      "obligatoire": false,
+      "titre": "Misandro, votre guide SIGP",
+      "points": [
+        "Le bouton d’aide en bas à droite a un visage : Misandro, votre guide SIGP. Il vous salue, vous répond et vous propose les visites guidées.",
+        "« Présentation de SIGP (30 s) » : Misandro vous fait le tour de l’application en paroles et en gestes, avec les sous-titres.",
+        "Les bulles d’aide des visites guidées sont présentées par Misandro."
+      ]
+    },
+    {
       "version": "2026.12.29-1",
       "obligatoire": false,
       "titre": "Des bulles d’aide qui vous guident sur les écrans",

@@ -1,0 +1,439 @@
+/* Misandro, le guide SIGP : photo ronde, cadre « appel vidéo » animé, voix. */
+
+/* ---------- Photo ronde */
+.mis-portrait {
+  position: relative;
+  flex: none;
+  display: block;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #60a5fa, #1d4ed8);
+}
+.mis-portrait-petit {
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 2px;
+}
+.mis-portrait-mini {
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 1.5px;
+}
+.mis-portrait img,
+.mis-initiale {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #1e3a8a;
+  color: #fff;
+  font-weight: 700;
+}
+.mis-portrait-mini img,
+.mis-portrait-mini .mis-initiale {
+  border-width: 1px;
+  font-size: 0.7rem;
+}
+.mis-en-ligne {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #22c55e;
+}
+
+/* ---------- Bouton d'aide : la photo de Misandro, le texte apparaît au survol */
+.assistant-bouton.avec-misandro {
+  padding: 0.25rem;
+  background: #fff;
+  color: var(--sigp-navy, #0b1f3a);
+  box-shadow:
+    0 10px 28px -8px rgb(15 23 42 / 40%),
+    0 0 0 1px rgb(226 232 240);
+}
+.assistant-bouton.avec-misandro:hover,
+.assistant-bouton.avec-misandro:focus-visible {
+  padding: 0.25rem 1.1rem 0.25rem 0.25rem;
+}
+.assistant-bouton.avec-misandro .assistant-bouton-texte {
+  display: grid;
+  line-height: 1.15;
+  text-align: left;
+}
+.assistant-bouton.avec-misandro .assistant-bouton-texte small {
+  color: #64748b;
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+.assistant-bouton.avec-misandro::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  box-shadow: 0 0 0 0 rgb(37 99 235 / 45%);
+  animation: mis-appel 3s ease-out 2s 3;
+  pointer-events: none;
+}
+@keyframes mis-appel {
+  to {
+    box-shadow: 0 0 0 14px rgb(37 99 235 / 0%);
+  }
+}
+
+/* ---------- En-tête du panneau d'aide : le cadre animé puis le nom */
+.assistant-panneau.avec-misandro .assistant-entete {
+  display: block;
+  padding: 0;
+  background: #fff;
+  color: var(--sigp-navy, #0b1f3a);
+  border-bottom: 1px solid #e2e8f0;
+}
+.mis-identite {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 1rem;
+}
+.assistant-panneau.avec-misandro .mis-identite strong {
+  display: block;
+  color: var(--sigp-navy, #0b1f3a);
+  font-size: 0.98rem;
+}
+.assistant-panneau.avec-misandro .mis-identite small {
+  display: block;
+  color: #64748b;
+  font-size: 0.76rem;
+}
+.mis-parle-etat {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.4rem;
+  color: #2563eb;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+.mis-parle-etat b {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+.mis-parle-etat b i {
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: #2563eb;
+  transform-origin: bottom;
+  animation: mis-egaliseur 0.7s ease-in-out infinite;
+}
+.mis-parle-etat b i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.mis-parle-etat b i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+.mis-outils {
+  position: absolute;
+  z-index: 3;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  gap: 6px;
+}
+.mis-outil {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 92%);
+  box-shadow: 0 4px 12px -4px rgb(11 31 58 / 30%);
+  color: #475569;
+  cursor: pointer;
+}
+.mis-outil:hover {
+  background: #fff;
+  color: #0b1f3a;
+}
+.mis-outil.actif {
+  color: #2563eb;
+}
+.mis-outil:focus-visible,
+.mis-visites button:focus-visible,
+.mis-ecouter:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* Visites guidées proposées par Misandro */
+.mis-visites {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+.mis-visites small {
+  color: #64748b;
+}
+.mis-visites button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid #c7d7f7;
+  border-radius: 10px;
+  background: #fff;
+  color: #1d4ed8;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.mis-visites button:hover {
+  background: #eff4ff;
+}
+.mis-visites .mis-presenter {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #fff;
+}
+.mis-visites .mis-presenter:hover {
+  background: #1d4ed8;
+}
+.mis-visites .mis-presenter span {
+  background: #fff;
+  color: #2563eb;
+}
+.mis-visites button span {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 50%;
+  background: #2563eb;
+  color: #fff;
+  font-size: 0.6rem;
+}
+.mis-ecouter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+  padding: 0.2rem 0.55rem 0.2rem 0.4rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #2563eb;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mis-ecouter:hover {
+  background: #eff4ff;
+}
+
+/* Bulle des visites guidées : la photo de Misandro devant le titre */
+.visite-tete .mis-portrait {
+  margin-right: 0.1rem;
+}
+
+/* ---------- Le cadre « appel vidéo » : Misandro entre, salue, puis bouge doucement */
+.mis-scene {
+  position: relative;
+  height: 170px;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 90% at 50% 105%, #cfe0ff, rgb(223 234 255 / 60%) 45%, transparent 75%),
+    linear-gradient(#f7faff, #eaf1ff);
+}
+.mis-halo {
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  width: 130px;
+  height: 130px;
+  translate: -50% 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(96 165 250 / 35%), transparent 68%);
+}
+.mis-scene.parle .mis-halo {
+  animation: mis-halo 1.2s ease-in-out infinite;
+}
+@keyframes mis-halo {
+  50% {
+    transform: scale(1.12);
+    opacity: 0.7;
+  }
+}
+.mis-personnage {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 184px;
+  height: 154px;
+  translate: -50% 0;
+  animation: mis-entre 0.9s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+}
+@keyframes mis-entre {
+  from {
+    opacity: 0;
+    transform: translateY(40px) scale(0.92);
+  }
+}
+
+/* Sous-titres du discours guidé et barre d'avancement */
+.mis-sous-titre {
+  position: absolute;
+  z-index: 3;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgb(11 31 58 / 82%);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: center;
+  animation: mis-sous-titre 0.3s ease both;
+}
+@keyframes mis-sous-titre {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.mis-progression {
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgb(37 99 235 / 15%);
+}
+.mis-progression i {
+  display: block;
+  height: 100%;
+  background: #2563eb;
+  transition: width 0.4s ease;
+}
+.mis-scene.avec-sous-titre .mis-son-bas {
+  display: none;
+}
+
+.mis-salut {
+  position: absolute;
+  right: calc(50% + 62px);
+  top: 30px;
+  padding: 6px 11px;
+  border-radius: 14px 14px 4px 14px;
+  background: #fff;
+  color: #0b1f3a;
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 10px 22px -10px rgb(11 31 58 / 45%);
+  animation: mis-salut 4s ease 0.8s both;
+  pointer-events: none;
+}
+@keyframes mis-salut {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.8);
+  }
+  10%,
+  85% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+.mis-direct {
+  position: absolute;
+  z-index: 2;
+  left: 10px;
+  top: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 92%);
+  color: #15803d;
+  font-size: 0.72rem;
+  font-weight: 700;
+  box-shadow: 0 4px 12px -4px rgb(11 31 58 / 25%);
+}
+.mis-direct i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22c55e;
+  animation: mis-pouls 2.4s ease-out infinite;
+}
+@keyframes mis-pouls {
+  0% {
+    box-shadow: 0 0 0 0 rgb(34 197 94 / 60%);
+  }
+  100% {
+    box-shadow: 0 0 0 7px rgb(34 197 94 / 0%);
+  }
+}
+.mis-son-bas {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 8px;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 16px;
+  padding: 3px 8px;
+  translate: -50% 0;
+  border-radius: 999px;
+  background: rgb(11 31 58 / 75%);
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+.mis-scene.parle .mis-son-bas {
+  opacity: 1;
+}
+.mis-son-bas i {
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: #fff;
+  transform-origin: bottom;
+  animation: mis-egaliseur 0.7s ease-in-out infinite;
+}
+@keyframes mis-egaliseur {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@media (max-width: 640px) {
+  .mis-scene {
+    height: 190px;
+  }
+}
