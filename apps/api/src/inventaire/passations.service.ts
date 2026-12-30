@@ -23,6 +23,7 @@ import type {
   ReservePassation,
   SignaturePassation,
 } from './passation.types.js';
+import { lireLogoEntite, logoEnDataUrl } from '../socle/documents/logo-organisation.js';
 import { rendrePvPassation } from './pv-passation.js';
 
 export const PERMISSION_GERER_PASSATION = 'passation:gerer';
@@ -702,6 +703,7 @@ export class PassationsService {
       const { html, empreinte } = rendrePvPassation(
         await this.donneesPv(client, entiteId, p, approbation),
         maintenant,
+        logoEnDataUrl(await lireLogoEntite(client, entiteId)),
       );
       const documentId = randomUUID();
       const typePv = await client.query<{ id: string }>(
@@ -796,7 +798,11 @@ export class PassationsService {
       if (p.statut === 'APPROUVEE' && p.pv_html && p.pv_empreinte) {
         return { titre, html: p.pv_html, empreinte: p.pv_empreinte, definitif: true };
       }
-      const { html, empreinte } = rendrePvPassation(await this.donneesPv(client, entiteId, p, null));
+      const { html, empreinte } = rendrePvPassation(
+        await this.donneesPv(client, entiteId, p, null),
+        new Date(),
+        logoEnDataUrl(await lireLogoEntite(client, entiteId)),
+      );
       return { titre, html, empreinte, definitif: false };
     });
   }

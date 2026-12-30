@@ -196,7 +196,7 @@ test('nouveau client : du menu simple au premier bien', async ({ page }) => {
   await page.locator('.nav-simple').getByRole('button', { name: 'Biens' }).click();
   await expect(page.getByRole('cell', { name: 'Climatiseur Samsung' }).first()).toBeVisible();
   await capture(page, '06-biens');
-  await page.getByRole('button', { name: 'Imprimer / Exporter' }).click();
+  await page.getByRole('button', { name: 'Exporter', exact: true }).click();
   for (const format of [/^Liste de tous les biens en PDF/, /^Liste de tous les biens pour Excel/]) {
     const telechargement = page.waitForEvent('download');
     await page.getByRole('button', { name: format }).click();

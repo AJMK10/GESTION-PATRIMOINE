@@ -2,6 +2,23 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.30-1",
+      "obligatoire": false,
+      "titre": "Votre logo sur vos documents, exports Excel et PDF plus lisibles, import Excel plus simple",
+      "points": [
+        "Réglages : ajoutez le logo de votre organisation. Il s’imprime en tête de la liste des biens, des procès-verbaux, des bons, des états PDF et sur les étiquettes.",
+        "Importer mes biens : votre fichier Excel est lu tel quel, même avec d’autres noms de colonnes (Dénomination, Service, Valeur brute, N° d’inventaire…).",
+        "Les catégories de votre fichier qui n’existent pas encore sont créées automatiquement. Un espace sans aucune catégorie reçoit d’abord les catégories usuelles.",
+        "La personne qui importe le fichier peut valider elle-même les totaux, sans attendre une autre personne.",
+        "Page Biens : le bouton « Imprimer la liste » prépare une liste propre de tous vos biens, prête à imprimer ou à enregistrer en PDF, avec le responsable de chaque bien.",
+        "Vous choisissez : tous les biens, sans les biens sortis, ou seulement ceux de votre recherche ; classés par code, par lieu, par catégorie ou par responsable.",
+        "Option « case Vu et signatures » : pratique pour vérifier vos biens sur place avec une feuille papier.",
+        "L’ancien bouton « Imprimer / Exporter » s’appelle maintenant « Exporter » (fichiers PDF et Excel).",
+        "Fichiers Excel plus lisibles : vrai classeur avec votre logo, colonnes en français, montants et dates bien formatés, ligne de total, en-tête figé et filtres.",
+        "PDF des états et du tableau de bord refaits : logo, nom de votre organisation, tableau clair, accents corrects, totaux et numéros de page. Les fichiers CSV s’ouvrent dans Excel avec les accents."
+      ]
+    },
+    {
       "version": "2026.12.29-2",
       "obligatoire": false,
       "titre": "Misandro, votre guide SIGP",

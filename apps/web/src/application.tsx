@@ -41,6 +41,7 @@ import { Circuits } from './circuits.js';
 import { ClesApi } from './cles-api.js';
 import { PipelineParcours } from './pipeline.js';
 import { Ecritures } from './ecritures.js';
+import { ReglageLogo } from './reglage-logo.js';
 import { Reprises } from './reprises.js';
 import { Etiquetage } from './etiquetage.js';
 import { AxesAnalytiques } from './axes-analytiques.js';
@@ -1185,6 +1186,7 @@ export function Application() {
               pageRubrique(
                 'parametres',
                 <>
+                  {peutReglerValidation && <ReglageLogo key={`logo-${entiteId}`} entiteId={entiteId} />}
                   {peutReglerValidation && !particulier && (
                     <ReglageValidation key={entiteId} entiteId={entiteId} />
                   )}
@@ -1402,6 +1404,7 @@ export function Application() {
                 peutSignaler={actions.has('declarer')}
                 peutSortir={peutCreerDossiersSortie && peutOuvrir('dossiers-sortie')}
                 peutProduireEtats={peutProduireEtats && peutExporterBiens}
+                organisation={moi.entites.find((e) => e.id === entiteId)?.raisonSociale ?? ''}
                 peutLireSubventions={permissions.includes('subvention:lire')}
                 peutGererSubventions={permissions.includes('subvention:gerer')}
                 peutLireDetteLocative={permissions.includes('dette-locative:lire')}

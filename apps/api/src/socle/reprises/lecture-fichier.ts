@@ -41,6 +41,10 @@ const ALIAS: Record<ChampReprise, string[]> = {
     'description',
     'libellebien',
     'designationdubien',
+    'denomination',
+    'nomdumateriel',
+    'designationdumateriel',
+    'produit',
   ],
   categorie: [
     'codecategorie',
@@ -55,6 +59,10 @@ const ALIAS: Record<ChampReprise, string[]> = {
     'classe',
     'nature',
     'groupe',
+    'souscategorie',
+    'categoriedubien',
+    'typedemateriel',
+    'familledebien',
   ],
   localisation: [
     'codelocalisation',
@@ -70,6 +78,12 @@ const ALIAS: Record<ChampReprise, string[]> = {
     'piece',
     'magasin',
     'agence',
+    'lieudaffectation',
+    'service',
+    'direction',
+    'departement',
+    'zone',
+    'ville',
   ],
   ancienCode: [
     'anciencode',
@@ -85,6 +99,10 @@ const ALIAS: Record<ChampReprise, string[]> = {
     'matricule',
     'numero',
     'immatriculation',
+    'numerodinventaire',
+    'ndinventaire',
+    'nodinventaire',
+    'identifiant',
   ],
   dateAcquisition: [
     'dateacquisition',
@@ -98,6 +116,10 @@ const ALIAS: Record<ChampReprise, string[]> = {
     'anneedachat',
     'anneeacquisition',
     'annee',
+    'datedemiseenservice',
+    'datemiseservice',
+    'datefacture',
+    'datedefacture',
   ],
   valeur: [
     'valeurorigine',
@@ -118,10 +140,15 @@ const ALIAS: Record<ChampReprise, string[]> = {
     'valeurfcfa',
     'prixfcfa',
     'montantfcfa',
+    'valeurbrute',
+    'valeurinitiale',
+    'coutdachat',
+    'prixdacquisition',
+    'valeurdentree',
   ],
   cumul: ['cumulamortissements', 'cumul', 'amortissementscumules', 'cumuldesamortissements'],
   duree: ['dureerestantemois', 'duree', 'dureerestante', 'dureedevie'],
-  statut: ['statutcible', 'statut', 'etat'],
+  statut: ['statutcible', 'statut', 'etat', 'etatdubien', 'situation'],
 };
 
 export function normaliser(valeur: string): string {

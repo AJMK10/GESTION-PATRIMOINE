@@ -138,7 +138,8 @@ export class BiensController {
       .status(200)
       .header('content-type', 'text/csv; charset=utf-8')
       .header('content-disposition', 'attachment; filename="biens.csv"')
-      .send(resultat.csv);
+      // Marque UTF-8 : Excel affiche ainsi correctement les accents.
+      .send(`\uFEFF${resultat.csv}`);
   }
 
   @Post('etiquettes')

@@ -7832,7 +7832,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Valider les totaux (DAF ≠ initiateur)
+         * Valider les totaux (l’auteur du dépôt peut valider lui-même)
          * @description Permission : `reprise:valider-totaux`. Stories : US-031. If-Match obligatoire (version lue).
          */
         post: operations["validerTotauxReprise"];

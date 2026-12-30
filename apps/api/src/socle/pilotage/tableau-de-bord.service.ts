@@ -3,6 +3,8 @@ import type { TableauDeBord } from '@sigp/contracts';
 import type { PoolClient } from 'pg';
 
 import { BaseDeDonnees } from '../base-de-donnees.service.js';
+import { lireLogoEntite, type LogoOrganisation } from '../documents/logo-organisation.js';
+import { colonne, documentPdf, nombreFr, type DocumentExport } from '../exports/mise-en-forme.js';
 
 /** GLOBAL : tous les indicateurs, que l'accueil simplifié regroupe et ordonne selon le profil. */
 export type ProfilTableau = 'GLOBAL' | 'PATRIMOINE' | 'DIRECTION' | 'FINANCES' | 'MAINTENANCE';
@@ -310,8 +312,24 @@ export class TableauDeBordService {
     }
   }
 
+  /** PDF du tableau de bord : indicateurs, alertes, répartitions, avec le logo de l'organisation. */
   async exporterPdf(entiteIds: string[], filtres: FiltresTableau): Promise<Buffer> {
-    return pdfTableauDeBord(await this.lire(entiteIds, filtres));
+    const tableau = await this.lire(entiteIds, filtres);
+    const identite = await this.base.avecEntites(entiteIds, async (client) => {
+      const r = await client.query<{ raison_sociale: string }>(
+        `SELECT raison_sociale FROM referentiel.entite WHERE id = ANY($1::uuid[]) ORDER BY raison_sociale`,
+        [entiteIds],
+      );
+      const noms = r.rows.map((x) => x.raison_sociale);
+      return {
+        organisation:
+          noms.length <= 2
+            ? noms.join(' et ')
+            : `${noms.slice(0, 2).join(', ')} et ${noms.length - 2} autre(s)`,
+        logo: entiteIds.length === 1 ? await lireLogoEntite(client, entiteIds[0]!) : null,
+      };
+    });
+    return documentPdf(documentTableauDeBord(tableau, identite.organisation, identite.logo));
   }
 
   private async indicateursCore(client: PoolClient, siteIds?: string[]): Promise<LigneCore> {
@@ -757,50 +775,74 @@ function filtrerParProfil<T extends { code: string }>(indicateurs: T[], profil: 
   return indicateurs.filter((i) => set.has(i.code));
 }
 
-function pdfTableauDeBord(tableau: TableauDeBordEnrichi): Buffer {
-  const lignesTexte = [
-    `SIGP - Tableau de bord ${tableau.profil}`,
-    `Donnees au ${tableau.donneesAu}`,
-    '',
-    ...tableau.indicateurs.map((i) => `${i.libelle} : ${i.valeur}${i.unite ? ` ${i.unite}` : ''}`),
-    '',
-    'Alertes :',
-    ...((tableau.alertes ?? []).length
-      ? (tableau.alertes ?? []).map((a) => `- ${a.message ?? a.code} (${a.nombre ?? 0})`)
-      : ['- Aucune alerte']),
-  ];
-  const contenu = lignesTexte
-    .map((ligne, index) => {
-      const y = 800 - index * 18;
-      return `BT /F1 11 Tf 40 ${y} Td (${echapperPdf(ligne)}) Tj ET`;
-    })
-    .join('\n');
-  const objets = [
-    '1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj\n',
-    '2 0 obj<< /Type /Pages /Kids [3 0 R] /Count 1 >>endobj\n',
-    '3 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources<< /Font<< /F1 5 0 R >> >> >>endobj\n',
-    `4 0 obj<< /Length ${Buffer.byteLength(contenu, 'utf8')} >>stream\n${contenu}\nendstream\nendobj\n`,
-    '5 0 obj<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>endobj\n',
-  ];
-  let corps = '%PDF-1.4\n';
-  const offsets = [0];
-  for (const objet of objets) {
-    offsets.push(Buffer.byteLength(corps, 'utf8'));
-    corps += objet;
-  }
-  const xref = Buffer.byteLength(corps, 'utf8');
-  corps += `xref\n0 ${objets.length + 1}\n0000000000 65535 f \n`;
-  for (let i = 1; i <= objets.length; i++) {
-    corps += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
-  }
-  corps += `trailer<< /Size ${objets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
-  return Buffer.from(corps, 'utf8');
+const LIBELLES_PROFIL: Record<ProfilTableau, string> = {
+  GLOBAL: 'vue d’ensemble',
+  PATRIMOINE: 'patrimoine',
+  DIRECTION: 'direction',
+  FINANCES: 'finances',
+  MAINTENANCE: 'maintenance',
+};
+
+function valeurIndicateur(valeur: string, unite?: string): string {
+  const n = Number(valeur);
+  if (!Number.isFinite(n) || valeur.trim() === '') return `${valeur}${unite ? ` ${unite}` : ''}`;
+  if (unite === '%') return `${nombreFr(n, Number.isInteger(n) ? 0 : 1)} %`;
+  if (unite === 'XOF' || unite === 'XAF') return `${nombreFr(n, 0)} FCFA`;
+  return `${nombreFr(n, Number.isInteger(n) ? 0 : 2)}${unite ? ` ${unite}` : ''}`;
 }
 
-function echapperPdf(texte: string): string {
-  return texte
-    .replaceAll('\\', '\\\\')
-    .replaceAll('(', '\\(')
-    .replaceAll(')', '\\)')
-    .replaceAll(/[^\x20-\x7E]/g, '?');
+function documentTableauDeBord(
+  tableau: TableauDeBordEnrichi,
+  organisation: string,
+  logo: LogoOrganisation | null,
+): DocumentExport {
+  const sections: DocumentExport['sections'] = [
+    {
+      titre: 'Indicateurs',
+      colonnes: [colonne('indicateur', 'Indicateur'), colonne('valeur', 'Valeur')],
+      lignes: tableau.indicateurs.map((i) => [i.libelle, valeurIndicateur(i.valeur, i.unite ?? undefined)]),
+    },
+    {
+      titre: 'Alertes',
+      colonnes: [colonne('alerte', 'Alerte'), colonne('nombre', 'Nombre', 'nombre')],
+      lignes: (tableau.alertes ?? []).map((a) => [a.message ?? a.code ?? '', String(a.nombre ?? 0)]),
+    },
+  ];
+  const repartition = (titre: string, libelle: string, segments: SegmentRepartition[]) => {
+    if (!segments.length) return;
+    sections.push({
+      titre,
+      colonnes: [
+        colonne('libelle', libelle),
+        colonne('nombre', 'Nombre de biens', 'nombre', { somme: true }),
+        colonne('valeur', 'Valeur brute (FCFA)', 'nombre', { somme: true }),
+      ],
+      lignes: segments.map((s) => [s.libelle, s.nombre, String(Math.round(Number(s.valeur) || 0))]),
+    });
+  };
+  repartition('Répartition par famille', 'Famille', tableau.repartitions?.parFamille ?? []);
+  repartition('Répartition par site', 'Site', tableau.repartitions?.parSite ?? []);
+  if (tableau.evolution?.length) {
+    sections.push({
+      titre: 'Évolution par exercice',
+      colonnes: [
+        colonne('exercice', 'Exercice'),
+        colonne('valeur_brute', 'Valeur brute (FCFA)', 'nombre'),
+        colonne('vnc', 'Valeur nette comptable (FCFA)', 'nombre'),
+      ],
+      lignes: tableau.evolution.map((e) => [
+        e.exercice,
+        String(Math.round(Number(e.valeurBrute) || 0)),
+        String(Math.round(Number(e.vnc) || 0)),
+      ]),
+    });
+  }
+  const au = /^(\d{4})-(\d{2})-(\d{2})/.exec(tableau.donneesAu);
+  return {
+    titre: `Tableau de bord — ${LIBELLES_PROFIL[tableau.profil] ?? tableau.profil.toLowerCase()}`,
+    sousTitre: `Données au ${au ? `${au[3]}/${au[2]}/${au[1]}` : tableau.donneesAu}`,
+    organisation,
+    logo,
+    sections,
+  };
 }

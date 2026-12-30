@@ -64,10 +64,14 @@ export const MODELE_PV_PASSATION = 'PV_PASSATION standard v1';
 export function rendrePvPassation(
   donnees: Donnees,
   genereLe = new Date(),
+  logo: string | null = null,
 ): { html: string; empreinte: string } {
   // Les signatures font partie du contenu approuvé : l'empreinte les couvre.
   const corps = rendreGabarit(GABARIT_PV_PASSATION, donnees);
   const empreinte = empreinteContenu(corps);
   const titre = `PV de passation de service ${String((donnees['passation'] as Donnees | undefined)?.['numero'] ?? '')}`;
-  return { html: envelopper({ titre, corps, empreinte, modele: MODELE_PV_PASSATION, genereLe }), empreinte };
+  return {
+    html: envelopper({ titre, corps, empreinte, modele: MODELE_PV_PASSATION, genereLe, logo }),
+    empreinte,
+  };
 }

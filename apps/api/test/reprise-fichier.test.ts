@@ -75,6 +75,27 @@ describe('import des biens depuis le fichier du client', () => {
     });
   });
 
+  it('reconnaît aussi les en-têtes plus rares (dénomination, service, valeur brute…)', () => {
+    const a = associerColonnes([
+      'Dénomination',
+      'Sous-catégorie',
+      'Service',
+      'N° d’inventaire',
+      'Date de mise en service',
+      'Valeur brute',
+      'Situation',
+    ]);
+    expect(a).toEqual({
+      libelle: 0,
+      categorie: 1,
+      localisation: 2,
+      ancienCode: 3,
+      dateAcquisition: 4,
+      valeur: 5,
+      statut: 6,
+    });
+  });
+
   it('remet les dates et les montants au bon format', () => {
     expect(normaliserDate('15/06/2025')).toBe('2025-06-15');
     expect(normaliserDate('2021')).toBe('2021-01-01');

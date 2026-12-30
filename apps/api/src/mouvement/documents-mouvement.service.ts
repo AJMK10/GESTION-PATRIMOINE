@@ -11,6 +11,7 @@ import {
   envelopper,
   rendreGabarit,
 } from '../socle/documents/gabarits.js';
+import { lireLogoEntite, logoEnDataUrl } from '../socle/documents/logo-organisation.js';
 import { ModelesDocumentsService } from '../socle/documents/modeles-documents.service.js';
 import { LIBELLES_TYPES, type TypeDocument } from '../socle/documents/types-documents.js';
 
@@ -187,7 +188,14 @@ export class DocumentsMouvementService {
       modele: reference,
       empreinte,
       signe: liste.length > 0,
-      html: envelopper({ titre, corps, empreinte, modele: reference, genereLe: new Date() }),
+      html: envelopper({
+        titre,
+        corps,
+        empreinte,
+        modele: reference,
+        genereLe: new Date(),
+        logo: logoEnDataUrl(await lireLogoEntite(client, entiteId)),
+      }),
     };
   }
 

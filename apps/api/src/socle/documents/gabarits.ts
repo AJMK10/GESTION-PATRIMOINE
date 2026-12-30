@@ -185,6 +185,9 @@ th { background: #f3f4f6; }
 .signe { color: #065f46; font-size: 9.5pt; }
 .a-signer { color: #6b7280; }
 .mentions { font-size: 8.5pt; color: #6b7280; margin-top: 18px; }
+.logo-organisation { max-width: 178mm; margin: 0 auto 6px; padding-top: 8mm; }
+.logo-organisation img { max-height: 18mm; max-width: 60mm; object-fit: contain; display: block; }
+.logo-organisation + .document { padding-top: 2mm; }
 .sigp-pied { max-width: 178mm; margin: 18px auto 0; border-top: 1px solid #d1d5db; padding-top: 6px; font-size: 8pt; color: #6b7280; }
 @media print { .sigp-pied { position: fixed; bottom: 0; left: 0; right: 0; } }
 `;
@@ -196,13 +199,19 @@ export function envelopper(p: {
   empreinte: string;
   modele: string;
   genereLe: Date;
+  /** Logo de l'organisation (image « data: » PNG ou JPEG), imprimé en tête du document. */
+  logo?: string | null;
 }): string {
   const horodatage = p.genereLe.toLocaleString('fr-FR', { timeZone: 'Africa/Abidjan' });
+  const logo =
+    p.logo && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(p.logo)
+      ? `<header class="logo-organisation"><img src="${p.logo}" alt="Logo de l’organisation"></header>`
+      : '';
   return `<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><title>${echapperHtml(p.titre)}</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
 <style>${STYLE_A4}</style></head>
-<body><main class="document">${p.corps}</main>
+<body>${logo}<main class="document">${p.corps}</main>
 <footer class="sigp-pied">Document généré par SIGP le ${echapperHtml(horodatage)} — modèle ${echapperHtml(p.modele)} — empreinte SHA-256 du contenu : ${p.empreinte}</footer>
 </body></html>`;
 }

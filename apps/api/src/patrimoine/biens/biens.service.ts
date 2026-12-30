@@ -20,6 +20,7 @@ import { BaseDeDonnees } from '../../socle/base-de-donnees.service.js';
 import { MoteurEcritures } from '../../socle/comptabilite/moteur-ecritures.service.js';
 import { codeDepuisScan, lienSignalementBien } from '../../maintenance/lien-signalement.js';
 import { urlMobile } from '../../socle/plateforme.js';
+import { lireLogoEntite } from '../../socle/documents/logo-organisation.js';
 import { pdfEtiquettesBiens, type ModelePdfEtiquette } from './etiquettes-pdf.js';
 
 interface BienDb {
@@ -204,11 +205,19 @@ export class BiensService {
         valeur_origine: string;
         numero_serie: string | null;
         photo_document_id: string | null;
+        detenteur_agent_id: string | null;
+        detenteur_structure_id: string | null;
+        detenteur_libelle: string | null;
       }>(
         `SELECT b.id, b.code_bien, b.libelle, b.statut, b.statut_etiquetage, b.nature, c.type_etiquette,
                 b.categorie_id, c.code AS categorie_code, c.libelle AS categorie_libelle,
                 b.localisation_id, loc.code AS localisation_code, loc.libelle AS localisation_libelle,
                 b.date_acquisition::text, b.valeur_origine::text, b.numero_serie,
+                b.detenteur_agent_id, b.detenteur_structure_id,
+                CASE
+                  WHEN ag.id IS NOT NULL THEN trim(coalesce(ag.prenoms, '') || ' ' || coalesce(ag.nom, ''))
+                  ELSE st_det.libelle
+                END AS detenteur_libelle,
                 (SELECT d.id FROM document.document d
                    WHERE d.entite_id = b.entite_id AND d.objet_type = 'BIEN' AND d.objet_id = b.id
                      AND d.supprime_le IS NULL
@@ -218,6 +227,8 @@ export class BiensService {
          FROM patrimoine.bien b
          LEFT JOIN referentiel.categorie c ON c.id = b.categorie_id
          LEFT JOIN referentiel.localisation loc ON loc.id = b.localisation_id
+         LEFT JOIN referentiel.agent ag ON ag.id = b.detenteur_agent_id
+         LEFT JOIN referentiel.structure st_det ON st_det.id = b.detenteur_structure_id
          WHERE ${where}
          ORDER BY b.code_bien LIMIT $${valeurs.length - 1} OFFSET $${valeurs.length}`,
         valeurs,
@@ -1035,7 +1046,7 @@ export class BiensService {
           });
         }
         etiquettes.sort((a, b) => a.codeBien.localeCompare(b.codeBien));
-        const pdf = await pdfEtiquettesBiens(etiquettes, modele.pdf);
+        const pdf = await pdfEtiquettesBiens(etiquettes, modele.pdf, await lireLogoEntite(client, entiteId));
         await this.terminerIdempotence(client, utilisateurId, cleIdempotence, 200, {
           pdfBase64: pdf.toString('base64'),
           nombre: etiquettes.length,
@@ -1389,6 +1400,9 @@ export class BiensService {
     valeur_origine: string;
     numero_serie: string | null;
     photo_document_id?: string | null;
+    detenteur_agent_id?: string | null;
+    detenteur_structure_id?: string | null;
+    detenteur_libelle?: string | null;
   }): BienResume {
     return {
       id: r.id,
@@ -1420,6 +1434,16 @@ export class BiensService {
               libelle: r.localisation_libelle ?? r.localisation_code,
             }
           : null,
+      // Responsable du bien (liste imprimée, classement par responsable).
+      ...(r.detenteur_agent_id || r.detenteur_structure_id
+        ? {
+            detenteur: {
+              type: r.detenteur_agent_id ? ('AGENT' as const) : ('STRUCTURE' as const),
+              id: (r.detenteur_agent_id ?? r.detenteur_structure_id)!,
+              ...(r.detenteur_libelle ? { libelle: r.detenteur_libelle } : {}),
+            },
+          }
+        : {}),
     };
   }
 

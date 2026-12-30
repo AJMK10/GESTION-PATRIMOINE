@@ -305,6 +305,14 @@ export class ReprisesService {
         `SELECT * FROM socle.import_bien WHERE lot_id = $1 ORDER BY numero_ligne`,
         [id],
       );
+      // Espace sans aucune catégorie : on installe d'abord les catégories usuelles (V092), sinon
+      // aucune ligne ne trouverait de catégorie ni de modèle comptable pour en créer une.
+      const kitInstalle = (
+        await client.query<{ installe: boolean }>(
+          `SELECT saas.assurer_categories_usuelles($1, $2) AS installe`,
+          [entiteId, utilisateurId],
+        )
+      ).rows[0]?.installe;
       const categories = (
         await client.query<CategorieConnue>(
           `SELECT id, code, libelle FROM referentiel.categorie WHERE entite_id = $1 AND actif AND niveau = 'CATEGORIE' ORDER BY code`,
@@ -348,9 +356,11 @@ export class ReprisesService {
         if (!categorie && !(aCreer && modele)) {
           erreurs.push({
             colonne: 'Catégorie',
-            message: `Catégorie « ${texteCategorie ?? ''} » inconnue. Catégories possibles : ${categories
-              .map((c) => c.libelle)
-              .join(', ')}.`,
+            message: categories.length
+              ? `Catégorie « ${texteCategorie ?? ''} » inconnue. Catégories possibles : ${categories
+                  .map((c) => c.libelle)
+                  .join(', ')}.`
+              : 'Aucune catégorie active dans votre espace : créez-en une dans Nomenclature, puis recontrôlez.',
           });
         }
         const lieu = trouverLieu(lieux, texteLieu);
@@ -422,7 +432,11 @@ export class ReprisesService {
           JSON.stringify({ repriseId: id }),
           utilisateurId,
           JSON.stringify({
-            message: `Contrôle : ${valides} valides, ${rejets} rejets`,
+            message: `Contrôle : ${valides} valides, ${rejets} rejets${
+              kitInstalle
+                ? '. Votre espace n’avait aucune catégorie : les catégories usuelles ont été ajoutées (comptes à faire vérifier par votre comptable, dans Nomenclature).'
+                : ''
+            }`,
             ressourceType: 'Reprise',
             ressourceId: id,
           }),
@@ -449,35 +463,31 @@ export class ReprisesService {
       if (Number(lot['nb_valides']) < 1) {
         throw new ErreurMetier('REGLE_VIOLEE', 'Aucune ligne valide à charger.');
       }
-      // Validation simple : une seule personne suffit pour reprendre ses propres biens.
+      // La personne qui a déposé le fichier valide elle-même ses totaux (comme en validation
+      // simple) : le lot est alors marqué auto_valide, ce qui le trace dans la piste d'audit.
       const simple = await estEnValidationSimple(client, entiteId);
-      if (!simple && String(lot['initie_par']) === utilisateurId) {
-        throw new ErreurMetier(
-          'SEPARATION_DES_FONCTIONS',
-          'Vous avez déposé ce fichier : une autre personne doit valider les totaux.',
-        );
-      }
-      // Double validation SoD : initiateur ≠ métier ≠ comptable
-      const second = await client.query<{ id: string }>(
-        `SELECT u.id
-         FROM identite.utilisateur u
-         JOIN identite.attribution_profil a ON a.utilisateur_id = u.id AND a.statut = 'ACTIVE'
-           AND (a.date_fin IS NULL OR a.date_fin >= CURRENT_DATE)
-         JOIN identite.profil p ON p.id = a.profil_id
-         JOIN identite.perimetre_attribution pe ON pe.attribution_id = a.id AND pe.entite_id = $1
-         WHERE p.code IN ('DIRECTEUR_FINANCIER', 'COMPTABLE', 'DIRECTEUR_PATRIMOINE')
-           AND u.id <> $2::uuid AND u.id <> $3::uuid
-           AND u.statut = 'ACTIF'
-         ORDER BY CASE p.code WHEN 'DIRECTEUR_FINANCIER' THEN 0 WHEN 'COMPTABLE' THEN 1 ELSE 2 END
-         LIMIT 1`,
-        [entiteId, utilisateurId, String(lot['initie_par'])],
-      );
-      if (!second.rows[0] && !simple) {
-        throw new ErreurMetier(
-          'SEPARATION_DES_FONCTIONS',
-          'Un second valideur (DAF/comptable/DPAT) est requis pour clôturer la double validation.',
-        );
-      }
+      const auteur = String(lot['initie_par']) === utilisateurId;
+      // Sinon, double validation : initiateur ≠ métier ≠ comptable, quand un second valideur existe.
+      const second =
+        simple || auteur
+          ? undefined
+          : (
+              await client.query<{ id: string }>(
+                `SELECT u.id
+                 FROM identite.utilisateur u
+                 JOIN identite.attribution_profil a ON a.utilisateur_id = u.id AND a.statut = 'ACTIVE'
+                   AND (a.date_fin IS NULL OR a.date_fin >= CURRENT_DATE)
+                 JOIN identite.profil p ON p.id = a.profil_id
+                 JOIN identite.perimetre_attribution pe ON pe.attribution_id = a.id AND pe.entite_id = $1
+                 WHERE p.code IN ('DIRECTEUR_FINANCIER', 'COMPTABLE', 'DIRECTEUR_PATRIMOINE')
+                   AND u.id <> $2::uuid AND u.id <> $3::uuid
+                   AND u.statut = 'ACTIF'
+                 ORDER BY CASE p.code WHEN 'DIRECTEUR_FINANCIER' THEN 0 WHEN 'COMPTABLE' THEN 1 ELSE 2 END
+                 LIMIT 1`,
+                [entiteId, utilisateurId, String(lot['initie_par'])],
+              )
+            ).rows[0];
+      const autoValide = !second;
       const numero = await this.numeros.prochain(client, entiteId, 'REP', String(new Date().getFullYear()));
       await client.query(
         `UPDATE socle.import_lot
@@ -493,8 +503,8 @@ export class ReprisesService {
           id,
           JSON.stringify({ numero: `REP-${numero}` }),
           utilisateurId,
-          second.rows[0]?.id ?? utilisateurId,
-          simple,
+          second?.id ?? utilisateurId,
+          autoValide,
         ],
       );
       return this.map((await this.lot(client, entiteId, id)) as Record<string, unknown>);

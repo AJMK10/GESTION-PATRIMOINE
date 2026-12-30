@@ -3,6 +3,13 @@ import type { DefinitionEtat } from '@sigp/contracts';
 import { ErreurMetier } from '@sigp/shared-kernel';
 
 import { BaseDeDonnees } from '../socle/base-de-donnees.service.js';
+import { lireLogoEntite } from '../socle/documents/logo-organisation.js';
+import {
+  classeurXlsx,
+  documentPdf,
+  sectionDepuisCsv,
+  type DocumentExport,
+} from '../socle/exports/mise-en-forme.js';
 import {
   calculerNote3A,
   calculerNote3C,
@@ -311,100 +318,33 @@ export class RapportsService {
     };
   }
 
-  async produireE02Xlsx(
+  /** Nom et logo de l'organisation, en tête des exports mis en forme. */
+  private async identiteOrganisation(
     entiteId: string,
-    exercice: number,
-    plan = 'COMPTABLE',
-  ): Promise<{ nomFichier: string; contenu: string }> {
-    const rows = await this.lignesE02(entiteId, exercice, plan);
-    const cellules = (vals: string[]) =>
-      vals.map((v) => `<Cell><Data ss:Type="String">${xml(v)}</Data></Cell>`).join('');
-    const sheetRows = [
-      cellules([
-        'code_bien',
-        'libelle',
-        'type_plan',
-        'duree_mois',
-        'base_amortissable',
-        'cumul',
-        'vnc',
-        'exercice',
-      ]),
-      ...rows.map((r) =>
-        cellules([
-          r.code_bien,
-          r.libelle,
-          r.type_plan,
-          r.duree_mois,
-          r.base_amortissable,
-          r.cumul,
-          r.vnc,
-          String(exercice),
-        ]),
-      ),
-    ]
-      .map((r) => `<Row>${r}</Row>`)
-      .join('');
-    const contenu = `<?xml version="1.0"?>
-<?mso-application progid="Excel.Sheet"?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
- <Worksheet ss:Name="E02"><Table>${sheetRows}</Table></Worksheet>
-</Workbook>`;
-    return {
-      nomFichier: `E02-immobilisations-${exercice}-${plan.toLowerCase()}.xls`,
-      contenu,
-    };
-  }
-
-  async produireE02Pdf(
-    entiteId: string,
-    exercice: number,
-    plan = 'COMPTABLE',
-  ): Promise<{ nomFichier: string; contenu: Buffer }> {
-    const rows = await this.lignesE02(entiteId, exercice, plan);
-    const titre = `E02 Immobilisations ${exercice} — plan ${plan}`;
-    const lignesPdf = [
-      `BT /F1 14 Tf 40 800 Td (${echapperPdf(titre)}) Tj ET`,
-      `BT /F1 9 Tf 40 780 Td (${echapperPdf('code | libelle | base | cumul | VNC')}) Tj ET`,
-      ...rows.slice(0, 40).map((r, i) => {
-        const y = 760 - i * 16;
-        const ligne = `${r.code_bien} | ${r.libelle.slice(0, 28)} | ${r.base_amortissable} | ${r.cumul} | ${r.vnc}`;
-        return `BT /F1 8 Tf 40 ${y} Td (${echapperPdf(ligne)}) Tj ET`;
-      }),
-    ];
-    if (rows.length > 40) {
-      lignesPdf.push(
-        `BT /F1 8 Tf 40 100 Td (${echapperPdf(`… ${rows.length - 40} ligne(s) supplémentaires (export CSV/XLSX)`)}) Tj ET`,
+  ): Promise<{ organisation: string; logo: Awaited<ReturnType<typeof lireLogoEntite>> }> {
+    return this.base.avecEntites([entiteId], async (client) => {
+      const r = await client.query<{ raison_sociale: string }>(
+        `SELECT raison_sociale FROM referentiel.entite WHERE id = $1`,
+        [entiteId],
       );
-    }
-    const contenuStream = lignesPdf.join('\n');
-    const objets = [
-      '1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj\n',
-      '2 0 obj<< /Type /Pages /Kids [3 0 R] /Count 1 >>endobj\n',
-      '3 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources<< /Font<< /F1 5 0 R >> >> >>endobj\n',
-      `4 0 obj<< /Length ${Buffer.byteLength(contenuStream, 'utf8')} >>stream\n${contenuStream}\nendstream\nendobj\n`,
-      '5 0 obj<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>endobj\n',
-    ];
-    let corps = '%PDF-1.4\n';
-    const offsets = [0];
-    for (const objet of objets) {
-      offsets.push(Buffer.byteLength(corps, 'utf8'));
-      corps += objet;
-    }
-    const xref = Buffer.byteLength(corps, 'utf8');
-    corps += `xref\n0 ${objets.length + 1}\n0000000000 65535 f \n`;
-    for (let i = 1; i <= objets.length; i++) {
-      corps += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
-    }
-    corps += `trailer<< /Size ${objets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
-    return {
-      nomFichier: `E02-immobilisations-${exercice}-${plan.toLowerCase()}.pdf`,
-      contenu: Buffer.from(corps, 'utf8'),
-    };
+      return { organisation: r.rows[0]?.raison_sociale ?? '', logo: await lireLogoEntite(client, entiteId) };
+    });
   }
 
+  /**
+   * État demandé. CSV : données brutes pour les logiciels. Excel et PDF : mis en forme pour être lus
+   * (titres en français, dates et montants lisibles, logo et nom de l'organisation, totaux).
+   */
   async produire(
+    entiteId: string,
+    codeEtat: string,
+    format: string,
+    parametres: Record<string, string> = {},
+  ): Promise<{ nomFichier: string; contenu: string | Buffer; contentType: string }> {
+    return this.produireEtat(entiteId, codeEtat, format, parametres);
+  }
+
+  private async produireEtat(
     entiteId: string,
     codeEtat: string,
     format: string,
@@ -425,10 +365,6 @@ export class RapportsService {
         throw new ErreurMetier('REQUETE_INVALIDE', 'Paramètre exercice obligatoire.');
       }
       const plan = parametres['plan'] ?? 'COMPTABLE';
-      if (fmt === 'PDF') {
-        const fichier = await this.produireE02Pdf(entiteId, exercice, plan);
-        return { ...fichier, contentType: 'application/pdf' };
-      }
       csvFichier = await this.produireE02Csv(entiteId, exercice, plan);
     } else if (codeEtat === 'E03') {
       const bienId = parametres['bienId'];
@@ -485,23 +421,30 @@ export class RapportsService {
       throw new ErreurMetier('REQUETE_INVALIDE', `État ${codeEtat} non produit.`);
     }
     if (fmt === 'CSV') {
-      return { ...csvFichier, contentType: 'text/csv; charset=utf-8' };
-    }
-    if (fmt === 'XLSX') {
-      const xlsx = csvVersXlsx(csvFichier.contenu, codeEtat);
+      // BOM : Excel ouvre alors le CSV en UTF-8 (accents corrects).
       return {
-        nomFichier: csvFichier.nomFichier.replace(/\.csv$/i, '.xls'),
-        contenu: xlsx,
-        contentType: 'application/vnd.ms-excel',
+        ...csvFichier,
+        contenu: `\uFEFF${csvFichier.contenu}`,
+        contentType: 'text/csv; charset=utf-8',
       };
     }
-    if (fmt === 'PDF') {
-      const pdf = csvVersPdf(csvFichier.contenu, `${codeEtat} — ${def.libelle}`);
-      return {
-        nomFichier: csvFichier.nomFichier.replace(/\.csv$/i, '.pdf'),
-        contenu: pdf,
-        contentType: 'application/pdf',
+    if (fmt === 'XLSX' || fmt === 'PDF') {
+      const identite = await this.identiteOrganisation(entiteId);
+      const document: DocumentExport = {
+        titre: `${codeEtat} — ${def.libelle}`,
+        ...(precisionParametres(parametres) ? { sousTitre: precisionParametres(parametres) } : {}),
+        organisation: identite.organisation,
+        logo: identite.logo,
+        sections: [sectionDepuisCsv(csvFichier.contenu)],
       };
+      const base = csvFichier.nomFichier.replace(/\.csv$/i, '');
+      return fmt === 'XLSX'
+        ? {
+            nomFichier: `${base}.xlsx`,
+            contenu: classeurXlsx(document, codeEtat),
+            contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          }
+        : { nomFichier: `${base}.pdf`, contenu: await documentPdf(document), contentType: 'application/pdf' };
     }
     throw new ErreurMetier('REQUETE_INVALIDE', `Format ${fmt} non supporté.`);
   }
@@ -1354,96 +1297,24 @@ function csv(valeur: string): string {
   return valeur;
 }
 
-function xml(valeur: string): string {
-  return valeur
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
+const DATE_PARAM = /^(\d{4})-(\d{2})-(\d{2})$/;
+function dateParam(v: string): string {
+  const m = DATE_PARAM.exec(v);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : v;
 }
 
-function echapperPdf(texte: string): string {
-  return texte
-    .replaceAll('\\', '\\\\')
-    .replaceAll('(', '\\(')
-    .replaceAll(')', '\\)')
-    .replaceAll(/[^\x20-\x7E]/g, '?');
-}
-
-function csvVersXlsx(contenuCsv: string, feuille: string): string {
-  const lignes = contenuCsv
-    .replace(/^\uFEFF/, '')
-    .split(/\r?\n/)
-    .filter((l) => l.length > 0);
-  const cellules = (vals: string[]) =>
-    vals
-      .map(
-        (v) =>
-          `<Cell><Data ss:Type="String">${xml(v.replace(/^"|"$/g, '').replace(/""/g, '"'))}</Data></Cell>`,
-      )
-      .join('');
-  const sheetRows = lignes
-    .map((l) => {
-      const sep = l.includes(';') ? ';' : ',';
-      const parts: string[] = [];
-      let courant = '';
-      let guillemets = false;
-      for (let i = 0; i < l.length; i++) {
-        const c = l[i]!;
-        if (c === '"') {
-          if (guillemets && l[i + 1] === '"') {
-            courant += '"';
-            i++;
-          } else guillemets = !guillemets;
-        } else if (c === sep && !guillemets) {
-          parts.push(courant);
-          courant = '';
-        } else courant += c;
-      }
-      parts.push(courant);
-      return `<Row>${cellules(parts)}</Row>`;
-    })
-    .join('');
-  return `<?xml version="1.0"?>
-<?mso-application progid="Excel.Sheet"?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
- <Worksheet ss:Name="${xml(feuille.slice(0, 31))}"><Table>${sheetRows}</Table></Worksheet>
-</Workbook>`;
-}
-
-function csvVersPdf(contenuCsv: string, titre: string): Buffer {
-  const lignes = contenuCsv
-    .replace(/^\uFEFF/, '')
-    .split(/\r?\n/)
-    .filter((l) => l.length > 0)
-    .slice(0, 45);
-  const lignesPdf = [
-    `BT /F1 14 Tf 40 800 Td (${echapperPdf(titre)}) Tj ET`,
-    ...lignes.map((l, i) => {
-      const y = 770 - i * 14;
-      return `BT /F1 8 Tf 40 ${y} Td (${echapperPdf(l.slice(0, 110))}) Tj ET`;
-    }),
-  ];
-  const contenuStream = lignesPdf.join('\n');
-  const objets = [
-    '1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj\n',
-    '2 0 obj<< /Type /Pages /Kids [3 0 R] /Count 1 >>endobj\n',
-    '3 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources<< /Font<< /F1 5 0 R >> >> >>endobj\n',
-    `4 0 obj<< /Length ${Buffer.byteLength(contenuStream, 'utf8')} >>stream\n${contenuStream}\nendstream\nendobj\n`,
-    '5 0 obj<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>endobj\n',
-  ];
-  let corps = '%PDF-1.4\n';
-  const offsets = [0];
-  for (const objet of objets) {
-    offsets.push(Buffer.byteLength(corps, 'utf8'));
-    corps += objet;
-  }
-  const xref = Buffer.byteLength(corps, 'utf8');
-  corps += `xref\n0 ${objets.length + 1}\n0000000000 65535 f \n`;
-  for (let i = 1; i <= objets.length; i++) {
-    corps += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
-  }
-  corps += `trailer<< /Size ${objets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
-  return Buffer.from(corps, 'utf8');
+/** Rappel des paramètres de l'état, sous le titre (« Exercice 2026 · Plan comptable »). */
+function precisionParametres(p: Record<string, string>): string {
+  return [
+    p['exercice'] && `Exercice ${p['exercice']}`,
+    p['plan'] &&
+      `Plan ${p['plan'] === 'FISCAL' ? 'fiscal' : p['plan'] === 'COMPTABLE' ? 'comptable' : p['plan'].toLowerCase()}`,
+    p['du'] && p['au']
+      ? `Du ${dateParam(p['du'])} au ${dateParam(p['au'])}`
+      : p['du']
+        ? `Depuis le ${dateParam(p['du'])}`
+        : p['au'] && `Jusqu’au ${dateParam(p['au'])}`,
+  ]
+    .filter(Boolean)
+    .join('  ·  ');
 }

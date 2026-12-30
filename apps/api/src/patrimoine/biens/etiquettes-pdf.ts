@@ -6,6 +6,8 @@ import bwipjs from 'bwip-js';
 import { PDFDocument, StandardFonts, rgb, type PDFImage, type PDFPage } from 'pdf-lib';
 import QRCode from 'qrcode';
 
+import type { LogoOrganisation } from '../../socle/documents/logo-organisation.js';
+
 export type SymbologieEtiquette = 'CODE_128' | 'QR' | 'LES_DEUX';
 
 export type ModelePdfEtiquette = {
@@ -40,11 +42,12 @@ const MODELE_DEFAUT: ModelePdfEtiquette = {
 export async function pdfEtiquettesBiens(
   biens: readonly EtiquetteBien[],
   modele: ModelePdfEtiquette = MODELE_DEFAUT,
+  logoOrganisation: LogoOrganisation | null = null,
 ): Promise<Buffer> {
   const doc = await PDFDocument.create();
   const police = await doc.embedFont(StandardFonts.Helvetica);
   const policeGras = await doc.embedFont(StandardFonts.HelveticaBold);
-  const logo = await chargerLogo(doc);
+  const logo = await chargerLogo(doc, logoOrganisation);
 
   const carteW = Math.min(PAGE_W - MARGE * 2, Math.max(80, modele.largeurMm * MM_TO_PT));
   const carteH = Math.min(PAGE_H - MARGE * 2, Math.max(50, modele.hauteurMm * MM_TO_PT));
@@ -201,11 +204,28 @@ export async function pdfEtiquettesBiens(
   return Buffer.from(bytes);
 }
 
+/** Logo tenu dans un carré, sans déformation (un logo d'organisation est souvent rectangulaire). */
 function dessinerLogo(page: PDFPage, logo: PDFImage, x: number, y: number, size: number): void {
-  page.drawImage(logo, { x, y, width: size, height: size });
+  const echelle = Math.min(size / logo.width, size / logo.height);
+  const l = logo.width * echelle;
+  const h = logo.height * echelle;
+  page.drawImage(logo, { x: x + (size - l), y: y + (size - h) / 2, width: l, height: h });
 }
 
-async function chargerLogo(doc: PDFDocument): Promise<PDFImage | null> {
+/** Logo de l'organisation s'il est réglé, sinon celui de SIGP. */
+async function chargerLogo(
+  doc: PDFDocument,
+  organisation: LogoOrganisation | null,
+): Promise<PDFImage | null> {
+  if (organisation) {
+    try {
+      return organisation.typeMime === 'image/png'
+        ? await doc.embedPng(organisation.octets)
+        : await doc.embedJpg(organisation.octets);
+    } catch {
+      // logo illisible : on garde celui de SIGP
+    }
+  }
   const candidats = cheminsLogo();
   for (const chemin of candidats) {
     try {

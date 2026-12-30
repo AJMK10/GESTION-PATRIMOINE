@@ -60,7 +60,7 @@ export function ImprimerExporter({
   }
 
   return (
-    <Modal titre="Imprimer ou exporter" ouvert={ouvert} onFermer={onFermer}>
+    <Modal titre="Exporter" ouvert={ouvert} onFermer={onFermer}>
       {message && <p role="alert">{message}</p>}
       <ul className="exports-liste">
         {ETATS.map((e) => (

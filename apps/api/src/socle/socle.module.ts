@@ -19,6 +19,8 @@ import { ClesApiService } from './cles-api/cles-api.service.js';
 import { CircuitsService } from './circuits/circuits.service.js';
 import { DocumentsController } from './documents/documents.controller.js';
 import { DocumentsService } from './documents/documents.service.js';
+import { LogoOrganisationController } from './documents/logo-organisation.controller.js';
+import { LogoOrganisationService } from './documents/logo-organisation.js';
 import { IdentiteController } from './identite/identite.controller.js';
 import { IdentiteService } from './identite/identite.service.js';
 import { ImportsController } from './imports/imports.controller.js';
@@ -57,6 +59,7 @@ import { WorkflowService } from './workflow/workflow.service.js';
     IdentiteController,
     UtilisateursController,
     DocumentsController,
+    LogoOrganisationController,
     ModelesDocumentsController,
     DonneesPersonnellesController,
     NotificationsController,
@@ -91,6 +94,7 @@ import { WorkflowService } from './workflow/workflow.service.js';
     IdentiteService,
     UtilisateursService,
     DocumentsService,
+    LogoOrganisationService,
     NotificationsService,
     TachesService,
     CircuitsService,

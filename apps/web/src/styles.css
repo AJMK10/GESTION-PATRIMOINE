@@ -13653,3 +13653,99 @@ span.photo-agrandie-image {
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+
+/* Impression de la liste des biens */
+.impression-choix {
+  display: grid;
+  gap: 16px;
+}
+.impression-choix fieldset {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.impression-choix legend {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.impression-choix fieldset label,
+.impression-case {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.impression-champ {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+.impression-champ select {
+  max-width: 280px;
+  padding: 8px 10px;
+  border: 1px solid var(--sigp-border-soft, #cbd5e1);
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 400;
+  background: #fff;
+}
+.impression-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+/* Logo de l'organisation (Paramètres) */
+.reglage-logo-corps {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.reglage-logo-apercu {
+  width: 180px;
+  height: 96px;
+  display: grid;
+  place-items: center;
+  padding: 10px;
+  border: 1px solid var(--bordure, #e2e8f0);
+  border-radius: 12px;
+  background: #fff;
+}
+.reglage-logo-apercu img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.reglage-logo-apercu.vide {
+  border-style: dashed;
+  color: #94a3b8;
+  font-size: 0.9rem;
+}
+.reglage-logo-texte {
+  flex: 1;
+  min-width: 220px;
+}
+.reglage-logo-texte p {
+  margin: 0 0 10px;
+}
+.reglage-logo-texte small {
+  display: block;
+  margin-top: 8px;
+  color: #64748b;
+}
+.reglage-logo-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.reglage-logo-actions label.bouton {
+  cursor: pointer;
+}
+.reglage-logo-actions label.desactive {
+  opacity: 0.6;
+  pointer-events: none;
+}

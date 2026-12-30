@@ -125,7 +125,8 @@ Vos catégories
 Elles sont déjà prêtes : matériel informatique, mobilier, véhicules, climatiseurs… Chacune porte sa durée
 d’amortissement, c’est-à-dire le nombre d’années sur lesquelles le bien perd sa valeur. Faites vérifier ces
 durées par votre comptable dans Réglages → Catégories de biens.
-La page Réglages rassemble tout ce qui se configure.
+La page Réglages rassemble tout ce qui se configure. Un administrateur y ajoute aussi le logo de
+l’organisation : il s’imprime en tête des documents (liste des biens, PV, bons, états PDF, étiquettes).
 5 Enregistrer vos biens
 Deux façons de faire : un par un, ou tous ensemble depuis un fichier Excel.
 Un par un
@@ -147,7 +148,7 @@ Tous ensemble, depuis Excel
 format CSV (séparateur : point-virgule).
 Colonne Contenu Exemple
 libelle Nom du bien (obligatoire) Ordinateur portable HP
-code_categorie Code lu dans Réglages → Catégories (obligatoire) Voir votre liste
+code_categorie Nom ou code de la catégorie ; une catégorie inconnue est créée automatiquement Terrain
 code_localisation Code lu dans Réglages → Lieux L001
 date_acquisition Date d’achat, année-mois-jour 2025-03-10
 valeur_origine Valeur d’achat, sans espace 450000
@@ -156,10 +157,11 @@ ancien_code Votre ancien numéro, s’il existe PC-014
 Déposer.
 2 Cliquez sur Contrôler. Les lignes en erreur s’affichent avec la raison. Si besoin, corrigez le fichier et
 déposez-le de nouveau.
-3 Un administrateur, autre que la personne qui a déposé, clique sur Valider totaux.
+3 Cliquez sur Valider totaux. La personne qui a déposé le fichier peut valider elle-même.
 4 Cliquez sur Charger : les biens entrent dans le registre.
-Attention : l’import demande trois comptes actifs : la personne qui dépose, et deux administrateurs
-différents d’elle. Si vous êtes seul ou à deux, ajoutez les biens un par un.
+Les noms de colonnes de votre fichier sont reconnus automatiquement (Nom, Désignation, Catégorie,
+Lieu, Service, Date d’achat, Valeur…). Les catégories de votre fichier qui n’existent pas encore sont
+créées au chargement ; un espace sans aucune catégorie reçoit d’abord les catégories usuelles.
 6 Inviter votre équipe
 Vous pouvez travailler seul. Invitez des collègues pour partager le travail ou leur confier des
 biens.

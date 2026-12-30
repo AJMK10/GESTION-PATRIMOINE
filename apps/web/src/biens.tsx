@@ -29,8 +29,9 @@ import { RelevesUnites } from './releves-unites.js';
 import { LIBELLES_REGIME, libelleStatutBien } from './cycle-de-vie.js';
 import { ApercuDocument, type DocumentGenere } from './document-imprimable.js';
 import { EtiquetteVisuel } from './etiquette-visuel.js';
-import { BoutonIcone } from './icones.js';
+import { BoutonIcone, Icone } from './icones.js';
 import { ImprimerExporter } from './imprimer-exporter.js';
+import { ImprimerListeBiens } from './imprimer-liste-biens.js';
 import { AlerteFlash } from './flash.js';
 import { Modal } from './modal.js';
 import { DetteLocativeBien } from './dette-locative-bien.js';
@@ -59,6 +60,8 @@ function libelleLocal(l: Localisation): string {
 
 interface Proprietes {
   entiteId: string;
+  /** Raison sociale, en tête de la liste imprimée. */
+  organisation?: string;
   /** Filtres issus du tableau de bord (`statut`, `sansDetenteur`). */
   filtresInitiaux?: Record<string, string>;
   onNaviguer?: (vue: string, filtres?: Record<string, string>) => void;
@@ -153,6 +156,7 @@ export function Biens({
   peutSortir = false,
   peutProduireEtats = false,
   entiteId,
+  organisation = '',
   peutLireSubventions = false,
   peutGererSubventions = false,
   peutLireDetteLocative = false,
@@ -179,6 +183,7 @@ export function Biens({
 }: Proprietes) {
   const [page, setPage] = useState<PageBienResume | null>(null);
   const [exportOuvert, setExportOuvert] = useState(false);
+  const [impressionOuverte, setImpressionOuverte] = useState(false);
   const [q, setQ] = useState('');
   const [statut, setStatut] = useState(filtresInitiaux?.statut ?? '');
   const [sansDetenteur, setSansDetenteur] = useState(
@@ -1181,6 +1186,16 @@ export function Biens({
               Carte
             </button>
           )}
+          {!selection && (
+            <button
+              type="button"
+              className="bouton bouton-secondaire"
+              onClick={() => setImpressionOuverte(true)}
+            >
+              <Icone nom="imprimer" />
+              Imprimer la liste
+            </button>
+          )}
           {!selection && peutExporter && !peutProduireEtats && (
             <button type="button" className="bouton bouton-secondaire" onClick={() => void exporterCsv()}>
               Export CSV
@@ -1189,7 +1204,7 @@ export function Biens({
           {!selection && peutProduireEtats && (
             <button type="button" className="bouton bouton-secondaire" onClick={() => setExportOuvert(true)}>
               <Picto vue="rapports" />
-              Imprimer / Exporter
+              Exporter
             </button>
           )}
           {!selection && peutAjouter && (
@@ -1215,6 +1230,13 @@ export function Biens({
         </div>
       </div>
       <AlerteFlash message={message} />
+      <ImprimerListeBiens
+        entiteId={entiteId}
+        organisation={organisation}
+        ouvert={impressionOuverte}
+        onFermer={() => setImpressionOuverte(false)}
+        recherche={{ q, statut, sansDetenteur }}
+      />
       <ImprimerExporter
         entiteId={entiteId}
         ouvert={exportOuvert}
