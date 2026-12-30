@@ -4137,6 +4137,34 @@ paths:
         '401': { $ref: "#/components/responses/NonAuthentifie" }
         '403': { $ref: "#/components/responses/Interdit" }
         '429': { $ref: "#/components/responses/TropDeRequetes" }
+  /api/v1/biens/etats:
+    get:
+      tags: [patrimoine]
+      operationId: lireEtatsEquipements
+      summary: État des équipements (bon, moyen, mauvais…) et liste des biens par état
+      description: >-
+        État physique de chaque bien en service, tel que noté au dernier comptage d'inventaire (ou sur
+        la fiche). Les biens sortis et réformés ne sont pas comptés. Permission : `bien:lire`.
+      x-lot: L2
+      x-permission: bien:lire
+      parameters:
+        - $ref: "#/components/parameters/XEntiteId"
+        - $ref: "#/components/parameters/XCorrelationId"
+        - { name: etat, in: query, schema: { type: string }, description: "Code ETAT_PHYSIQUE, ou NON_RENSEIGNE" }
+        - { name: categorieId, in: query, schema: { type: string, format: uuid } }
+        - { name: localisationId, in: query, schema: { type: string, format: uuid } }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: taille, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200':
+          description: Résumé et page de biens
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EtatsEquipements" }
+        '401': { $ref: "#/components/responses/NonAuthentifie" }
+        '403': { $ref: "#/components/responses/Interdit" }
+        '429': { $ref: "#/components/responses/TropDeRequetes" }
   /api/v1/biens/par-etiquette/{identifiantEtiquette}:
     get:
       tags: [patrimoine]
@@ -22622,6 +22650,21 @@ components:
                   - string
                   - "null"
                 format: date-time
+        horsFichier:
+          type: integer
+        totalRecus:
+          type: integer
+        parMethode:
+          type: object
+          description: >-
+            Biens attendus comptés, par façon de compter (chaque bien une seule fois : son dernier scan,
+            sinon l'agent SIGP).
+          required: [telephone, ordinateur, agentSigp, ordinateursSuivis]
+          properties:
+            telephone: { type: integer, description: Scannés avec l'application mobile }
+            ordinateur: { type: integer, description: "Comptés depuis SIGP sur un ordinateur (douchette ou clavier)" }
+            agentSigp: { type: integer, description: "Vus en marche par l'agent SIGP, sans scan" }
+            ordinateursSuivis: { type: integer, description: Biens attendus reliés à un ordinateur qui a l'agent SIGP }
     AvisCommission:
       type: string
       enum: [REFORMER, REPARER, REAFFECTER]
@@ -22693,6 +22736,46 @@ components:
           type: array
           description: Biens montres a leur propre position GPS (relevee a l'inventaire, dans leur lieu actuel).
           items: { $ref: "#/components/schemas/BienPositionne" }
+    EtatsEquipements:
+      type: object
+      required: [resume, donnees, page, taille, total]
+      properties:
+        resume:
+          type: array
+          description: Nombre de biens par état (avec les filtres de catégorie, lieu et recherche).
+          items:
+            type: object
+            required: [code, libelle, nombre]
+            properties:
+              code: { type: string, description: "Code ETAT_PHYSIQUE, ou NON_RENSEIGNE" }
+              libelle: { type: string }
+              nombre: { type: integer }
+        donnees:
+          type: array
+          items: { $ref: "#/components/schemas/EtatEquipement" }
+        page: { type: integer }
+        taille: { type: integer }
+        total: { type: integer }
+    EtatEquipement:
+      type: object
+      required: [bienId, codeBien, libelle, etatCode, etatLibelle]
+      properties:
+        bienId: { type: string, format: uuid }
+        codeBien: { type: string }
+        libelle: { type: string }
+        statut: { type: string }
+        categorieLibelle: { type: [string, "null"] }
+        localisationLibelle: { type: [string, "null"] }
+        detenteurLibelle: { type: [string, "null"] }
+        etatCode: { type: string, description: "Code ETAT_PHYSIQUE, ou NON_RENSEIGNE" }
+        etatLibelle: { type: string }
+        noteLe: { type: [string, "null"], format: date-time, description: Date du dernier comptage qui a noté l'état }
+        campagneCode: { type: [string, "null"] }
+        campagneLibelle: { type: [string, "null"] }
+        moyen:
+          type: [string, "null"]
+          enum: [TELEPHONE, ORDINATEUR, null]
+          description: Façon dont l'état a été noté au comptage
     PositionGpsBien:
       type: object
       description: Position GPS propre au bien, relevee au scan d'inventaire.
@@ -23928,6 +24011,11 @@ components:
           items:
             type: string
             format: uuid
+        moyen:
+          type: string
+          enum: [TELEPHONE, ORDINATEUR]
+          readOnly: true
+          description: "Façon de compter : application mobile ou SIGP sur un ordinateur (douchette, clavier)"
         statutTraitement:
           type: string
           enum: [ACCEPTE, EN_CONFLIT, ARBITRE, ECARTE]

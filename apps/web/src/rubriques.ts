@@ -4,7 +4,7 @@
  */
 
 export type Entree =
-  'tableau' | 'portail' | 'biens' | 'campagnes' | 'comptabilite' | 'mouvements' | 'parametres';
+  'tableau' | 'portail' | 'biens' | 'campagnes' | 'etats' | 'comptabilite' | 'mouvements' | 'parametres';
 
 export interface GroupePages {
   titre: string;
@@ -258,6 +258,7 @@ const ENTREES: readonly string[] = [
   'tableau',
   'biens',
   'campagnes',
+  'etats',
   'comptabilite',
   'mouvements',
   'parametres',

@@ -18,6 +18,8 @@ export type ConstatLocal = {
   bienId?: string;
   identifiantEtiquetteScanne?: string;
   observation?: string;
+  /** État physique noté au comptage (code ETAT_PHYSIQUE : NEUF, BON, MOYEN, MAUVAIS, HORS_SERVICE). */
+  etatPhysique?: string;
   horodatage: string;
   numeroComptage: number;
   /** Position GPS du téléphone au moment du scan (absente si refusée ou introuvable). */
@@ -173,6 +175,11 @@ export async function joindrePhoto(id: string, photo: { photo: string; miniature
           photoEtat: undefined,
         },
   );
+}
+
+/** Change l'état noté d'un constat pas encore envoyé. */
+export async function noterEtat(id: string, etatPhysique: string): Promise<void> {
+  await modifierConstat(id, (c) => (c.sync === 'sent' ? c : { ...c, etatPhysique }));
 }
 
 /** Retire la photo d'un constat pas encore envoyé. */

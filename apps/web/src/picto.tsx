@@ -7,6 +7,7 @@ const FAMILLES: Record<Exclude<Teinte, 'bleu'>, string[]> = {
   // Inventaire, lieux et étiquettes.
   sarcelle: [
     'campagnes',
+    'etats',
     'etiquetage',
     'mobile',
     'codification',

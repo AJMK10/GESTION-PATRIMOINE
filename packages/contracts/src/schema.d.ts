@@ -1363,6 +1363,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/biens/etats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * État des équipements (bon, moyen, mauvais…) et liste des biens par état
+         * @description État physique de chaque bien en service, tel que noté au dernier comptage d'inventaire (ou sur la fiche). Les biens sortis et réformés ne sont pas comptés. Permission : `bien:lire`.
+         */
+        get: operations["lireEtatsEquipements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/biens/par-etiquette/{identifiantEtiquette}": {
         parameters: {
             query?: never;
@@ -8978,6 +8998,19 @@ export interface components {
                 /** Format: date-time */
                 dernierLotRecuLe?: string | null;
             }[];
+            horsFichier?: number;
+            totalRecus?: number;
+            /** @description Biens attendus comptés, par façon de compter (chaque bien une seule fois : son dernier scan, sinon l'agent SIGP). */
+            parMethode?: {
+                /** @description Scannés avec l'application mobile */
+                telephone: number;
+                /** @description Comptés depuis SIGP sur un ordinateur (douchette ou clavier) */
+                ordinateur: number;
+                /** @description Vus en marche par l'agent SIGP, sans scan */
+                agentSigp: number;
+                /** @description Biens attendus reliés à un ordinateur qui a l'agent SIGP */
+                ordinateursSuivis: number;
+            };
         };
         /** @enum {string} */
         AvisCommission: "REFORMER" | "REPARER" | "REAFFECTER";
@@ -9031,6 +9064,44 @@ export interface components {
             pays?: string;
             /** @description Biens montres a leur propre position GPS (relevee a l'inventaire, dans leur lieu actuel). */
             biensPositionnes?: components["schemas"]["BienPositionne"][];
+        };
+        EtatsEquipements: {
+            /** @description Nombre de biens par état (avec les filtres de catégorie, lieu et recherche). */
+            resume: {
+                /** @description Code ETAT_PHYSIQUE, ou NON_RENSEIGNE */
+                code: string;
+                libelle: string;
+                nombre: number;
+            }[];
+            donnees: components["schemas"]["EtatEquipement"][];
+            page: number;
+            taille: number;
+            total: number;
+        };
+        EtatEquipement: {
+            /** Format: uuid */
+            bienId: string;
+            codeBien: string;
+            libelle: string;
+            statut?: string;
+            categorieLibelle?: string | null;
+            localisationLibelle?: string | null;
+            detenteurLibelle?: string | null;
+            /** @description Code ETAT_PHYSIQUE, ou NON_RENSEIGNE */
+            etatCode: string;
+            etatLibelle: string;
+            /**
+             * Format: date-time
+             * @description Date du dernier comptage qui a noté l'état
+             */
+            noteLe?: string | null;
+            campagneCode?: string | null;
+            campagneLibelle?: string | null;
+            /**
+             * @description Façon dont l'état a été noté au comptage
+             * @enum {string|null}
+             */
+            moyen?: "TELEPHONE" | "ORDINATEUR" | null;
         };
         /** @description Position GPS propre au bien, relevee au scan d'inventaire. */
         PositionGpsBien: {
@@ -9684,6 +9755,11 @@ export interface components {
             /** Format: uuid */
             agentId: string;
             photoIds?: string[];
+            /**
+             * @description Façon de compter : application mobile ou SIGP sur un ordinateur (douchette, clavier)
+             * @enum {string}
+             */
+            readonly moyen?: "TELEPHONE" | "ORDINATEUR";
             /** @enum {string} */
             readonly statutTraitement?: "ACCEPTE" | "EN_CONFLIT" | "ARBITRE" | "ECARTE";
         };
@@ -19193,6 +19269,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CarteBiens"];
+                };
+            };
+            401: components["responses"]["NonAuthentifie"];
+            403: components["responses"]["Interdit"];
+            429: components["responses"]["TropDeRequetes"];
+        };
+    };
+    lireEtatsEquipements: {
+        parameters: {
+            query?: {
+                /** @description Code ETAT_PHYSIQUE, ou NON_RENSEIGNE */
+                etat?: string;
+                categorieId?: string;
+                localisationId?: string;
+                q?: string;
+                page?: number;
+                taille?: number;
+            };
+            header: {
+                /** @description Entité de travail, transmise explicitement à chaque requête (US-007). Jamais déduite de la session ; hors périmètre → 403 ENTITE_DE_TRAVAIL_NON_AUTORISEE. */
+                "X-Entite-Id": components["parameters"]["XEntiteId"];
+                /** @description Identifiant de corrélation fourni par le client ; généré sinon et renvoyé */
+                "X-Correlation-Id"?: components["parameters"]["XCorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Résumé et page de biens */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EtatsEquipements"];
                 };
             };
             401: components["responses"]["NonAuthentifie"];

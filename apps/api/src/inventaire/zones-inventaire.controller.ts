@@ -117,6 +117,10 @@ function lot(corps: unknown): LotSynchronisation {
           ? { identifiantEtiquetteScanne: c['identifiantEtiquetteScanne'] }
           : {}),
         ...(typeof c['observation'] === 'string' ? { observation: c['observation'] } : {}),
+        ...(typeof c['etatPhysique'] === 'string' &&
+        /^[A-Z0-9_]{1,60}$/.test(c['etatPhysique'].trim().toUpperCase())
+          ? { etatPhysique: c['etatPhysique'].trim().toUpperCase() }
+          : {}),
         ...(Array.isArray(c['photoIds']) ? { photoIds: photosAnnoncees(c['photoIds']) } : {}),
         ...positionRelevee(c),
       };

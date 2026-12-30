@@ -19,6 +19,8 @@ import { BoutonIcone, dateEffetAujourdhui } from './icones.js';
 import { Modal } from './modal.js';
 import { MiniaturePhoto } from './photos-bien.js';
 import { ZonesCampagne } from './zones-campagne.js';
+import { ETAT_PAR_DEFAUT, ETATS_PHYSIQUES, classeEtat, libelleEtat } from './etats-physiques.js';
+import { Trait } from './trait.js';
 import { AlerteFlash } from './flash.js';
 import { useActualisation } from './use-actualisation.js';
 
@@ -86,6 +88,8 @@ type SessionScan = {
   zones: ZoneInventaire[];
   zoneId: string;
   codeScanne: string;
+  /** État noté pour le prochain bien compté (revient à « Bon » après chaque bien). */
+  etat: string;
   envoi: boolean;
   chargementPaquet: boolean;
   biensAttendus: BienAttendu[];
@@ -131,6 +135,12 @@ export function Campagnes({
     pourcentage: number;
     horsFichier: number;
     totalRecus: number;
+    parMethode: {
+      telephone: number;
+      ordinateur: number;
+      agentSigp: number;
+      ordinateursSuivis: number;
+    } | null;
     parZone: {
       code?: string;
       libelle?: string;
@@ -146,6 +156,8 @@ export function Campagnes({
       lie: boolean;
       horodatage: string;
       photoIds: string[];
+      etat: string | null;
+      moyen: 'TELEPHONE' | 'ORDINATEUR';
     }[];
   } | null>(null);
   /** Photo prise pendant le comptage, affichée en grand. */
@@ -381,6 +393,7 @@ export function Campagnes({
         zones,
         zoneId,
         codeScanne: '',
+        etat: ETAT_PAR_DEFAUT,
         envoi: false,
         chargementPaquet: true,
         biensAttendus: [],
@@ -487,6 +500,7 @@ export function Campagnes({
                 numeroComptage: 1,
                 horodatage: new Date().toISOString(),
                 identifiantEtiquetteScanne: code,
+                etatPhysique: scan.etat,
                 ...(bienChoisi ? { bienId: bienChoisi.bienId } : {}),
               },
             ],
@@ -511,6 +525,7 @@ export function Campagnes({
               ...s,
               envoi: false,
               codeScanne: '',
+              etat: ETAT_PAR_DEFAUT,
               dernier: accuse,
               zones,
               biensAttendus: biens,
@@ -631,6 +646,7 @@ export function Campagnes({
       pourcentage: 0,
       horsFichier: 0,
       totalRecus: 0,
+      parMethode: null,
       parZone: [],
       constats: [],
     });
@@ -642,6 +658,12 @@ export function Campagnes({
           pourcentage?: number;
           horsFichier?: number;
           totalRecus?: number;
+          parMethode?: {
+            telephone: number;
+            ordinateur: number;
+            agentSigp: number;
+            ordinateursSuivis: number;
+          };
           parZone: {
             code?: string;
             libelle?: string;
@@ -659,6 +681,8 @@ export function Campagnes({
             bienId?: string | null;
             horodatage: string;
             photoIds?: string[];
+            etatPhysique?: string;
+            moyen?: 'TELEPHONE' | 'ORDINATEUR';
           }[];
           total?: number;
         }>(`/api/v1/campagnes-inventaire/${c.id}/constats?taille=100`, { entiteId }),
@@ -671,6 +695,7 @@ export function Campagnes({
         pourcentage: a.pourcentage ?? 0,
         horsFichier: a.horsFichier ?? 0,
         totalRecus: a.totalRecus ?? pageConstats.total ?? 0,
+        parMethode: a.parMethode ?? null,
         parZone: a.parZone ?? [],
         constats: (pageConstats.donnees ?? []).map((x) => ({
           id: x.id,
@@ -680,6 +705,8 @@ export function Campagnes({
           lie: Boolean(x.bienId),
           horodatage: x.horodatage,
           photoIds: x.photoIds ?? [],
+          etat: x.etatPhysique ?? null,
+          moyen: x.moyen ?? 'TELEPHONE',
         })),
       });
     } catch (erreur: unknown) {
@@ -1344,8 +1371,8 @@ export function Campagnes({
         {scan && (
           <div className="avancement-panel">
             <p className="aide">
-              Scannez l’étiquette de chaque bien (ou tapez son code puis Entrée). Vous pouvez aussi toucher un
-              bien de la liste.
+              Scannez l’étiquette de chaque bien avec une douchette (ou tapez son code puis Entrée). Vous
+              pouvez aussi cliquer sur un bien de la liste. Changez l’état avant de compter un bien abîmé.
             </p>
             {!scan.chargementPaquet && scan.biensAttendus.length > 0 && (
               <div className="inventaire-progres" aria-label="Progression du lieu">
@@ -1392,6 +1419,21 @@ export function Campagnes({
                   }}
                 />
               </label>
+              <fieldset className="etat-choix">
+                <legend>État du bien</legend>
+                {ETATS_PHYSIQUES.map((e) => (
+                  <button
+                    key={e.code}
+                    type="button"
+                    className={`etat-puce etat-${e.ton}${scan.etat === e.code ? ' actif' : ''}`}
+                    aria-pressed={scan.etat === e.code}
+                    onClick={() => setScan((s) => (s ? { ...s, etat: e.code } : s))}
+                  >
+                    {e.libelle}
+                  </button>
+                ))}
+                <span className="aide">Revient à « Bon » après chaque bien.</span>
+              </fieldset>
               <div className="actions-ligne" style={{ gap: '0.75rem', marginTop: '0.75rem' }}>
                 <button
                   type="button"
@@ -1534,11 +1576,48 @@ export function Campagnes({
                 <strong>{avancement.totalRecus}</strong>
               </li>
             </ul>
+            {avancement.parMethode && (
+              <>
+                <h3 className="avancement-zones-titre">Comment les biens ont été comptés</h3>
+                <ul className="facons-compter">
+                  <li>
+                    <Trait nom="smartphone" />
+                    <span>
+                      <span className="facon-titre">
+                        <strong>{avancement.parMethode.telephone}</strong> avec le téléphone
+                      </span>
+                      <small>Application SIGP : scan de l’étiquette, même sans réseau</small>
+                    </span>
+                  </li>
+                  <li>
+                    <Trait nom="scan-barcode" />
+                    <span>
+                      <span className="facon-titre">
+                        <strong>{avancement.parMethode.ordinateur}</strong> sur ordinateur
+                      </span>
+                      <small>Bouton « Scanner » : douchette ou code tapé au clavier</small>
+                    </span>
+                  </li>
+                  <li>
+                    <Trait nom="monitor" />
+                    <span>
+                      <span className="facon-titre">
+                        <strong>{avancement.parMethode.agentSigp}</strong> par l’Agent SIGP
+                      </span>
+                      <small>
+                        {avancement.parMethode.ordinateursSuivis > 0
+                          ? `Ordinateurs allumés reconnus tout seuls (${avancement.parMethode.ordinateursSuivis} suivi${avancement.parMethode.ordinateursSuivis > 1 ? 's' : ''} dans cet inventaire)`
+                          : 'Aucun bien de cet inventaire n’est relié à un ordinateur qui a l’Agent SIGP'}
+                      </small>
+                    </span>
+                  </li>
+                </ul>
+              </>
+            )}
             <p className="aide">
-              La jauge compte les biens <strong>reconnus</strong> (Présent). Un « hors fichier » est soit
-              rattaché automatiquement s’il existe déjà au patrimoine, soit crée une{' '}
-              <strong>fiche provisoire</strong> à régulariser après le rapprochement manuel (écart
-              Excédentaire).
+              La jauge compte les biens <strong>reconnus</strong>, quelle que soit la façon de compter. Un «
+              hors fichier » est soit rattaché automatiquement s’il existe déjà au patrimoine, soit crée une{' '}
+              <strong>fiche provisoire</strong> à régulariser après le rapprochement (écart excédentaire).
             </p>
 
             <h3 className="avancement-zones-titre">Par zone</h3>
@@ -1566,7 +1645,7 @@ export function Campagnes({
               </ul>
             )}
 
-            <h3 className="avancement-zones-titre">Éléments reçus du mobile</h3>
+            <h3 className="avancement-zones-titre">Derniers biens scannés</h3>
             {avancement.constats.length === 0 ? (
               <p className="etat">Aucun constat reçu pour cette campagne.</p>
             ) : (
@@ -1578,6 +1657,8 @@ export function Campagnes({
                       <th>Code scanné</th>
                       <th>Zone</th>
                       <th>Statut</th>
+                      <th>État</th>
+                      <th>Compté avec</th>
                       <th>Horodatage</th>
                     </tr>
                   </thead>
@@ -1610,6 +1691,14 @@ export function Campagnes({
                             {x.observation ?? (x.lie ? 'Présent' : 'Hors fichier')}
                           </span>
                         </td>
+                        <td>
+                          {x.etat ? (
+                            <span className={`badge ${classeEtat(x.etat)}`}>{libelleEtat(x.etat)}</span>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td>{x.moyen === 'ORDINATEUR' ? 'Ordinateur' : 'Téléphone'}</td>
                         <td>{x.horodatage.slice(0, 19).replace('T', ' ')}</td>
                       </tr>
                     ))}

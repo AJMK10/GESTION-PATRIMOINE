@@ -13823,3 +13823,200 @@ button.sidebar-editeur:focus-visible {
     gap: 0.1rem;
   }
 }
+
+/* ---------- Comptage : état du bien et façons de compter ---------- */
+.etat-choix {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.etat-choix legend {
+  width: 100%;
+  margin-bottom: 0.35rem;
+  color: var(--sigp-heading);
+  font-weight: 600;
+}
+
+.etat-choix .aide {
+  margin: 0 0 0 0.25rem;
+  font-size: 0.82rem;
+}
+
+.etat-puce {
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--sigp-border);
+  border-radius: 999px;
+  background: var(--sigp-card);
+  color: var(--sigp-text);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.etat-puce:hover {
+  border-color: var(--sigp-primary);
+}
+
+.etat-puce:focus-visible {
+  outline: 2px solid var(--sigp-ring);
+  outline-offset: 2px;
+}
+
+.etat-puce.actif.etat-succes {
+  border-color: #15803d;
+  background: rgb(22 163 74 / 12%);
+  color: #15803d;
+  font-weight: 600;
+}
+
+.etat-puce.actif.etat-attente {
+  border-color: #b45309;
+  background: rgb(217 119 6 / 14%);
+  color: #b45309;
+  font-weight: 600;
+}
+
+.etat-puce.actif.etat-erreur {
+  border-color: var(--sigp-danger);
+  background: rgb(220 38 38 / 12%);
+  color: var(--sigp-danger);
+  font-weight: 600;
+}
+
+.facons-compter {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.6rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.facons-compter li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.75rem;
+  border: 1px solid var(--sigp-border-soft);
+  border-radius: var(--sigp-radius-sm);
+  background: var(--sigp-card);
+}
+
+.facons-compter li > svg {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin-top: 0.1rem;
+  color: var(--sigp-primary);
+}
+
+.facons-compter li > span {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  color: var(--sigp-text);
+}
+
+.facons-compter .facon-titre {
+  color: var(--sigp-text);
+  font-size: 0.92rem;
+}
+
+.facons-compter strong {
+  margin-right: 0.25rem;
+  color: var(--sigp-heading);
+  font-size: 1.15rem;
+}
+
+.facons-compter small {
+  color: var(--sigp-muted);
+  font-size: 0.8rem;
+}
+
+/* ---------- Page « État des équipements » ---------- */
+.etats-tuiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 0.75rem;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.etats-tuiles button {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--sigp-border-soft);
+  border-left: 4px solid var(--sigp-border);
+  border-radius: var(--sigp-radius-sm);
+  background: var(--sigp-card);
+  box-shadow: var(--sigp-shadow);
+  color: var(--sigp-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.etats-tuiles button:hover {
+  border-color: var(--sigp-primary);
+}
+
+.etats-tuiles button:focus-visible {
+  outline: 2px solid var(--sigp-ring);
+  outline-offset: 2px;
+}
+
+.etats-tuiles button.actif {
+  border-color: var(--sigp-primary);
+  background: rgb(37 99 235 / 6%);
+}
+
+.etats-tuiles .ton-succes {
+  border-left-color: #16a34a;
+}
+
+.etats-tuiles .ton-attente {
+  border-left-color: #d97706;
+}
+
+.etats-tuiles .ton-erreur {
+  border-left-color: var(--sigp-danger);
+}
+
+.etats-tuiles strong {
+  color: var(--sigp-heading);
+  font-size: 1.6rem;
+  line-height: 1.1;
+}
+
+.etats-tuiles span {
+  color: var(--sigp-muted);
+  font-size: 0.88rem;
+}
+
+.etats-filtres {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.etats-filtres label {
+  display: flex;
+  min-width: 200px;
+  flex: 1 1 200px;
+  flex-direction: column;
+  gap: 0.25rem;
+  color: var(--sigp-muted);
+  font-size: 0.85rem;
+}

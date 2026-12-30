@@ -36,6 +36,9 @@ import { codeDepuisScan } from '../maintenance/lien-signalement.js';
 /** Au-delà, une position GPS ne situe plus le bien (intérieur d'un bâtiment, réseau seul). */
 export const PRECISION_MAX_POSITION_M = 100;
 
+/** Terminal des comptages faits depuis SIGP sur un ordinateur (clavier ou douchette). */
+const TERMINAL_WEB = 'SIGP-WEB';
+
 /** Campagnes d'inventaire (US-070 T1). */
 @Injectable()
 export class CampagnesService {
@@ -1191,14 +1194,18 @@ export class CampagnesService {
         recu_le: Date | null;
         inventoriste_id: string;
         photo_ids: string[] | null;
+        etat_code: string | null;
+        terminal_id: string;
       }>(
         `SELECT c.id, c.zone_id, z.code AS zone_code, c.localisation_id, c.numero_passage,
                 c.bien_id, c.code_scanne, c.observation, c.horodatage_constat, c.recu_le, c.inventoriste_id,
+                ep.code AS etat_code, c.terminal_id,
                 -- Seules les photos déjà arrivées (le téléphone les envoie juste après le constat).
                 ARRAY(SELECT d.id FROM document.document d
                       WHERE d.id = ANY (c.photos) AND d.supprime_le IS NULL) AS photo_ids
          FROM inventaire.constat c
          LEFT JOIN inventaire.zone z ON z.id = c.zone_id
+         LEFT JOIN referentiel.valeur_referentiel ep ON ep.id = c.etat_physique_id
          WHERE ${where}
          ORDER BY c.horodatage_constat DESC
          LIMIT $${vals.length - 1} OFFSET $${vals.length}`,
@@ -1218,6 +1225,8 @@ export class CampagnesService {
           ...(r.recu_le ? { recuLe: r.recu_le.toISOString() } : {}),
           agentId: r.inventoriste_id,
           photoIds: r.photo_ids ?? [],
+          ...(r.etat_code ? { etatPhysique: r.etat_code } : {}),
+          moyen: r.terminal_id === TERMINAL_WEB ? ('ORDINATEUR' as const) : ('TELEPHONE' as const),
           statutTraitement: 'ACCEPTE' as const,
         })),
         page,
@@ -1246,9 +1255,23 @@ export class CampagnesService {
                      SELECT localisation_id FROM inventaire.zone_localisation WHERE zone_id = z.id
                    )
                  )) AS attendus,
-                (SELECT count(DISTINCT c.bien_id)::text FROM inventaire.constat c
-                 WHERE c.campagne_id = z.campagne_id AND c.zone_id = z.id
-                   AND c.bien_id IS NOT NULL AND NOT c.est_annulation) AS constates,
+                -- Comptés : scannés dans la zone (téléphone ou ordinateur), plus les biens attendus
+                -- dans la zone vus en marche par l'agent SIGP et jamais scannés dans la campagne.
+                (SELECT count(*)::text FROM (
+                   SELECT c.bien_id FROM inventaire.constat c
+                   WHERE c.campagne_id = z.campagne_id AND c.zone_id = z.id
+                     AND c.bien_id IS NOT NULL AND NOT c.est_annulation
+                   UNION
+                   SELECT p.bien_id FROM supervision.presence_campagne p
+                   JOIN inventaire.instantane_theorique i
+                     ON i.campagne_id = p.campagne_id AND i.bien_id = p.bien_id
+                   WHERE p.campagne_id = z.campagne_id
+                     AND (i.zone_id = z.id OR i.localisation_id IN (
+                       SELECT localisation_id FROM inventaire.zone_localisation WHERE zone_id = z.id))
+                     AND NOT EXISTS (
+                       SELECT 1 FROM inventaire.constat c3
+                       WHERE c3.campagne_id = p.campagne_id AND c3.bien_id = p.bien_id AND NOT c3.est_annulation)
+                 ) x) AS constates,
                 (SELECT max(l.recu_le) FROM inventaire.lot_synchronisation l
                  WHERE l.campagne_id = z.campagne_id
                    AND EXISTS (
@@ -1290,6 +1313,32 @@ export class CampagnesService {
          WHERE campagne_id = $1 AND NOT est_annulation`,
         [campagneId],
       );
+      // Façon dont chaque bien a été compté : son dernier scan (téléphone ou ordinateur), sinon
+      // l'agent SIGP. Un bien n'est compté qu'une fois.
+      const methodes = await client.query<{
+        telephone: string;
+        ordinateur: string;
+        agent: string;
+        suivis: string;
+      }>(
+        `WITH derniers AS (
+           SELECT DISTINCT ON (c.bien_id) c.bien_id, c.terminal_id
+           FROM inventaire.constat c
+           WHERE c.campagne_id = $1 AND c.bien_id IS NOT NULL AND NOT c.est_annulation
+           ORDER BY c.bien_id, c.horodatage_constat DESC
+         )
+         SELECT
+           (SELECT count(*) FROM derniers WHERE terminal_id <> $2)::text AS telephone,
+           (SELECT count(*) FROM derniers WHERE terminal_id = $2)::text AS ordinateur,
+           (SELECT count(*) FROM supervision.presence_campagne p
+              JOIN inventaire.instantane_theorique i ON i.campagne_id = p.campagne_id AND i.bien_id = p.bien_id
+              WHERE p.campagne_id = $1 AND NOT EXISTS (SELECT 1 FROM derniers d WHERE d.bien_id = p.bien_id))::text AS agent,
+           (SELECT count(DISTINCT po.bien_id) FROM supervision.poste po
+              JOIN inventaire.instantane_theorique i ON i.campagne_id = $1 AND i.bien_id = po.bien_id
+              WHERE po.revoque_le IS NULL)::text AS suivis`,
+        [campagneId, TERMINAL_WEB],
+      );
+      const m = methodes.rows[0];
       return {
         campagneId,
         calculeLe: new Date().toISOString(),
@@ -1303,6 +1352,12 @@ export class CampagnesService {
           horsFichier: Number(horsFichier.rows[0]?.n ?? 0),
           totalRecus: Number(totalRecus.rows[0]?.n ?? 0),
         } as object),
+        parMethode: {
+          telephone: Number(m?.telephone ?? 0),
+          ordinateur: Number(m?.ordinateur ?? 0),
+          agentSigp: Number(m?.agent ?? 0),
+          ordinateursSuivis: Number(m?.suivis ?? 0),
+        },
       } as AvancementCampagne;
     });
   }
@@ -1438,6 +1493,32 @@ export class CampagnesService {
     );
   }
 
+  /**
+   * L'état noté au comptage devient l'état du bien (fiche, liste, page « État des équipements »),
+   * sauf si un comptage plus récent a déjà noté un autre état. Un bien sorti reste en lecture seule.
+   */
+  private async retenirEtat(
+    client: PoolClient,
+    entiteId: string,
+    utilisateurId: string,
+    bienId: string,
+    etatId: string,
+    horodatage: string,
+  ): Promise<void> {
+    await client.query(
+      `UPDATE patrimoine.bien b
+       SET etat_physique_id = $3, modifie_le = now(), modifie_par = $4, version = b.version + 1
+       WHERE b.entite_id = $1 AND b.id = $2 AND b.statut <> 'SORTI'
+         AND b.etat_physique_id IS DISTINCT FROM $3
+         AND NOT EXISTS (
+           SELECT 1 FROM inventaire.constat c
+           WHERE c.bien_id = $2 AND c.etat_physique_id IS NOT NULL AND NOT c.est_annulation
+             AND c.horodatage_constat > $5::timestamptz
+         )`,
+      [entiteId, bienId, etatId, utilisateurId, horodatage],
+    );
+  }
+
   /** US-073 T1 : remonter un lot de constats. */
   async synchroniserConstats(
     entiteId: string,
@@ -1508,6 +1589,22 @@ export class CampagnesService {
 
       let acceptes = 0;
       const resultats: AccuseSynchronisation['resultats'] = [];
+      // État physique noté au comptage (code du référentiel ETAT_PHYSIQUE) ; un code inconnu est ignoré.
+      const etats = new Map<string, string | null>();
+      const etatPhysiqueId = async (code: string | undefined): Promise<string | null> => {
+        const cle = code?.trim().toUpperCase();
+        if (!cle) return null;
+        if (!etats.has(cle)) {
+          const v = await client.query<{ id: string }>(
+            `SELECT id FROM referentiel.valeur_referentiel
+             WHERE type_referentiel = 'ETAT_PHYSIQUE' AND code = $1 AND (entite_id IS NULL OR entite_id = $2)
+             ORDER BY entite_id NULLS LAST LIMIT 1`,
+            [cle, entiteId],
+          );
+          etats.set(cle, v.rows[0]?.id ?? null);
+        }
+        return etats.get(cle) ?? null;
+      };
       for (const c of lot.constats ?? []) {
         if (c.zoneId !== zoneId) {
           resultats.push({
@@ -1587,16 +1684,17 @@ export class CampagnesService {
           resultats.push({ elementId: ficheProvisoireId, type: 'FICHE_PROVISOIRE', statut: 'ACCEPTE' });
         }
 
+        const etatId = await etatPhysiqueId(c.etatPhysique);
         await client.query(
           `INSERT INTO inventaire.constat
              (id, horodatage_constat, entite_id, campagne_id, zone_id, comptage_zone_id, numero_passage,
               bien_id, code_scanne, mode_identification, localisation_id, observation,
               inventoriste_id, terminal_id, lot_synchronisation_id, fiche_provisoire_id, photos,
-              position, precision_m, cree_par)
+              position, precision_m, cree_par, etat_physique_id)
            VALUES ($1,$2::timestamptz,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::uuid[],
                    CASE WHEN $18::float8 IS NOT NULL AND $19::float8 IS NOT NULL
                         THEN ST_SetSRID(ST_MakePoint($19::float8, $18::float8), 4326)::geography END,
-                   $20::numeric, $13)`,
+                   $20::numeric, $13, $21)`,
           [
             c.id,
             horodatage,
@@ -1618,8 +1716,12 @@ export class CampagnesService {
             c.latitude ?? null,
             c.longitude ?? null,
             c.precisionMetres ?? null,
+            etatId,
           ],
         );
+        if (bienId && etatId) {
+          await this.retenirEtat(client, entiteId, utilisateurId, bienId, etatId, horodatage);
+        }
         if (bienId && c.latitude != null && c.longitude != null) {
           await this.retenirPosition(client, entiteId, utilisateurId, bienId, c.id, horodatage, {
             latitude: c.latitude,

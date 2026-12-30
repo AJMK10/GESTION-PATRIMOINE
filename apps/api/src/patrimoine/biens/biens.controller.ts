@@ -21,6 +21,7 @@ import type {
   LotConfirmationsEtiquetage,
   ModificationBien,
   CarteBiens,
+  EtatsEquipements,
   PageBienResume,
   PageEvenementHistorique,
   ResultatLot,
@@ -48,6 +49,7 @@ import {
 } from '../../socle/identite/entite-de-travail.js';
 import { BiensService } from './biens.service.js';
 import { CarteBiensService } from './carte-biens.service.js';
+import { EtatsBiensService } from './etats-biens.service.js';
 
 /** Biens, étiquetage (US-023), liste (US-027), composants (US-025), modification (US-029). */
 @Controller('api/v1/biens')
@@ -56,7 +58,29 @@ export class BiensController {
   constructor(
     @Inject(BiensService) private readonly biens: BiensService,
     @Inject(CarteBiensService) private readonly carteBiens: CarteBiensService,
+    @Inject(EtatsBiensService) private readonly etatsBiens: EtatsBiensService,
   ) {}
+
+  @Get('etats')
+  @PermissionExigee('bien:lire')
+  async etats(
+    @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Query('etat') etat?: string,
+    @Query('categorieId') categorieId?: string,
+    @Query('localisationId') localisationId?: string,
+    @Query('q') q?: string,
+    @Query('page') page = '1',
+    @Query('taille') taille = '50',
+  ): Promise<EtatsEquipements> {
+    return this.etatsBiens.lire(contexte.entiteIds[0]!, {
+      page: entierQuery(page, 1, 1),
+      taille: entierQuery(taille, 50, 1, 200),
+      ...(etat?.trim() ? { etat: etat.trim().toUpperCase() } : {}),
+      ...(categorieId ? { categorieId } : {}),
+      ...(localisationId ? { localisationId } : {}),
+      ...(q?.trim() ? { q: q.trim() } : {}),
+    });
+  }
 
   @Get('carte')
   @PermissionExigee('bien:lire')

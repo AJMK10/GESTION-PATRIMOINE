@@ -2,6 +2,17 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.30-4",
+      "obligatoire": false,
+      "titre": "Inventaire de 3 façons et nouvelle page « État des équipements »",
+      "points": [
+        "Inventaire : comptez les biens avec le téléphone, sur un ordinateur (douchette ou clavier) ou laissez l’Agent SIGP compter tout seul les ordinateurs allumés. Tout s’additionne dans la même jauge.",
+        "« Où en est le comptage ? » montre combien de biens ont été comptés de chaque façon.",
+        "En comptant, notez l’état du bien : Neuf, Bon, Moyen, Mauvais ou Hors service. « Bon » est proposé par défaut : un geste suffit pour un bien abîmé.",
+        "Nouvelle page « État des équipements » dans le menu : combien de biens sont en bon état, à surveiller ou hors service, et la liste des biens de chaque état, avec la date du comptage."
+      ]
+    },
+    {
       "version": "2026.12.30-3",
       "obligatoire": false,
       "titre": "Agent SIGP : le jeton se colle comme une clé de licence",

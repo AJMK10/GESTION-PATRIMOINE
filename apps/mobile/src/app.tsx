@@ -4,6 +4,7 @@ import { BandeauAbonnement } from './bandeau-abonnement.js';
 import { bipScanDoublon, bipScanOk } from './bip-scan.js';
 import { CameraScan } from './camera-scan.js';
 import { codeDepuisScan } from './lien-signalement.js';
+import { ETAT_PAR_DEFAUT, ETATS_PHYSIQUES } from './etats-physiques.js';
 import { rechercherMiseAJour, VERSION_SIGP, type ResultatRecherche } from './mise-a-jour.js';
 import {
   ajouterConstat,
@@ -14,6 +15,7 @@ import {
   marquerEchec,
   marquerEnvoyes,
   marquerPhoto,
+  noterEtat,
   paquetExpire,
   paquetExpireBientot,
   photoAEnvoyer,
@@ -723,6 +725,7 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
       ...(bien ? { bienId: bien.bienId } : {}),
       identifiantEtiquetteScanne: code,
       observation: horsFichier ? 'Inconnu / hors fichier' : 'Présent',
+      etatPhysique: ETAT_PAR_DEFAUT,
       horodatage: new Date().toISOString(),
       numeroComptage: 1,
       ...positionDuScan(),
@@ -741,6 +744,12 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
   }
 
   enregistrerScanRef.current = enregistrerScan;
+
+  /** L'état est « Bon » par défaut ; on le change d'un geste pour un bien abîmé, avant l'envoi. */
+  async function changerEtat(id: string, etat: string) {
+    await noterEtat(id, etat);
+    await rafraichir();
+  }
 
   // Position GPS suivie seulement pendant le comptage ; seule celle du moment du scan est gardée.
   const suivrePosition = connecte && vue === 'scan' && pretACompter;
@@ -902,6 +911,7 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
               ? { identifiantEtiquetteScanne: c.identifiantEtiquetteScanne }
               : {}),
             ...(c.observation ? { observation: c.observation } : {}),
+            ...(c.etatPhysique ? { etatPhysique: c.etatPhysique } : {}),
             ...(c.photoId ? { photoIds: [c.photoId] } : {}),
             ...(c.latitude !== undefined && c.longitude !== undefined
               ? { latitude: c.latitude, longitude: c.longitude, precisionMetres: c.precisionMetres ?? null }
@@ -1685,6 +1695,24 @@ export function App({ onSignaler }: { onSignaler?: () => void } = {}) {
                         <Trait nom="camera" /> {dernierConstat.photoId ? 'Changer' : 'Photo'}
                       </button>
                     )}
+                  </div>
+                )}
+                {dernierConstat && dernierConstat.bienId && dernierConstat.sync !== 'sent' && (
+                  <div className="etat-dernier" role="group" aria-label="État du dernier bien compté">
+                    <span>État du bien :</span>
+                    {ETATS_PHYSIQUES.map((e) => (
+                      <button
+                        key={e.code}
+                        type="button"
+                        className={`etat-puce etat-${e.ton}${
+                          (dernierConstat.etatPhysique ?? ETAT_PAR_DEFAUT) === e.code ? ' actif' : ''
+                        }`}
+                        aria-pressed={(dernierConstat.etatPhysique ?? ETAT_PAR_DEFAUT) === e.code}
+                        onClick={() => void changerEtat(dernierConstat.id, e.code)}
+                      >
+                        {e.libelle}
+                      </button>
+                    ))}
                   </div>
                 )}
 

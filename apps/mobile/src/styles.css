@@ -2405,3 +2405,50 @@ button.raccourci:disabled {
 .resume-envois > div.attente strong {
   color: var(--ambre);
 }
+
+/* État du dernier bien compté : « Bon » par défaut, un geste pour un bien abîmé. */
+.etat-dernier {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: -0.4rem 0 1rem;
+}
+
+.etat-dernier > span {
+  width: 100%;
+  color: var(--gris);
+  font-size: 0.8rem;
+}
+
+.etat-puce {
+  min-height: 2.5rem;
+  padding: 0.4rem 0.85rem;
+  border: 1px solid #d0d7e2;
+  border-radius: 999px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.etat-puce.actif.etat-succes {
+  border-color: #15803d;
+  background: rgb(22 163 74 / 12%);
+  color: #15803d;
+  font-weight: 600;
+}
+
+.etat-puce.actif.etat-attente {
+  border-color: #b45309;
+  background: rgb(217 119 6 / 14%);
+  color: #b45309;
+  font-weight: 600;
+}
+
+.etat-puce.actif.etat-erreur {
+  border-color: #dc2626;
+  background: rgb(220 38 38 / 12%);
+  color: #b91c1c;
+  font-weight: 600;
+}

@@ -17,6 +17,7 @@ import { Picto } from './picto.js';
 import { libelleProfilCourt } from './profil-badges.js';
 import { Biens } from './biens.js';
 import { Campagnes } from './campagnes.js';
+import { EtatsEquipements } from './etats-equipements.js';
 import { Codification } from './codification.js';
 import { Commandes } from './commandes.js';
 import { Contrats } from './contrats.js';
@@ -106,6 +107,7 @@ type Vue =
   | 'pieces-entree'
   | 'biens'
   | 'carte'
+  | 'etats'
   | 'etiquetage'
   | 'panier'
   | 'portail'
@@ -191,6 +193,7 @@ const TITRES: Record<Vue, string> = {
   'pieces-entree': 'Réceptions',
   biens: 'Biens',
   carte: 'Carte des biens',
+  etats: 'État des équipements',
   etiquetage: 'Étiquettes',
   panier: 'Plusieurs biens à la fois',
   portail: 'Mes biens',
@@ -745,6 +748,7 @@ export function Application() {
     pipeline: true,
     biens: peutLireBiens,
     carte: peutLireBiens,
+    etats: peutLireBiens,
     rapports: peutProduireEtats,
     commandes: peutLireCommandes,
     'pieces-entree': peutLirePieces,
@@ -834,7 +838,7 @@ export function Application() {
   );
 
   const groupesAcces: GroupeAcces[] = [
-    { titre: 'Mes biens', pages: ['biens', 'ajouter-bien', 'affecter-bien', 'carte', 'campagnes'] },
+    { titre: 'Mes biens', pages: ['biens', 'ajouter-bien', 'affecter-bien', 'carte', 'campagnes', 'etats'] },
     ...[
       { titre: 'Comptabilité', pages: rubriques.comptabilite.flatMap((g) => g.pages) },
       ...rubriques.mouvements,
@@ -878,6 +882,7 @@ export function Application() {
         <>
           {peutLireBiens && lien('biens')}
           {peutLireCampagnes && lien('campagnes')}
+          {peutLireBiens && lien('etats')}
           {rubriqueVisible(rubriques.comptabilite, peutOuvrir) && lien('comptabilite')}
           {rubriqueVisible(rubriques.mouvements, peutOuvrir) && lien('mouvements')}
           {lien('parametres')}
@@ -1431,6 +1436,13 @@ export function Application() {
                 peutCompleterDescription={
                   permissions.includes('agent-sigp:gerer') && permissions.includes('bien:modifier')
                 }
+              />
+            ) : vue === 'etats' && peutLireBiens ? (
+              <EtatsEquipements
+                key={entiteId}
+                entiteId={entiteId}
+                onBien={(bienId) => allerA('biens', { bienId })}
+                onInventaire={() => allerA('campagnes')}
               />
             ) : vue === 'carte' && peutLireBiens ? (
               <Suspense fallback={<p className="etat">Chargement…</p>}>
