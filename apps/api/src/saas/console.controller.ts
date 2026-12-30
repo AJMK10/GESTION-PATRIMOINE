@@ -30,6 +30,7 @@ import { ComptesConsoleService } from './comptes-console.service.js';
 import { lireModificationOffre, MODULES_AU_CHOIX } from './offres-console.js';
 import { PaystackClient } from './paystack.client.js';
 import { RelancesService } from './relances.service.js';
+import { type RapportSysteme, SystemeService } from './systeme.service.js';
 
 const COMPTES_PAR_PAGE = 50;
 const MAX_BIENS_SUPPLEMENTAIRES = 1_000_000;
@@ -50,6 +51,7 @@ export class ConsoleController {
     @Inject(AssistanceService) private readonly assistance: AssistanceService,
     @Inject(PaystackClient) private readonly paystack: PaystackClient,
     @Inject(ComptesConsoleService) private readonly comptes: ComptesConsoleService,
+    @Inject(SystemeService) private readonly systeme: SystemeService,
   ) {}
 
   private exigerAdmin(requete: FastifyRequest): string {
@@ -57,6 +59,16 @@ export class ConsoleController {
       throw new ErreurMetier('ACCES_REFUSE', 'Console réservée à l’équipe d’exploitation de la plateforme.');
     }
     return requete.acteur.identifiant;
+  }
+
+  /**
+   * Rubrique cachée « Système » : auteur du logiciel, contacts techniques, état de la plateforme.
+   * Réservée à l'équipe d'exploitation, comme toute la console ; aucune donnée de client.
+   */
+  @Get('systeme')
+  async systemeRapport(@Req() requete: FastifyRequest): Promise<RapportSysteme> {
+    this.exigerAdmin(requete);
+    return this.systeme.rapport();
   }
 
   @Get('synthese')

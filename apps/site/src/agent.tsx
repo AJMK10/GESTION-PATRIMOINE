@@ -9,14 +9,16 @@ import { SchemaAgent3D } from './schema-agent-3d.js';
 
 const TELECHARGEMENTS = [
   {
-    fichier: 'sigp-agent.exe',
-    titre: 'Windows 10 et 11 — Intel ou AMD',
-    texte: 'La version pour la plupart des ordinateurs de bureau et portables.',
+    fichier: 'Installer-Agent-SIGP.exe',
+    titre: 'Windows 10 et 11 — installation',
+    texte:
+      'Double-cliquez, collez le jeton : l’icône « Agent SIGP » s’installe sur le bureau. Pour tous les ordinateurs (Intel, AMD ou ARM).',
   },
   {
-    fichier: 'sigp-agent-arm64.exe',
-    titre: 'Windows 11 — processeur ARM',
-    texte: 'Pour les portables récents à processeur Snapdragon (Surface, Zenbook A14…).',
+    fichier: 'sigp-agent.exe',
+    titre: 'Programme seul — service informatique',
+    texte:
+      'En ligne de commande, pour vos scripts de déploiement (version ARM : sigp-agent-arm64.exe). L’installation ci-contre s’installe aussi sans fenêtre : /S /SERVEUR=… /JETON=….',
   },
 ] as const;
 
@@ -48,14 +50,14 @@ const ATOUTS_AGENT: Array<[string, string]> = [
 ];
 
 const ETAPES_AGENT: Array<[string, string]> = [
-  ['Téléchargez l’agent', 'Un seul fichier, sans rien d’autre à installer.'],
+  ['Téléchargez l’installation', 'Un seul fichier, pour tous les ordinateurs Windows 10 et 11.'],
   [
     'Créez un jeton dans SIGP',
-    'Page « Agent SIGP sur les ordinateurs » de votre espace : la commande d’installation vous est donnée.',
+    'Page « Agent SIGP sur les ordinateurs » de votre espace : copiez le jeton d’installation.',
   ],
   [
     'Installez sur le parc',
-    'Commande lancée en administrateur sur chaque poste, ou déployée par le service informatique (GPO, Intune).',
+    'Double-clic sur chaque poste et le jeton à coller, ou installation sans fenêtre par le service informatique (GPO, Intune).',
   ],
 ];
 

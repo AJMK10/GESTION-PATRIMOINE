@@ -2,6 +2,17 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.30-2",
+      "obligatoire": false,
+      "titre": "L’Agent SIGP s’installe comme une vraie application",
+      "points": [
+        "Agent SIGP : un seul fichier d’installation pour tous les ordinateurs Windows 10 et 11 (Intel, AMD ou ARM). Double-cliquez, collez le jeton d’installation : c’est fini.",
+        "L’icône « Agent SIGP » apparaît sur le bureau et dans le menu Démarrer. Elle montre l’état de l’agent et permet d’envoyer l’état ou l’inventaire de l’ordinateur tout de suite.",
+        "Pour retirer l’agent : Paramètres Windows › Applications installées › Agent SIGP › Désinstaller.",
+        "Le service informatique peut toujours installer tout le parc sans fenêtre (stratégie de groupe, Intune)."
+      ]
+    },
+    {
       "version": "2026.12.30-1",
       "obligatoire": false,
       "titre": "Votre logo sur vos documents, exports Excel et PDF plus lisibles, import Excel plus simple",

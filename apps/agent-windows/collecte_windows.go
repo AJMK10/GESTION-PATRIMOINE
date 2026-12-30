@@ -168,7 +168,7 @@ func powershell(script string, delai time.Duration) ([]byte, error) {
 		octets[2*i] = byte(c)
 		octets[2*i+1] = byte(c >> 8)
 	}
-	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+	cmd := exec.CommandContext(ctx, cheminPowershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
 		"-EncodedCommand", base64.StdEncoding.EncodeToString(octets))
 	var sortie, erreurs bytes.Buffer
 	cmd.Stdout = &sortie

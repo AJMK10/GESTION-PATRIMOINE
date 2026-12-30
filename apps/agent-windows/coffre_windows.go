@@ -4,7 +4,6 @@ package main
 
 import (
 	"fmt"
-	"syscall"
 	"unsafe"
 )
 
@@ -13,11 +12,9 @@ import (
 // administrateurs (voir proteger dans installation_windows.go).
 
 var (
-	crypt32             = syscall.NewLazyDLL("crypt32.dll")
-	kernel32            = syscall.NewLazyDLL("kernel32.dll")
+	crypt32             = dllSysteme("crypt32.dll")
 	procProtectData     = crypt32.NewProc("CryptProtectData")
 	procUnprotectData   = crypt32.NewProc("CryptUnprotectData")
-	procLocalFree       = kernel32.NewProc("LocalFree")
 	entropieSigp        = []byte("SIGP agent v1")
 	cryptprotectMachine = uintptr(0x4) // CRYPTPROTECT_LOCAL_MACHINE
 	cryptprotectSansIhm = uintptr(0x1) // CRYPTPROTECT_UI_FORBIDDEN

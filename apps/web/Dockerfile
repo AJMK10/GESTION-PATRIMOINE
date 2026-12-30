@@ -15,15 +15,14 @@ ARG VITE_URL_MOBILE
 RUN pnpm --filter @sigp/web... run build
 
 # Agent SIGP pour Windows (apps/agent-windows) : compilé ici, servi en téléchargement par le web.
-FROM golang:1.24-alpine AS agent
+# Assistant d'installation (icône « Agent SIGP », Applications installées) fabriqué avec NSIS.
+FROM golang:1.24-bookworm AS agent
+RUN apt-get update && apt-get install -y --no-install-recommends nsis && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY apps/agent-windows/ .
-ARG VERSION_AGENT=1.0.0
-RUN CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
-      -ldflags "-s -w -X main.version=${VERSION_AGENT}" -o /out/sigp-agent.exe . \
- && CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath \
-      -ldflags "-s -w -X main.version=${VERSION_AGENT}" -o /out/sigp-agent-arm64.exe . \
- && cd /out && sha256sum sigp-agent.exe sigp-agent-arm64.exe > SHA256SUMS.txt
+ARG VERSION_AGENT=1.1.0
+ARG SERVEUR_AGENT=https://sigp-web.onrender.com
+RUN sh installateur/fabriquer.sh "${VERSION_AGENT}" "${SERVEUR_AGENT}" /out
 
 FROM nginx:1.28-alpine
 # API_URL (ex. https://api-xxxx.onrender.com, sans slash final) : adresse à laquelle ce service

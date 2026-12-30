@@ -13,6 +13,7 @@ import { PaystackClient } from './paystack.client.js';
 import { RelancesService } from './relances.service.js';
 import { SaasController } from './saas.controller.js';
 import { SaasService } from './saas.service.js';
+import { SystemeService } from './systeme.service.js';
 
 /**
  * Commercialisation SaaS : offres, inscription, abonnement, facturation en ligne (Paystack ou Jèko), relances e-mail
@@ -35,6 +36,7 @@ import { SaasService } from './saas.service.js';
     RelancesService,
     AssistanceService,
     ComptesConsoleService,
+    SystemeService,
   ],
   exports: [SaasService, FacturationService],
 })

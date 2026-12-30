@@ -427,7 +427,8 @@ export function AgentSigp({
     }
   }
 
-  const commande = jetonCree ? `sigp-agent.exe installer --serveur ${origine} --jeton ${jetonCree}` : '';
+  // Déploiement sur tout un parc (stratégie de groupe, Intune) : l'assistant sans fenêtre.
+  const commande = jetonCree ? `Installer-Agent-SIGP.exe /S /SERVEUR=${origine} /JETON=${jetonCree}` : '';
 
   return (
     <div className="contenu">
@@ -635,15 +636,11 @@ export function AgentSigp({
             <summary>Installer l’agent sur les ordinateurs</summary>
             <ol>
               <li>
-                Téléchargez l’agent :{' '}
-                <a href="/telechargements/sigp-agent.exe" download>
-                  sigp-agent.exe
+                Téléchargez l’installation :{' '}
+                <a href="/telechargements/Installer-Agent-SIGP.exe" download>
+                  Installer-Agent-SIGP.exe
                 </a>{' '}
-                (Windows 10 et 11, processeur Intel ou AMD) ou{' '}
-                <a href="/telechargements/sigp-agent-arm64.exe" download>
-                  sigp-agent-arm64.exe
-                </a>{' '}
-                (processeur ARM, ex. Snapdragon).
+                (Windows 10 et 11, tous processeurs : Intel, AMD ou ARM).
               </li>
               <li>
                 {peutGerer
@@ -651,9 +648,11 @@ export function AgentSigp({
                   : 'Demandez un jeton d’installation à votre administrateur SIGP.'}
               </li>
               <li>
-                Sur chaque ordinateur, ouvrez l’invite de commandes <strong>en tant qu’administrateur</strong>{' '}
-                et lancez la commande donnée avec le jeton. Le service informatique peut aussi la déployer sur
-                tout le parc (stratégie de groupe, Intune, script de démarrage).
+                Sur chaque ordinateur, double-cliquez sur le fichier, acceptez la demande de Windows et collez
+                le jeton. L’icône <strong>Agent SIGP</strong> apparaît sur le bureau et dans le menu Démarrer
+                : elle montre l’état de l’agent et permet d’envoyer l’inventaire tout de suite. Le service
+                informatique peut aussi installer tout le parc sans fenêtre :{' '}
+                <code>Installer-Agent-SIGP.exe /S /SERVEUR=… /JETON=…</code> (stratégie de groupe, Intune).
               </li>
               <li>
                 L’ordinateur apparaît ici aussitôt. S’il a le même numéro de série qu’un bien de SIGP, il y
@@ -672,17 +671,29 @@ export function AgentSigp({
                 Windows.
               </li>
               <li>
-                Tant que l’agent n’est pas signé numériquement, Windows peut afficher « Windows a protégé
-                votre ordinateur » quand on le lance à la main : cliquez sur « Informations complémentaires »
-                puis « Exécuter quand même ». Un déploiement par le service informatique n’affiche pas ce
-                message.
+                Tant que l’installation n’est pas signée numériquement, Windows peut afficher « Windows a
+                protégé votre ordinateur » quand on la lance à la main : cliquez sur « Informations
+                complémentaires » puis « Exécuter quand même ». Un déploiement par le service informatique
+                n’affiche pas ce message.
               </li>
               <li>
                 Pendant un inventaire ouvert, un ordinateur vu en marche compte comme trouvé à son lieu prévu,
                 avec la mention « Vu en marche par l’agent SIGP ».
               </li>
               <li>
-                Pour retirer l’agent d’une machine : <code>sigp-agent.exe desinstaller</code>.
+                Pour retirer l’agent d’une machine : Paramètres Windows › Applications installées › Agent SIGP
+                › Désinstaller.
+              </li>
+              <li>
+                Fichiers seuls, sans assistant (usage avancé) :{' '}
+                <a href="/telechargements/sigp-agent.exe" download>
+                  sigp-agent.exe
+                </a>{' '}
+                ou{' '}
+                <a href="/telechargements/sigp-agent-arm64.exe" download>
+                  sigp-agent-arm64.exe
+                </a>
+                .
               </li>
             </ul>
           </details>
@@ -819,18 +830,28 @@ export function AgentSigp({
       >
         {jetonCree && (
           <div className="agent-sigp-jeton">
-            <p>Commande à lancer sur chaque ordinateur (invite de commandes en administrateur) :</p>
-            <pre className="cles-api-exemple">{commande}</pre>
+            <p>
+              Sur chaque ordinateur, lancez{' '}
+              <a href="/telechargements/Installer-Agent-SIGP.exe" download>
+                Installer-Agent-SIGP.exe
+              </a>{' '}
+              et collez ce jeton quand l’assistant le demande :
+            </p>
+            <pre className="cles-api-exemple">{jetonCree}</pre>
+            <details>
+              <summary>Pour le service informatique : installer sur tout le parc sans fenêtre</summary>
+              <pre className="cles-api-exemple">{commande}</pre>
+            </details>
             <div className="agent-sigp-actions">
               <button
                 type="button"
                 className="bouton bouton-secondaire"
-                onClick={() => void copier(jetonCree, 'jeton')}
+                onClick={() => void copier(commande, 'commande')}
               >
-                {copie === 'jeton' ? '✓ Jeton copié' : 'Copier le jeton seul'}
+                {copie === 'commande' ? '✓ Commande copiée' : 'Copier la commande du parc'}
               </button>
-              <button type="button" className="bouton" onClick={() => void copier(commande, 'commande')}>
-                {copie === 'commande' ? '✓ Commande copiée' : 'Copier la commande'}
+              <button type="button" className="bouton" onClick={() => void copier(jetonCree, 'jeton')}>
+                {copie === 'jeton' ? '✓ Jeton copié' : 'Copier le jeton'}
               </button>
             </div>
           </div>
@@ -1168,8 +1189,8 @@ export function InventaireOrdinateur({
     return (
       <p className="muted">
         Inventaire pas encore reçu. L’agent l’envoie à son installation, quand un inventaire est lancé, ou
-        quand on clique « Relever l’inventaire ». Sur la machine, en administrateur :{' '}
-        <code>sigp-agent.exe releve --maintenant --inventaire</code>.
+        quand on clique « Relever l’inventaire ». Sur la machine : icône « Agent SIGP », bouton « Relever
+        l’inventaire ».
       </p>
     );
   }

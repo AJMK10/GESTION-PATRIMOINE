@@ -107,6 +107,7 @@ import { WorkflowService } from './workflow/workflow.service.js';
     ClesApiService,
   ],
   exports: [
+    JETON_CONFIGURATION,
     MoteurEcritures,
     ModelesDocumentsService,
     SmsService,

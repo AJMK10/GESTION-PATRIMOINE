@@ -5,6 +5,12 @@ export interface Configuration {
   /** Origine du front (redirection après connexion). */
   origineWeb: string;
   baseDeDonnees: string;
+  /**
+   * Rôle PostgreSQL endossé à chaque transaction (SIGP_ROLE_BASE, ex. « sigp_app »). À poser quand
+   * DATABASE_URL se connecte avec le propriétaire des tables (Render) : sans lui, la RLS ne
+   * s'applique pas et l'isolation entre organisations ne tient qu'au code. Vide : rôle de connexion.
+   */
+  roleBase?: string | null;
   valkey: string;
   oidc: { emetteur: string; clientId: string; secret: string; uriRappel: string };
   /** Admin Keycloak (création compte + définition MDP première connexion). */
@@ -37,12 +43,22 @@ function exigee(nom: string): string {
   return valeur;
 }
 
+function roleBase(): string | null {
+  const valeur = process.env['SIGP_ROLE_BASE']?.trim();
+  if (!valeur) return null;
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(valeur)) {
+    throw new Error(`SIGP_ROLE_BASE invalide : « ${valeur} » (nom de rôle PostgreSQL attendu).`);
+  }
+  return valeur;
+}
+
 export function lireConfiguration(): Configuration {
   chargerFichierEnv();
   return {
     port: Number(process.env['PORT'] ?? 3000),
     origineWeb: process.env['WEB_ORIGIN'] ?? 'http://localhost:5173',
     baseDeDonnees: exigee('DATABASE_URL'),
+    roleBase: roleBase(),
     valkey: process.env['VALKEY_URL'] ?? 'redis://localhost:6379',
     oidc: {
       emetteur: exigee('OIDC_EMETTEUR'),

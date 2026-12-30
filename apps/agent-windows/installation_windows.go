@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -16,12 +15,9 @@ import (
 // tous sauf au système et aux administrateurs.
 func installerFichiers() error {
 	if err := os.MkdirAll(dossierProgramme, 0o755); err != nil {
-		return errors.New("installation refusée : ouvrez l'invite de commandes « en tant qu'administrateur »")
+		return errors.New("installation refusée : lancez-la en administrateur")
 	}
-	if err := os.MkdirAll(dossierDonnees, 0o700); err != nil {
-		return err
-	}
-	if err := proteger(dossierDonnees); err != nil {
+	if err := securiserDossiers(); err != nil {
 		return err
 	}
 	source, err := os.Executable()
@@ -40,12 +36,8 @@ func installerFichiers() error {
 // proteger retire l'héritage des droits et n'ouvre le dossier qu'au système et aux administrateurs
 // (identifiants de sécurité universels, valables quelle que soit la langue de Windows).
 func proteger(dossier string) error {
-	sortie, err := exec.Command("icacls", dossier, "/inheritance:r",
-		"/grant:r", "*S-1-5-18:(OI)(CI)F", "/grant:r", "*S-1-5-32-544:(OI)(CI)F").CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("protection du dossier impossible : %v %s", err, strings.TrimSpace(string(sortie)))
-	}
-	return nil
+	return icacls(dossier, "/inheritance:r",
+		"/grant:r", "*"+sidSysteme+":(OI)(CI)F", "/grant:r", "*"+sidAdministrateurs+":(OI)(CI)F")
 }
 
 func copier(source, cible string) error {
@@ -72,7 +64,7 @@ func copier(source, cible string) error {
 // creerTache demande à Windows de lancer le relevé chaque heure, sous le compte système.
 func creerTache() error {
 	programme := filepath.Join(dossierProgramme, "sigp-agent.exe")
-	sortie, err := exec.Command("schtasks", "/Create", "/F", "/TN", nomTache,
+	sortie, err := commandeSysteme("schtasks.exe", "/Create", "/F", "/TN", nomTache,
 		"/TR", fmt.Sprintf(`"%s" releve`, programme),
 		"/SC", "HOURLY", "/RU", "SYSTEM", "/RL", "HIGHEST").CombinedOutput()
 	if err != nil {
@@ -85,15 +77,17 @@ func commandeDesinstaller() error {
 	if modeEssai {
 		return os.RemoveAll(dossierDonnees)
 	}
-	_ = exec.Command("schtasks", "/Delete", "/F", "/TN", nomTache).Run()
+	_ = commandeSysteme("schtasks.exe", "/Delete", "/F", "/TN", nomTache).Run()
+	_ = os.RemoveAll(dossierStatut)
 	if err := os.RemoveAll(dossierDonnees); err != nil {
 		return fmt.Errorf("suppression des données impossible (lancez en administrateur) : %v", err)
 	}
 	programme := filepath.Join(dossierProgramme, "sigp-agent.exe")
 	if err := os.Remove(programme); err != nil && !errors.Is(err, os.ErrNotExist) {
 		// Le programme en cours d'exécution ne peut pas s'effacer lui-même : Windows le fera ensuite.
-		_ = exec.Command("cmd", "/C", "ping -n 3 127.0.0.1 >NUL & del /F /Q \""+programme+"\" & rmdir \""+dossierProgramme+"\"").Start()
+		_ = commandeSysteme("cmd.exe", "/C", "ping -n 3 127.0.0.1 >NUL & del /F /Q \""+programme+"\" & rmdir \""+dossierProgramme+"\"").Start()
 	}
+	_ = os.Remove(dossierRacineDonnees) // seulement s'il est vide
 	fmt.Println("Agent SIGP retiré de cette machine. Pensez à la retirer aussi dans SIGP (page « Agent SIGP »).")
 	return nil
 }

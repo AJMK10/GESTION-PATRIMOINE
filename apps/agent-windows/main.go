@@ -5,6 +5,7 @@
 //
 // Utilisation (invite de commandes ouverte en administrateur) :
 //
+//	Installer-Agent-SIGP.exe         (assistant d'installation : icône « Agent SIGP »)
 //	sigp-agent.exe installer --serveur https://sigp-web.onrender.com --jeton sigpi_…
 //	sigp-agent.exe releve            (lancé chaque heure par Windows, tâche « SIGP\Agent SIGP »)
 //	sigp-agent.exe etat
@@ -26,6 +27,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf16"
 )
 
 // version est fixée à la compilation (-ldflags "-X main.version=…").
@@ -65,11 +67,19 @@ type configuration struct {
 
 func main() {
 	if len(os.Args) < 2 {
-		aide()
-		os.Exit(2)
+		// Lancé par l'icône « Agent SIGP » (ou d'un double-clic) : la fenêtre d'état.
+		if err := commandeFenetre(); err != nil {
+			fmt.Fprintln(os.Stderr, "Erreur :", err)
+			os.Exit(1)
+		}
+		return
 	}
 	var err error
 	switch os.Args[1] {
+	case "fenetre":
+		err = commandeFenetre()
+	case "aide", "--help", "-h", "/?":
+		aide()
 	case "installer":
 		err = commandeInstaller(os.Args[2:])
 	case "releve":
@@ -80,6 +90,11 @@ func main() {
 		err = commandeApercu()
 	case "desinstaller":
 		err = commandeDesinstaller()
+	case "securiser":
+		// Lancé par l'assistant lors d'une mise à jour : remet les dossiers de l'agent en ordre.
+		if !modeEssai {
+			err = securiserDossiers()
+		}
 	case "version":
 		fmt.Println("Agent SIGP", version)
 	default:
@@ -89,13 +104,41 @@ func main() {
 	if err != nil {
 		journaliser("ERREUR " + err.Error())
 		fmt.Fprintln(os.Stderr, "Erreur :", err)
+		rapport = append(rapport, err.Error())
+		ecrireRapport()
 		os.Exit(1)
 	}
+	ecrireRapport()
+}
+
+// Pour l'assistant d'installation : les messages de l'inscription, écrits en UTF-16 (ce qu'il
+// sait lire, accents compris) dans le fichier donné par --rapport.
+var (
+	fichierRapport string
+	rapport        []string
+)
+
+func dire(ligne string) {
+	fmt.Println(ligne)
+	rapport = append(rapport, ligne)
+}
+
+func ecrireRapport() {
+	if fichierRapport == "" {
+		return
+	}
+	unites := utf16.Encode([]rune(strings.Join(rapport, "\r\n")))
+	octets := make([]byte, 0, 2*len(unites))
+	for _, u := range unites {
+		octets = append(octets, byte(u), byte(u>>8))
+	}
+	_ = os.WriteFile(fichierRapport, octets, 0o600)
 }
 
 func aide() {
 	fmt.Println(`Agent SIGP ` + version + `
 
+  Agent SIGP.exe (ou sigp-agent.exe sans rien)                    ouvre la fenêtre de l'agent
   sigp-agent.exe installer --serveur https://… --jeton sigpi_…   installe et inscrit cette machine
   sigp-agent.exe releve [--maintenant] [--inventaire]             envoie l'état (et l'inventaire si SIGP le demande)
   sigp-agent.exe etat                                             affiche l'état de l'agent
@@ -109,12 +152,18 @@ func commandeInstaller(args []string) error {
 	options := flag.NewFlagSet("installer", flag.ContinueOnError)
 	serveur := options.String("serveur", "", "adresse de SIGP (https://…)")
 	jeton := options.String("jeton", "", "jeton d'installation donné par SIGP (sigpi_…)")
+	options.StringVar(&fichierRapport, "rapport", "", "fichier où écrire le résultat (assistant d'installation)")
 	if err := options.Parse(args); err != nil {
 		return err
 	}
 	adresse, err := verifierServeur(*serveur)
 	if err != nil {
 		return err
+	}
+	if *jeton == "" {
+		// L'assistant d'installation passe le jeton par l'environnement : il n'apparaît pas dans
+		// la liste des programmes en cours, visible des autres utilisateurs de la machine.
+		*jeton = os.Getenv("SIGP_JETON_INSTALLATION")
 	}
 	if !strings.HasPrefix(strings.TrimSpace(*jeton), "sigpi_") {
 		return errors.New("jeton d'installation manquant ou invalide (il commence par « sigpi_ »)")
@@ -126,7 +175,7 @@ func commandeInstaller(args []string) error {
 	} else if err := installerFichiers(); err != nil {
 		return err
 	}
-	fmt.Println("Lecture de l'identité de la machine…")
+	dire("Lecture de l'identité de la machine…")
 	r, err := collecter()
 	if err != nil {
 		return err
@@ -154,16 +203,16 @@ func commandeInstaller(args []string) error {
 		}
 	}
 	journaliser("Machine inscrite auprès de " + adresse)
-	fmt.Printf("Machine « %v » inscrite.\n", r.Identite["nomMachine"])
+	dire(fmt.Sprintf("Ordinateur « %v » relié à SIGP.", r.Identite["nomMachine"]))
 	if reponse.BienReconnu {
-		fmt.Println("SIGP l'a reconnue par son numéro de série et l'a rattachée à sa fiche.")
+		dire("SIGP l'a reconnu par son numéro de série et l'a rattaché à sa fiche.")
 	} else {
-		fmt.Println("Aucun bien de SIGP n'a ce numéro de série. Dans SIGP (page « Agent SIGP »), décidez de l'ajouter aux biens, de la relier à un bien existant ou de ne pas l'ajouter.")
+		dire("Aucun bien de SIGP n'a ce numéro de série. Dans SIGP (page « Agent SIGP »), décidez de l'ajouter aux biens, de le relier à un bien existant ou de ne pas l'ajouter.")
 	}
 	if err := envoyerReleve(&c, r); err != nil {
-		fmt.Println("Premier relevé non envoyé :", err)
+		dire("Premier relevé non envoyé : " + err.Error())
 	} else {
-		fmt.Println("Premier relevé envoyé. L'agent enverra ensuite l'état de la machine chaque heure.")
+		dire("Premier relevé envoyé. L'agent enverra ensuite l'état de l'ordinateur chaque heure.")
 	}
 	return nil
 }
@@ -323,7 +372,7 @@ func envoyer(adresse, cle string, corps any, reponse any) error {
 			Detail string `json:"detail"`
 		}
 		if json.Unmarshal(contenu, &probleme) == nil && probleme.Detail != "" {
-			return fmt.Errorf("SIGP a refusé (%d) : %s", resultat.StatusCode, probleme.Detail)
+			return errors.New(probleme.Detail)
 		}
 		return fmt.Errorf("SIGP a refusé (%d)", resultat.StatusCode)
 	}
@@ -336,7 +385,7 @@ func envoyer(adresse, cle string, corps any, reponse any) error {
 func lireConfig() (*configuration, error) {
 	contenu, err := os.ReadFile(fichierConfig)
 	if err != nil {
-		return nil, errors.New("agent non installé sur cette machine (lancez « sigp-agent.exe installer … » en administrateur)")
+		return nil, errors.New("agent non installé sur cette machine (lancez « Installer-Agent-SIGP.exe »)")
 	}
 	var c configuration
 	if err := json.Unmarshal(contenu, &c); err != nil {
@@ -350,7 +399,11 @@ func enregistrerConfig(c *configuration) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(fichierConfig, contenu, 0o600)
+	if err := os.WriteFile(fichierConfig, contenu, 0o600); err != nil {
+		return err
+	}
+	ecrireStatut(c)
+	return nil
 }
 
 // journaliser garde une trace courte (1 Mo au plus) de ce que fait l'agent.

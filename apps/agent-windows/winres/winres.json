@@ -1,0 +1,43 @@
+{
+  "RT_GROUP_ICON": {
+    "APP": { "0000": "icone.png" }
+  },
+  "RT_MANIFEST": {
+    "#1": {
+      "0409": {
+        "identity": { "name": "Burinfort.SIGP.Agent", "version": "1.0.0.0" },
+        "description": "Agent SIGP",
+        "minimum-os": "win7",
+        "execution-level": "as invoker",
+        "ui-access": false,
+        "auto-elevate": false,
+        "dpi-awareness": "system",
+        "disable-theming": false,
+        "disable-window-filtering": false,
+        "high-resolution-scrolling-aware": false,
+        "ultra-high-resolution-scrolling-aware": false,
+        "long-path-aware": true,
+        "printer-driver-isolation": false,
+        "gdi-scaling": false,
+        "segment-heap": false,
+        "use-common-controls-v6": true
+      }
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": { "file_version": "1.0.0.0", "product_version": "1.0.0.0" },
+        "info": {
+          "040C": {
+            "CompanyName": "Burinfort",
+            "FileDescription": "Agent SIGP",
+            "LegalCopyright": "© Burinfort",
+            "ProductName": "Agent SIGP",
+            "ProductVersion": "1.0.0"
+          }
+        }
+      }
+    }
+  }
+}
