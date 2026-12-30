@@ -83,6 +83,7 @@ import { type GroupeAcces } from './mes-acces.js';
 import { Passations } from './passations.js';
 import { AgentSigp } from './agent-sigp.js';
 import { Assistant } from './assistant.js';
+import { RemonteesDirect } from './remontees-direct.js';
 import { Profil } from './profil.js';
 import { RechercheGlobale, type PageRecherche } from './recherche-globale.js';
 import { FournisseurVisites } from './visite-guidee.js';
@@ -1658,6 +1659,13 @@ export function Application() {
               }}
             />
           )}
+
+          <RemonteesDirect
+            key={`remontees-${entiteId}`}
+            entiteId={entiteId}
+            actif={peutLireCampagnes}
+            onOuvrir={() => allerA('campagnes')}
+          />
 
           <Assistant
             entiteId={entiteId}

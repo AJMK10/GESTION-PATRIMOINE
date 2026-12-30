@@ -44,6 +44,8 @@ const AGENT_SIGP = '00000000-0000-0000-0000-000000000000';
 
 /** Intervalle conseillé entre deux relevés ; un relevé plus rapproché n'est pas réenregistré. */
 export const INTERVALLE_MINUTES = 60;
+/** Signal léger de l'agent (voir battement) : il demande s'il doit envoyer un relevé. */
+const INTERVALLE_BATTEMENT_MINUTES = 5;
 const INTERVALLE_MINIMAL_MS = 5 * 60_000;
 const CONSERVATION_RELEVES_JOURS = 90;
 const CONSERVATION_CHANGEMENTS_JOURS = 730;
@@ -132,6 +134,12 @@ export interface SuiviInventaire {
   ordinateursVus: number;
   autresBiensVus: number;
   nonVus: { posteId: string; nomMachine: string; codeBien: string; dernierReleveLe: string | null }[];
+}
+
+export interface ReponseBattement {
+  /** L'agent doit relever et envoyer l'état de la machine maintenant. */
+  releveAttendu: boolean;
+  intervalleMinutes: number;
 }
 
 export interface ReponseReleve {
@@ -863,11 +871,44 @@ export class SupervisionService {
     return { cle, intervalleMinutes: INTERVALLE_MINUTES, bienReconnu };
   }
 
-  async recevoirReleve(
-    autorisation: string | undefined,
-    corps: Record<string, unknown>,
-    contexte: ContexteTrace,
-  ): Promise<ReponseReleve> {
+  /**
+   * Signal léger de l'agent, toutes les 5 minutes : SIGP lui dit s'il doit envoyer un relevé
+   * maintenant. Oui une fois par heure (état de la machine), et aussitôt qu'un inventaire lancé
+   * attend cet ordinateur ou que son inventaire complet est demandé : la machine est comptée en
+   * quelques minutes, sans relever la santé de tout le parc toutes les 5 minutes.
+   */
+  async battement(autorisation: string | undefined): Promise<ReponseBattement> {
+    const ligne = await this.verifierCle(autorisation);
+    return this.base.avecEntites([ligne.entite_id], async (client) => {
+      const r = await client.query<{
+        releve_du: boolean;
+        inventaire_attendu: boolean;
+        compte_attendu: boolean;
+      }>(
+        `SELECT (p.dernier_releve_le IS NULL OR p.dernier_releve_le < now() - make_interval(mins => $2))
+                  AS releve_du,
+                ${INVENTAIRE_ATTENDU_SQL} AS inventaire_attendu,
+                EXISTS (
+                  SELECT 1 FROM inventaire.campagne c
+                  JOIN inventaire.instantane_theorique t ON t.campagne_id = c.id AND t.bien_id = p.bien_id
+                  WHERE c.entite_id = p.entite_id AND c.statut IN ('OUVERTE', 'EN_COURS')
+                    AND NOT EXISTS (SELECT 1 FROM supervision.presence_campagne pc
+                                    WHERE pc.campagne_id = c.id AND pc.bien_id = t.bien_id)
+                ) AS compte_attendu
+         FROM supervision.poste p LEFT JOIN supervision.inventaire_poste inv ON inv.poste_id = p.id
+         WHERE p.id = $1`,
+        [ligne.id, INTERVALLE_MINUTES - 5],
+      );
+      const p = r.rows[0];
+      return {
+        releveAttendu: Boolean(p && (p.releve_du || p.inventaire_attendu || p.compte_attendu)),
+        intervalleMinutes: INTERVALLE_BATTEMENT_MINUTES,
+      };
+    });
+  }
+
+  /** Reconnaît la machine à sa clé (en-tête Authorization), en temps constant. */
+  private async verifierCle(autorisation: string | undefined): Promise<{ id: string; entite_id: string }> {
     const cle = autorisation?.startsWith('Bearer ') ? autorisation.slice(7).trim() : '';
     const forme = analyserSecret(PREFIXE_CLE_POSTE, cle);
     const ligne = forme
@@ -891,6 +932,15 @@ export class SupervisionService {
         { complements: { reinscrire: true } },
       );
     }
+    return ligne;
+  }
+
+  async recevoirReleve(
+    autorisation: string | undefined,
+    corps: Record<string, unknown>,
+    contexte: ContexteTrace,
+  ): Promise<ReponseReleve> {
+    const ligne = await this.verifierCle(autorisation);
     const identite = normaliserIdentite(corps['identite']);
     const sante = normaliserSante(corps['sante']);
     const inventaire = corps['inventaire'] == null ? null : normaliserInventaire(corps['inventaire']);
@@ -932,7 +982,9 @@ export class SupervisionService {
         inventaire !== null &&
         (poste.inventaire_attendu || (inventaireForce && inventaireAge >= INVENTAIRE_MINIMAL_MS));
       if (!prendreReleve && !prendreInventaire) {
-        // Trop rapproché : rien à réenregistrer.
+        // Trop rapproché : rien à réenregistrer, mais la machine allumée compte pour un inventaire
+        // lancé entre-temps.
+        await this.noterPresence(client, entiteId, posteId, poste.bien_id, contexte.adresseIp);
         return {
           intervalleMinutes: INTERVALLE_MINUTES,
           etat: poste.etat === 'INCONNU' ? 'BON' : poste.etat,
@@ -1010,8 +1062,8 @@ export class SupervisionService {
           `DELETE FROM supervision.releve WHERE poste_id = $1 AND recu_le < now() - make_interval(days => $2)`,
           [posteId, CONSERVATION_RELEVES_JOURS],
         );
-        await this.noterPresence(client, entiteId, posteId, bienId, contexte.adresseIp);
       }
+      await this.noterPresence(client, entiteId, posteId, bienId, contexte.adresseIp);
       return {
         intervalleMinutes: INTERVALLE_MINUTES,
         etat,

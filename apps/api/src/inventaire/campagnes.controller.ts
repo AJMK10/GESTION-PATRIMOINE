@@ -13,6 +13,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type {
+  ActiviteInventaire,
   AvancementCampagne,
   CampagneInventaire,
   CreationCampagneInventaire,
@@ -59,6 +60,27 @@ export class CampagnesController {
     @Inject(CampagnesService) private readonly campagnes: CampagnesService,
     @Inject(EcartsService) private readonly ecarts: EcartsService,
   ) {}
+
+  /** Ce qui vient de remonter pendant les inventaires en cours (Agent SIGP, téléphones). */
+  @Get('activite')
+  @PermissionExigee('campagne:lire')
+  async activite(
+    @EntiteDeTravail(false) contexte: ContexteEntite,
+    @Query('depuis') depuis?: string,
+    @Query('campagneId') campagneId?: string,
+  ): Promise<ActiviteInventaire> {
+    let date: Date | undefined;
+    if (depuis !== undefined) {
+      date = new Date(depuis);
+      if (Number.isNaN(date.getTime())) {
+        throw new ErreurMetier('REQUETE_INVALIDE', '« depuis » : date et heure attendues (ISO 8601).');
+      }
+    }
+    return this.campagnes.lireActivite(contexte.entiteIds[0]!, {
+      ...(date ? { depuis: date } : {}),
+      ...(campagneId ? { campagneId: uuid(campagneId, 'campagneId') } : {}),
+    });
+  }
 
   @Get()
   @PermissionExigee('campagne:lire')

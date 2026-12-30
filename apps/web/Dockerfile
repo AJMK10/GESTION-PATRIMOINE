@@ -20,7 +20,7 @@ FROM golang:1.24-bookworm AS agent
 RUN apt-get update && apt-get install -y --no-install-recommends nsis && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY apps/agent-windows/ .
-ARG VERSION_AGENT=1.1.0
+ARG VERSION_AGENT=1.2.0
 ARG SERVEUR_AGENT=https://sigp-web.onrender.com
 RUN sh installateur/fabriquer.sh "${VERSION_AGENT}" "${SERVEUR_AGENT}" /out
 

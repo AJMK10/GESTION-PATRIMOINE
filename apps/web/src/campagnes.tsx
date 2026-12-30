@@ -1,5 +1,6 @@
 import { codeDepuisScan } from './lien-signalement.js';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ActiviteInventaire } from '@sigp/contracts';
 
 import {
   appeler,
@@ -21,6 +22,7 @@ import { MiniaturePhoto } from './photos-bien.js';
 import { ZonesCampagne } from './zones-campagne.js';
 import { ETAT_PAR_DEFAUT, ETATS_PHYSIQUES, classeEtat, libelleEtat } from './etats-physiques.js';
 import { Trait } from './trait.js';
+import { EVENEMENT_REMONTEE, nomEvenement, useCompteur } from './remontees-direct.js';
 import { AlerteFlash } from './flash.js';
 import { useActualisation } from './use-actualisation.js';
 
@@ -163,6 +165,13 @@ export function Campagnes({
   /** Photo prise pendant le comptage, affichée en grand. */
   const [photoAgrandie, setPhotoAgrandie] = useState<{ documentId: string; code: string } | null>(null);
   const [chargementAvancement, setChargementAvancement] = useState(false);
+  /** Campagne affichée dans « Où en est le comptage ? », mise à jour en direct tant qu'elle est ouverte. */
+  const [campagneSuivie, setCampagneSuivie] = useState<CampagneInventaire | null>(null);
+  const [remontees, setRemontees] = useState<{
+    liste: ActiviteInventaire['evenements'];
+    nouveaux: Set<string>;
+  }>({ liste: [], nouveaux: new Set() });
+  const [majLe, setMajLe] = useState<Date | null>(null);
   const [rapprochementNotif, setRapprochementNotif] = useState<ResumeRapprochement | null>(null);
   const [ecartNotif, setEcartNotif] = useState<ResumeEcart | null>(null);
   const [sites, setSites] = useState<Localisation[]>([]);
@@ -637,21 +646,29 @@ export function Campagnes({
 
   async function voirAvancement(c: CampagneInventaire) {
     setMessage(null);
+    setCampagneSuivie(c);
+    setRemontees({ liste: [], nouveaux: new Set() });
     setChargementAvancement(true);
-    setAvancement({
-      code: c.code,
-      libelle: c.libelle,
-      attendus: 0,
-      constates: 0,
-      pourcentage: 0,
-      horsFichier: 0,
-      totalRecus: 0,
-      parMethode: null,
-      parZone: [],
-      constats: [],
-    });
+    await chargerAvancement(c, false);
+  }
+
+  /** Lit l'avancement ; « silencieux » : mise à jour en direct, sans écran de chargement. */
+  async function chargerAvancement(c: CampagneInventaire, silencieux: boolean) {
+    if (!silencieux)
+      setAvancement({
+        code: c.code,
+        libelle: c.libelle,
+        attendus: 0,
+        constates: 0,
+        pourcentage: 0,
+        horsFichier: 0,
+        totalRecus: 0,
+        parMethode: null,
+        parZone: [],
+        constats: [],
+      });
     try {
-      const [a, pageConstats] = await Promise.all([
+      const [a, pageConstats, activite] = await Promise.all([
         appeler<{
           attendus: number;
           constates: number;
@@ -686,7 +703,22 @@ export function Campagnes({
           }[];
           total?: number;
         }>(`/api/v1/campagnes-inventaire/${c.id}/constats?taille=100`, { entiteId }),
+        appeler<ActiviteInventaire>(`/api/v1/campagnes-inventaire/activite?campagneId=${c.id}`, {
+          entiteId,
+        }).catch(() => null),
       ]);
+      if (activite) {
+        setRemontees((avant) => {
+          const connus = new Set(avant.liste.map((e) => e.id));
+          return {
+            liste: activite.evenements.slice(0, 8),
+            nouveaux: silencieux
+              ? new Set(activite.evenements.filter((e) => !connus.has(e.id)).map((e) => e.id))
+              : new Set(),
+          };
+        });
+      }
+      setMajLe(new Date());
       setAvancement({
         code: c.code,
         libelle: c.libelle,
@@ -710,12 +742,32 @@ export function Campagnes({
         })),
       });
     } catch (erreur: unknown) {
+      if (silencieux) return; // réseau coupé : nouvel essai au tour suivant
       setAvancement(null);
+      setCampagneSuivie(null);
       setMessage(erreur instanceof ErreurApi ? erreur.message : 'Avancement indisponible.');
     } finally {
-      setChargementAvancement(false);
+      if (!silencieux) setChargementAvancement(false);
     }
   }
+
+  const suiviEnDirect = campagneSuivie != null && STATUTS_EN_DIRECT.has(campagneSuivie.statut);
+  // En direct : la fenêtre se met à jour toutes les 5 secondes, et aussitôt qu'un équipement remonte.
+  const rafraichirAvancement = useRef<() => void>(() => {});
+  rafraichirAvancement.current = () => {
+    if (campagneSuivie && document.visibilityState === 'visible')
+      void chargerAvancement(campagneSuivie, true);
+  };
+  useEffect(() => {
+    if (!suiviEnDirect) return;
+    const minuterie = window.setInterval(() => rafraichirAvancement.current(), 5000);
+    const aussitot = () => rafraichirAvancement.current();
+    window.addEventListener(EVENEMENT_REMONTEE, aussitot);
+    return () => {
+      window.clearInterval(minuterie);
+      window.removeEventListener(EVENEMENT_REMONTEE, aussitot);
+    };
+  }, [suiviEnDirect, campagneSuivie?.id]);
 
   /**
    * Clôturer en un clic : ferme les lieux encore ouverts, compare avec le registre, décide les écarts
@@ -1534,7 +1586,10 @@ export function Campagnes({
 
       <Modal
         ouvert={avancement != null}
-        onFermer={() => setAvancement(null)}
+        onFermer={() => {
+          setAvancement(null);
+          setCampagneSuivie(null);
+        }}
         titre="Avancement de la campagne"
         sousTitre={avancement ? `${avancement.code} — ${avancement.libelle}` : undefined}
       >
@@ -1543,9 +1598,25 @@ export function Campagnes({
         ) : (
           <div className="avancement-panel">
             <div className="avancement-resume">
-              <div className="avancement-pct">{Math.round(avancement.pourcentage)}%</div>
+              {suiviEnDirect && (
+                <p className="en-direct">
+                  <span className="en-direct-point" aria-hidden /> En direct
+                  {majLe && (
+                    <small>
+                      {' '}
+                      · mis à jour à{' '}
+                      {majLe.toLocaleTimeString('fr-FR', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit',
+                      })}
+                    </small>
+                  )}
+                </p>
+              )}
+              <PourcentageAnime valeur={avancement.pourcentage} />
               <div
-                className="avancement-barre"
+                className={`avancement-barre${suiviEnDirect ? ' avancement-direct' : ''}`}
                 role="progressbar"
                 aria-valuenow={avancement.pourcentage}
                 aria-valuemin={0}
@@ -1576,6 +1647,41 @@ export function Campagnes({
                 <strong>{avancement.totalRecus}</strong>
               </li>
             </ul>
+            {suiviEnDirect && (
+              <>
+                <h3 className="avancement-zones-titre">Dernières remontées</h3>
+                {remontees.liste.length === 0 ? (
+                  <p className="etat">
+                    Rien n’est encore remonté. Les ordinateurs qui ont l’Agent SIGP s’annoncent ici dans les 5
+                    minutes, et chaque bien scanné au téléphone dès qu’il est envoyé.
+                  </p>
+                ) : (
+                  <ul className="fil-remontees">
+                    {remontees.liste.map((e) => (
+                      <li key={e.id} className={remontees.nouveaux.has(e.id) ? 'nouveau' : undefined}>
+                        <Trait nom={e.moyen === 'AGENT_SIGP' ? 'monitor' : 'smartphone'} />
+                        <span>
+                          <strong>{nomEvenement(e)}</strong>
+                          <small>
+                            {e.moyen === 'AGENT_SIGP'
+                              ? 'Agent SIGP'
+                              : e.lie
+                                ? 'Téléphone'
+                                : 'Téléphone · hors fichier'}{' '}
+                            ·{' '}
+                            {new Date(e.quand).toLocaleTimeString('fr-FR', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </small>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+
             {avancement.parMethode && (
               <>
                 <h3 className="avancement-zones-titre">Comment les biens ont été comptés</h3>
@@ -1766,4 +1872,24 @@ function PhotoAgrandie({
       </figure>
     </div>
   );
+}
+
+/** Campagnes dont l'avancement est suivi en direct. */
+const STATUTS_EN_DIRECT = new Set(['OUVERTE', 'EN_COURS']);
+
+/** Pourcentage qui défile jusqu'à sa nouvelle valeur quand des biens remontent. */
+function PourcentageAnime({ valeur }: { valeur: number }) {
+  const affiche = useCompteur(valeur);
+  const [saut, setSaut] = useState(false);
+  const avant = useRef(valeur);
+  useEffect(() => {
+    if (valeur > avant.current) {
+      setSaut(true);
+      const t = window.setTimeout(() => setSaut(false), 900);
+      avant.current = valeur;
+      return () => window.clearTimeout(t);
+    }
+    avant.current = valeur;
+  }, [valeur]);
+  return <div className={`avancement-pct${saut ? ' avancement-saut' : ''}`}>{Math.round(affiche)}%</div>;
 }

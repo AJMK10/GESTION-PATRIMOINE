@@ -29,6 +29,7 @@ import {
   type DetailPoste,
   type JetonInscription,
   type PosteSupervise,
+  type ReponseBattement,
   type ReponseReleve,
   type SuiviInventaire,
   SupervisionService,
@@ -66,6 +67,12 @@ export class AgentSigpController {
     @Body() corps: unknown,
   ): Promise<ReponseReleve> {
     return this.service.recevoirReleve(autorisation, objet(corps), contexteTrace(requete));
+  }
+
+  @Post('battement')
+  @HttpCode(200)
+  async battement(@Headers('authorization') autorisation: string | undefined): Promise<ReponseBattement> {
+    return this.service.battement(autorisation);
   }
 }
 

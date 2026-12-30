@@ -80,7 +80,7 @@ Var PoliceJeton
 Page custom PageJeton PageJetonValider
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "L’${NOM} est installé"
-!define MUI_FINISHPAGE_TEXT "Cet ordinateur est relié à SIGP. L’agent enverra son état chaque heure, tout seul.$\r$\n$\r$\nL’icône « ${NOM} » est sur le bureau et dans le menu Démarrer."
+!define MUI_FINISHPAGE_TEXT "Cet ordinateur est relié à SIGP. L’agent enverra son état chaque heure, tout seul, et le signalera aussitôt pendant un inventaire.$\r$\n$\r$\nL’icône « ${NOM} » est sur le bureau et dans le menu Démarrer."
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Ouvrir l’${NOM}"
 !define MUI_FINISHPAGE_RUN_FUNCTION OuvrirAgent

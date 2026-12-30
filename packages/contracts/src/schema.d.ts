@@ -1372,7 +1372,7 @@ export interface paths {
         };
         /**
          * État des équipements (bon, moyen, mauvais…) et liste des biens par état
-         * @description État physique de chaque bien en service, tel que noté au dernier comptage d'inventaire (ou sur la fiche). Les biens sortis et réformés ne sont pas comptés. Permission : `bien:lire`.
+         * @description État physique de chaque bien en service, tel que noté au dernier comptage d'inventaire (ou sur la fiche). Pour un ordinateur suivi par l'Agent SIGP, l'état est aussi déduit de ses pannes matérielles ; le pire des deux est retenu. Les biens sortis et réformés ne sont pas comptés. Permission : `bien:lire`.
          */
         get: operations["lireEtatsEquipements"];
         put?: never;
@@ -3747,6 +3747,26 @@ export interface paths {
          * @description Permission : `campagne:lire`. Stories : US-076.
          */
         get: operations["lireAvancementCampagne"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/campagnes-inventaire/activite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ce qui vient de remonter pendant les inventaires en cours
+         * @description Ordinateurs vus par l'Agent SIGP et biens scannés au téléphone, les plus récents d'abord (20 au plus), avec l'avancement des campagnes concernées. Avec `depuis`, seulement ce qui est arrivé depuis (30 secondes de recouvrement, à écarter avec `id`). Permission : `campagne:lire`.
+         */
+        get: operations["lireActiviteInventaire"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8977,6 +8997,37 @@ export interface components {
             /** Format: uuid */
             readonly approbateurId?: string | null;
         };
+        ActiviteInventaire: {
+            /**
+             * Format: date-time
+             * @description À renvoyer dans `depuis` à l'appel suivant
+             */
+            maintenant: string;
+            evenements: {
+                id: string;
+                /** Format: uuid */
+                campagneId: string;
+                codeBien?: string | null;
+                libelle?: string | null;
+                /** @description Nom Windows de l'ordinateur (Agent SIGP) */
+                nomMachine?: string | null;
+                /** @enum {string} */
+                moyen: "AGENT_SIGP" | "TELEPHONE";
+                /** @description Faux pour un code scanné qui n'est pas au fichier */
+                lie: boolean;
+                /** Format: date-time */
+                quand: string;
+            }[];
+            campagnes: {
+                /** Format: uuid */
+                campagneId: string;
+                code: string;
+                libelle: string;
+                attendus: number;
+                constates: number;
+                pourcentage: number;
+            }[];
+        };
         /** @description Suivi temps réel (US-076) */
         AvancementCampagne: {
             /** Format: uuid */
@@ -9092,16 +9143,18 @@ export interface components {
             etatLibelle: string;
             /**
              * Format: date-time
-             * @description Date du dernier comptage qui a noté l'état
+             * @description Date du comptage qui a noté l'état, ou du dernier relevé de l'Agent SIGP
              */
             noteLe?: string | null;
             campagneCode?: string | null;
             campagneLibelle?: string | null;
             /**
-             * @description Façon dont l'état a été noté au comptage
+             * @description Façon dont l'état a été noté : comptage au téléphone, sur ordinateur, ou Agent SIGP
              * @enum {string|null}
              */
-            moyen?: "TELEPHONE" | "ORDINATEUR" | null;
+            moyen?: "TELEPHONE" | "ORDINATEUR" | "AGENT_SIGP" | null;
+            /** @description Pannes matérielles vues par l'Agent SIGP quand c'est lui qui donne l'état */
+            pannesAgent?: string[];
         };
         /** @description Position GPS propre au bien, relevee au scan d'inventaire. */
         PositionGpsBien: {
@@ -24690,6 +24743,41 @@ export interface operations {
             401: components["responses"]["NonAuthentifie"];
             403: components["responses"]["Interdit"];
             404: components["responses"]["Introuvable"];
+            429: components["responses"]["TropDeRequetes"];
+        };
+    };
+    lireActiviteInventaire: {
+        parameters: {
+            query?: {
+                /** @description Valeur `maintenant` de la réponse précédente */
+                depuis?: string;
+                /** @description Une seule campagne, même close ; sinon toutes les campagnes ouvertes ou en cours */
+                campagneId?: string;
+            };
+            header: {
+                /** @description Entité de travail, transmise explicitement à chaque requête (US-007). Jamais déduite de la session ; hors périmètre → 403 ENTITE_DE_TRAVAIL_NON_AUTORISEE. */
+                "X-Entite-Id": components["parameters"]["XEntiteId"];
+                /** @description Identifiant de corrélation fourni par le client ; généré sinon et renvoyé */
+                "X-Correlation-Id"?: components["parameters"]["XCorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Opération effectuée ; représentation à jour */
+            200: {
+                headers: {
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActiviteInventaire"];
+                };
+            };
+            400: components["responses"]["RequeteInvalide"];
+            401: components["responses"]["NonAuthentifie"];
+            403: components["responses"]["Interdit"];
             429: components["responses"]["TropDeRequetes"];
         };
     };

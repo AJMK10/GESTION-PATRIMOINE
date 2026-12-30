@@ -4144,7 +4144,9 @@ paths:
       summary: État des équipements (bon, moyen, mauvais…) et liste des biens par état
       description: >-
         État physique de chaque bien en service, tel que noté au dernier comptage d'inventaire (ou sur
-        la fiche). Les biens sortis et réformés ne sont pas comptés. Permission : `bien:lire`.
+        la fiche). Pour un ordinateur suivi par l'Agent SIGP, l'état est aussi déduit de ses pannes
+        matérielles ; le pire des deux est retenu. Les biens sortis et réformés ne sont pas comptés.
+        Permission : `bien:lire`.
       x-lot: L2
       x-permission: bien:lire
       parameters:
@@ -10109,6 +10111,47 @@ paths:
           $ref: "#/components/responses/TropDeRequetes"
       x-permission: campagne:lire
       x-stories: [US-076]
+  /api/v1/campagnes-inventaire/activite:
+    get:
+      tags: [inventaire]
+      operationId: lireActiviteInventaire
+      summary: Ce qui vient de remonter pendant les inventaires en cours
+      description: >-
+        Ordinateurs vus par l'Agent SIGP et biens scannés au téléphone, les plus récents d'abord (20 au
+        plus), avec l'avancement des campagnes concernées. Avec `depuis`, seulement ce qui est arrivé
+        depuis (30 secondes de recouvrement, à écarter avec `id`). Permission : `campagne:lire`.
+      parameters:
+        - $ref: "#/components/parameters/XEntiteId"
+        - $ref: "#/components/parameters/XCorrelationId"
+        - name: depuis
+          in: query
+          required: false
+          description: "Valeur `maintenant` de la réponse précédente"
+          schema: { type: string, format: date-time }
+        - name: campagneId
+          in: query
+          required: false
+          description: "Une seule campagne, même close ; sinon toutes les campagnes ouvertes ou en cours"
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Opération effectuée ; représentation à jour
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActiviteInventaire"
+        '400':
+          $ref: "#/components/responses/RequeteInvalide"
+        '401':
+          $ref: "#/components/responses/NonAuthentifie"
+        '403':
+          $ref: "#/components/responses/Interdit"
+        '429':
+          $ref: "#/components/responses/TropDeRequetes"
+      x-permission: campagne:lire
   /api/v1/campagnes-inventaire/{id}/avancement/rythme:
     get:
       tags: [inventaire]
@@ -22607,6 +22650,37 @@ components:
             - "null"
           format: uuid
           readOnly: true
+    ActiviteInventaire:
+      type: object
+      required: [maintenant, evenements, campagnes]
+      properties:
+        maintenant: { type: string, format: date-time, description: "À renvoyer dans `depuis` à l'appel suivant" }
+        evenements:
+          type: array
+          items:
+            type: object
+            required: [id, campagneId, moyen, lie, quand]
+            properties:
+              id: { type: string }
+              campagneId: { type: string, format: uuid }
+              codeBien: { type: [string, "null"] }
+              libelle: { type: [string, "null"] }
+              nomMachine: { type: [string, "null"], description: "Nom Windows de l'ordinateur (Agent SIGP)" }
+              moyen: { type: string, enum: [AGENT_SIGP, TELEPHONE] }
+              lie: { type: boolean, description: "Faux pour un code scanné qui n'est pas au fichier" }
+              quand: { type: string, format: date-time }
+        campagnes:
+          type: array
+          items:
+            type: object
+            required: [campagneId, code, libelle, attendus, constates, pourcentage]
+            properties:
+              campagneId: { type: string, format: uuid }
+              code: { type: string }
+              libelle: { type: string }
+              attendus: { type: integer }
+              constates: { type: integer }
+              pourcentage: { type: number }
     AvancementCampagne:
       type: object
       description: Suivi temps réel (US-076)
@@ -22769,13 +22843,20 @@ components:
         detenteurLibelle: { type: [string, "null"] }
         etatCode: { type: string, description: "Code ETAT_PHYSIQUE, ou NON_RENSEIGNE" }
         etatLibelle: { type: string }
-        noteLe: { type: [string, "null"], format: date-time, description: Date du dernier comptage qui a noté l'état }
+        noteLe:
+          type: [string, "null"]
+          format: date-time
+          description: "Date du comptage qui a noté l'état, ou du dernier relevé de l'Agent SIGP"
         campagneCode: { type: [string, "null"] }
         campagneLibelle: { type: [string, "null"] }
         moyen:
           type: [string, "null"]
-          enum: [TELEPHONE, ORDINATEUR, null]
-          description: Façon dont l'état a été noté au comptage
+          enum: [TELEPHONE, ORDINATEUR, AGENT_SIGP, null]
+          description: "Façon dont l'état a été noté : comptage au téléphone, sur ordinateur, ou Agent SIGP"
+        pannesAgent:
+          type: array
+          items: { type: string }
+          description: "Pannes matérielles vues par l'Agent SIGP quand c'est lui qui donne l'état"
     PositionGpsBien:
       type: object
       description: Position GPS propre au bien, relevee au scan d'inventaire.

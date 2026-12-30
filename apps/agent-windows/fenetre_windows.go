@@ -373,7 +373,7 @@ func rafraichir() {
 		texte(fenetre.message, "Dernier envoi en échec : "+sansDate(s.DerniereErreur))
 	} else {
 		fenetre.couleurMessageAlerte = false
-		texte(fenetre.message, "L’agent envoie tout seul l’état de cet ordinateur chaque heure. Il ne lit jamais vos fichiers, votre écran ni votre clavier.")
+		texte(fenetre.message, "L’agent envoie tout seul l’état de cet ordinateur chaque heure, et le signale aussitôt pendant un inventaire. Il ne lit jamais vos fichiers, votre écran ni votre clavier.")
 	}
 	activer(idEnvoyer, !fenetre.enCours)
 	activer(idInventaire, !fenetre.enCours)

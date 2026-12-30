@@ -61,12 +61,14 @@ func copier(source, cible string) error {
 	return os.Rename(temporaire, cible)
 }
 
-// creerTache demande à Windows de lancer le relevé chaque heure, sous le compte système.
+// creerTache demande à Windows de lancer l'agent toutes les 5 minutes, sous le compte système.
+// Il ne fait alors qu'un signal léger ; le relevé complet part une fois par heure, ou aussitôt
+// qu'un inventaire lancé attend la machine.
 func creerTache() error {
 	programme := filepath.Join(dossierProgramme, "sigp-agent.exe")
 	sortie, err := commandeSysteme("schtasks.exe", "/Create", "/F", "/TN", nomTache,
 		"/TR", fmt.Sprintf(`"%s" releve`, programme),
-		"/SC", "HOURLY", "/RU", "SYSTEM", "/RL", "HIGHEST").CombinedOutput()
+		"/SC", "MINUTE", "/MO", "5", "/RU", "SYSTEM", "/RL", "HIGHEST").CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("tâche planifiée non créée : %v %s", err, strings.TrimSpace(string(sortie)))
 	}

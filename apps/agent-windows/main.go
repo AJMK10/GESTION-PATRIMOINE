@@ -7,7 +7,8 @@
 //
 //	Installer-Agent-SIGP.exe         (assistant d'installation : icône « Agent SIGP »)
 //	sigp-agent.exe installer --serveur https://sigp-web.onrender.com --jeton sigpi_…
-//	sigp-agent.exe releve            (lancé chaque heure par Windows, tâche « SIGP\Agent SIGP »)
+//	sigp-agent.exe releve            (lancé toutes les 5 minutes par Windows, tâche « SIGP\Agent SIGP » :
+//	                                  relevé une fois par heure, ou aussitôt qu'un inventaire l'attend)
 //	sigp-agent.exe etat
 //	sigp-agent.exe desinstaller
 package main
@@ -92,8 +93,11 @@ func main() {
 		err = commandeDesinstaller()
 	case "securiser":
 		// Lancé par l'assistant lors d'une mise à jour : remet les dossiers de l'agent en ordre.
+		// La tâche planifiée est recréée : une mise à jour passe l'agent au rythme de 5 minutes.
 		if !modeEssai {
-			err = securiserDossiers()
+			if err = securiserDossiers(); err == nil {
+				err = creerTache()
+			}
 		}
 	case "version":
 		fmt.Println("Agent SIGP", version)
@@ -212,7 +216,7 @@ func commandeInstaller(args []string) error {
 	if err := envoyerReleve(&c, r); err != nil {
 		dire("Premier relevé non envoyé : " + err.Error())
 	} else {
-		dire("Premier relevé envoyé. L'agent enverra ensuite l'état de l'ordinateur chaque heure.")
+		dire("Premier relevé envoyé. L'agent enverra ensuite l'état de l'ordinateur chaque heure, et le signalera aussitôt pendant un inventaire.")
 	}
 	return nil
 }
@@ -228,9 +232,14 @@ func commandeReleve(args []string) error {
 	if err != nil {
 		return err
 	}
-	if !*maintenant {
-		// Étale les envois d'un parc entier sur deux minutes.
-		time.Sleep(time.Duration(rand.Intn(120)) * time.Second)
+	if !*maintenant && !*forcerInventaire {
+		// Lancé par Windows toutes les 5 minutes : un signal léger demande d'abord à SIGP s'il faut
+		// relever la machine (une fois par heure, ou aussitôt qu'un inventaire lancé l'attend).
+		// Les envois d'un parc entier sont étalés sur 30 secondes.
+		time.Sleep(time.Duration(rand.Intn(30)) * time.Second)
+		if !releveAttendu(c) {
+			return nil
+		}
 	}
 	r, err := collecter()
 	if err != nil {
@@ -247,12 +256,37 @@ func commandeReleve(args []string) error {
 	return envoyerReleve(c, r)
 }
 
-func envoyerReleve(c *configuration, r *Releve) error {
+// cleMachine rend la clé propre à la machine, gardée chiffrée sur le disque.
+func cleMachine(c *configuration) (string, error) {
 	chiffree, err := base64.StdEncoding.DecodeString(c.CleChiffree)
 	if err != nil {
-		return err
+		return "", err
 	}
 	cle, err := dechiffrer(chiffree)
+	if err != nil {
+		return "", err
+	}
+	return string(cle), nil
+}
+
+// releveAttendu pose la question à SIGP. S'il ne répond pas (réseau coupé, SIGP plus ancien qui ne
+// connaît pas ce signal), l'agent garde l'ancien rythme : un relevé par heure.
+func releveAttendu(c *configuration) bool {
+	cle, err := cleMachine(c)
+	if err == nil {
+		var reponse struct {
+			ReleveAttendu bool `json:"releveAttendu"`
+		}
+		if err = envoyer(c.Serveur+"/api/v1/agent-sigp/battement", cle, struct{}{}, &reponse); err == nil {
+			return reponse.ReleveAttendu
+		}
+	}
+	dernier, errDate := time.Parse(time.RFC3339, c.DernierEnvoi)
+	return errDate != nil || time.Since(dernier) >= 55*time.Minute
+}
+
+func envoyerReleve(c *configuration, r *Releve) error {
+	cle, err := cleMachine(c)
 	if err != nil {
 		return err
 	}
@@ -260,7 +294,7 @@ func envoyerReleve(c *configuration, r *Releve) error {
 		Etat              string `json:"etat"`
 		InventaireAttendu bool   `json:"inventaireAttendu"`
 	}
-	err = envoyer(c.Serveur+"/api/v1/agent-sigp/releves", string(cle), r, &reponse)
+	err = envoyer(c.Serveur+"/api/v1/agent-sigp/releves", cle, r, &reponse)
 	if err != nil {
 		c.DerniereErreur = time.Now().Format(time.RFC3339) + " " + err.Error()
 	} else {

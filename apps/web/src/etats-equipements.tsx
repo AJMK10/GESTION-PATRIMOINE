@@ -94,8 +94,9 @@ export function EtatsEquipements({ entiteId, onBien, onInventaire }: Proprietes)
             <h1>État des équipements</h1>
             <p>
               L’état de chaque bien est celui noté au dernier comptage d’inventaire (téléphone ou ordinateur),
-              ou sur sa fiche. Les biens sortis et réformés ne sont pas comptés. Cliquez sur un état pour voir
-              ses biens.
+              ou sur sa fiche. Les ordinateurs qui ont l’Agent SIGP sont notés tout seuls, d’après leurs
+              pannes (disque, batterie, surchauffe, plantages). Les biens sortis et réformés ne sont pas
+              comptés. Cliquez sur un état pour voir ses biens.
             </p>
           </div>
         </div>
@@ -136,8 +137,9 @@ export function EtatsEquipements({ entiteId, onBien, onInventaire }: Proprietes)
                 {nonNotes} bien{nonNotes > 1 ? 's' : ''} sans état noté
               </strong>
               <span>
-                Lors du prochain inventaire, l’état est noté à chaque bien compté (« Bon » par défaut, à
-                changer pour un bien abîmé).{' '}
+                Leur état sera noté au prochain inventaire, à chaque bien compté (« Bon » par défaut, à
+                changer pour un bien abîmé). Les ordinateurs reliés à l’Agent SIGP n’ont pas besoin d’attendre
+                : leur état est noté tout seul.{' '}
                 <button type="button" className="lien" onClick={onInventaire}>
                   Aller à l’inventaire
                 </button>
@@ -238,7 +240,16 @@ export function EtatsEquipements({ entiteId, onBien, onInventaire }: Proprietes)
                             </span>
                           </td>
                           <td>
-                            {b.noteLe ? (
+                            {b.moyen === 'AGENT_SIGP' ? (
+                              <span title="État déduit des pannes matérielles remontées par l’Agent SIGP">
+                                {b.noteLe ? `${dateCourte(b.noteLe)} · ` : ''}Agent SIGP
+                                {b.pannesAgent && b.pannesAgent.length > 0 && (
+                                  <small style={{ display: 'block', color: 'var(--sigp-muted)' }}>
+                                    {b.pannesAgent.join(', ')}
+                                  </small>
+                                )}
+                              </span>
+                            ) : b.noteLe ? (
                               <span title={b.campagneLibelle ?? undefined}>
                                 {dateCourte(b.noteLe)}
                                 {b.campagneCode ? ` · ${b.campagneCode}` : ''}

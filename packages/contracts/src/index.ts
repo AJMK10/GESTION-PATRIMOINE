@@ -173,6 +173,7 @@ export type LotRegularisation = Schemas['LotRegularisation'];
 export type CreationLotRegularisation = Schemas['CreationLotRegularisation'];
 export type ResultatActionsMasse = Schemas['ResultatActionsMasse'];
 export type AvancementCampagne = Schemas['AvancementCampagne'];
+export type ActiviteInventaire = Schemas['ActiviteInventaire'];
 export type SchemaComptable = Schemas['SchemaComptable'];
 export type VersionSchemaComptable = Schemas['VersionSchemaComptable'];
 export type Ecriture = Schemas['Ecriture'];

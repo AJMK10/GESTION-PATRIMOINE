@@ -2,6 +2,18 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.30-5",
+      "obligatoire": false,
+      "titre": "Inventaire en direct et ordinateurs notés tout seuls",
+      "points": [
+        "Pendant un inventaire, chaque ordinateur signalé par l’Agent SIGP s’annonce en bas de l’écran (« Équipement remonté »), avec la jauge de l’inventaire qui avance. Un bien scanné au téléphone s’annonce de la même façon.",
+        "« Où en est le comptage ? » se met à jour tout seul : pourcentage qui défile, liste des dernières remontées.",
+        "Agent SIGP : un ordinateur allumé est compté dans les 5 minutes qui suivent le lancement d’un inventaire. Pour en profiter, relancez le nouvel installateur sur chaque ordinateur (laissez le jeton vide : c’est une mise à jour).",
+        "Un ordinateur qui a l’Agent SIGP reçoit son état sans attendre l’inventaire : Bon s’il n’a aucune panne, Moyen pour une batterie usée ou une surchauffe, Mauvais pour un disque défaillant ou des plantages.",
+        "La page « État des équipements » indique « Agent SIGP » et la panne trouvée. Si l’inventaire a noté un état plus grave (un écran cassé, par exemple), c’est celui-là qui est gardé."
+      ]
+    },
+    {
       "version": "2026.12.30-4",
       "obligatoire": false,
       "titre": "Inventaire de 3 façons et nouvelle page « État des équipements »",

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   AccuseSynchronisation,
+  ActiviteInventaire,
   AvancementCampagne,
   CampagneInventaire,
   CreationCampagneInventaire,
@@ -1360,6 +1361,93 @@ export class CampagnesService {
         },
       } as AvancementCampagne;
     });
+  }
+
+  /**
+   * Ce qui vient de remonter pendant les inventaires en cours : ordinateurs vus par l'Agent SIGP et
+   * biens scannés au téléphone (les scans faits sur ordinateur, dans SIGP, sont déjà sous les yeux
+   * de qui les fait). Sans « depuis », rend les dernières remontées ; avec, seulement les nouvelles
+   * (30 s de recouvrement : la page écarte ce qu'elle a déjà montré). L'avancement des campagnes
+   * concernées est joint, pour la jauge.
+   */
+  async lireActivite(
+    entiteId: string,
+    filtres: { depuis?: Date; campagneId?: string },
+  ): Promise<ActiviteInventaire> {
+    const lu = await this.base.avecEntites([entiteId], async (client) => {
+      const maintenant = (await client.query<{ t: Date }>(`SELECT now() AS t`)).rows[0]!.t;
+      const ouvertes = await client.query<{ id: string }>(
+        `SELECT id FROM inventaire.campagne
+         WHERE entite_id = $1 AND ($2::uuid IS NULL AND statut IN ('OUVERTE', 'EN_COURS') OR id = $2)`,
+        [entiteId, filtres.campagneId ?? null],
+      );
+      const ids = ouvertes.rows.map((r) => r.id);
+      if (ids.length === 0) return { maintenant, lignes: [] };
+      const lignes = await client.query<{
+        id: string;
+        campagne_id: string;
+        campagne_code: string;
+        campagne_libelle: string;
+        code_bien: string | null;
+        libelle: string | null;
+        nom_machine: string | null;
+        moyen: 'AGENT_SIGP' | 'TELEPHONE';
+        lie: boolean;
+        quand: Date;
+      }>(
+        `WITH ev AS (
+           SELECT 'c-' || c.id AS id, c.campagne_id, coalesce(i.code_bien, c.code_scanne) AS code_bien,
+                  i.libelle, NULL::text AS nom_machine, 'TELEPHONE' AS moyen, c.bien_id IS NOT NULL AS lie,
+                  c.recu_le AS quand
+           FROM inventaire.constat c
+           LEFT JOIN inventaire.instantane_theorique i ON i.campagne_id = c.campagne_id AND i.bien_id = c.bien_id
+           WHERE c.campagne_id = ANY ($1::uuid[]) AND NOT c.est_annulation AND c.terminal_id <> $2
+             AND ($3::timestamptz IS NULL OR c.recu_le > $3::timestamptz - interval '30 seconds')
+           UNION ALL
+           SELECT 'a-' || p.campagne_id || '-' || p.bien_id, p.campagne_id, i.code_bien, i.libelle,
+                  po.nom_machine, 'AGENT_SIGP', true, p.premiere_fois
+           FROM supervision.presence_campagne p
+           JOIN inventaire.instantane_theorique i ON i.campagne_id = p.campagne_id AND i.bien_id = p.bien_id
+           LEFT JOIN supervision.poste po ON po.id = p.poste_id
+           WHERE p.campagne_id = ANY ($1::uuid[])
+             AND ($3::timestamptz IS NULL OR p.premiere_fois > $3::timestamptz - interval '30 seconds')
+         )
+         SELECT ev.*, ca.code AS campagne_code, ca.libelle AS campagne_libelle
+         FROM ev JOIN inventaire.campagne ca ON ca.id = ev.campagne_id
+         ORDER BY ev.quand DESC
+         LIMIT 20`,
+        [ids, TERMINAL_WEB, filtres.depuis ?? null],
+      );
+      return { maintenant, lignes: lignes.rows };
+    });
+    // Jauge des campagnes où quelque chose est remonté (le même calcul que « Où en est le comptage ? »).
+    const campagnes: ActiviteInventaire['campagnes'] = [];
+    for (const id of [...new Set(lu.lignes.map((l) => l.campagne_id))].slice(0, 5)) {
+      const a = await this.lireAvancement(entiteId, id);
+      const l = lu.lignes.find((x) => x.campagne_id === id)!;
+      campagnes.push({
+        campagneId: id,
+        code: l.campagne_code,
+        libelle: l.campagne_libelle,
+        attendus: a.attendus,
+        constates: a.constates,
+        pourcentage: a.pourcentage ?? 0,
+      });
+    }
+    return {
+      maintenant: lu.maintenant.toISOString(),
+      evenements: lu.lignes.map((l) => ({
+        id: l.id,
+        campagneId: l.campagne_id,
+        codeBien: l.code_bien,
+        libelle: l.libelle,
+        nomMachine: l.nom_machine,
+        moyen: l.moyen,
+        lie: l.lie,
+        quand: l.quand.toISOString(),
+      })),
+      campagnes,
+    };
   }
 
   async listerResultats(
