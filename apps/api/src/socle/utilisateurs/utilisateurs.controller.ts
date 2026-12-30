@@ -106,8 +106,11 @@ export class UtilisateursController {
       throw new ErreurMetier('ACCES_REFUSE', 'Vous ne pouvez modifier que votre propre photo.');
     }
     const depot = await lireFichierImage(requete);
+    // Sa propre photo se change depuis n'importe quelle organisation du groupe où l'on travaille :
+    // la photo est rangée dans l'organisation de rattachement de la personne.
+    const entitesPhoto = estSoi ? acteur.entites.map((e) => e.id) : contexte.entiteIds;
     const user = await this.utilisateurs.deposerPhoto(
-      contexte.entiteIds,
+      entitesPhoto,
       id,
       acteur.utilisateurId,
       depot.fichier,
@@ -127,8 +130,9 @@ export class UtilisateursController {
   ): Promise<void> {
     const acteur = requete.acteur!;
     const entete = requete.headers['x-entite-id'];
+    // Sa propre photo se lit depuis n'importe quelle organisation où l'on travaille.
     const entiteIds =
-      typeof entete === 'string' && entete !== '' && entete !== 'TOUTES'
+      id !== acteur.utilisateurId && typeof entete === 'string' && entete !== '' && entete !== 'TOUTES'
         ? [entete]
         : acteur.entites.map((e) => e.id);
     const entiteId = entiteIds[0] ?? '';
