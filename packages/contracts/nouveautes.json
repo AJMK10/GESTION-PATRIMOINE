@@ -2,6 +2,15 @@
   "_lisezmoi": "Une entrée par mise en ligne, la plus récente en premier. « version » doit changer à chaque mise en ligne (format AAAA.MM.JJ-n). « obligatoire » : true seulement pour un correctif urgent (sécurité, facturation) — les clients sont alors mis à jour d'office 10 minutes après l'avoir appris. Un point est soit un texte (annoncé à tout le monde), soit { \"texte\": …, \"permissions\": [codes] } : annoncé seulement aux personnes qui ont au moins une de ces permissions.",
   "versions": [
     {
+      "version": "2026.12.30-3",
+      "obligatoire": false,
+      "titre": "Agent SIGP : le jeton se colle comme une clé de licence",
+      "points": [
+        "L’installation de l’Agent SIGP affiche une page « Jeton d’installation » : cliquez sur « Coller », puis sur « Installer ». Les espaces copiés en trop sont retirés tout seuls.",
+        "Ordinateur déjà relié : laissez la case vide pour une simple mise à jour, ou collez un nouveau jeton pour le relier à une autre organisation. Si le nouveau jeton est refusé, l’ordinateur reste relié comme avant."
+      ]
+    },
+    {
       "version": "2026.12.30-2",
       "obligatoire": false,
       "titre": "L’Agent SIGP s’installe comme une vraie application",

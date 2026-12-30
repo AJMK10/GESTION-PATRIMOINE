@@ -1,9 +1,11 @@
 ; =============================================================================
 ; Agent SIGP — assistant d'installation Windows (NSIS 3)
 ;
-; Double-clic : l'assistant demande l'adresse de SIGP et le jeton d'installation, inscrit
+; Double-clic : l'assistant demande le jeton d'installation (comme une clé de licence), inscrit
 ; l'ordinateur, pose l'icône « Agent SIGP » (bureau et menu Démarrer) et une entrée dans
 ; « Applications installées » pour la désinstallation.
+; Ordinateur déjà relié : la page du jeton s'affiche aussi ; vide = simple mise à jour,
+; nouveau jeton = l'ordinateur est relié à nouveau (par exemple à une autre organisation).
 ;
 ; Déploiement sur un parc (GPO, Intune…), sans fenêtre :
 ;   Installer-Agent-SIGP.exe /S /SERVEUR=https://… /JETON=sigpi_…
@@ -65,6 +67,7 @@ Var Jeton
 Var DejaRelie
 Var ChampServeur
 Var ChampJeton
+Var PoliceJeton
 
 !define MUI_ICON "..\winres\icone.ico"
 !define MUI_UNICON "..\winres\icone.ico"
@@ -72,7 +75,7 @@ Var ChampJeton
 !define MUI_ABORTWARNING_TEXT "Voulez-vous vraiment arrêter l’installation de l’${NOM} ?"
 
 !define MUI_WELCOMEPAGE_TITLE "Installer l’${NOM}"
-!define MUI_WELCOMEPAGE_TEXT "L’${NOM} relie cet ordinateur à SIGP : il le reconnaît par son numéro de série, le compte pendant les inventaires et signale ses pannes (disque, batterie, surchauffe).$\r$\n$\r$\nIl ne lit jamais vos fichiers, votre navigation, votre écran ni votre clavier.$\r$\n$\r$\nGardez sous la main le jeton d’installation créé dans SIGP (page « Agent SIGP »)."
+!define MUI_WELCOMEPAGE_TEXT "L’${NOM} relie cet ordinateur à SIGP : il le reconnaît par son numéro de série, le compte pendant les inventaires et signale ses pannes (disque, batterie, surchauffe).$\r$\n$\r$\nIl ne lit jamais vos fichiers, votre navigation, votre écran ni votre clavier.$\r$\n$\r$\nGardez sous la main le jeton d’installation créé dans SIGP (page « Agent SIGP ») : l’assistant vous demandera de le coller, comme une clé de licence."
 !insertmacro MUI_PAGE_WELCOME
 Page custom PageJeton PageJetonValider
 !insertmacro MUI_PAGE_INSTFILES
@@ -105,6 +108,7 @@ Function .onInit
   ${EndIf}
   ClearErrors
   ${GetOptions} $R0 "/JETON=" $Jeton
+  Call NettoyerJeton
   ; Déjà relié : simple mise à jour du programme, sans redemander de jeton.
   ; ($APPDATA vaut C:\ProgramData après SetShellVarContext all.)
   StrCpy $DejaRelie "0"
@@ -114,35 +118,85 @@ Function .onInit
 FunctionEnd
 
 Function PageJeton
-  ${If} $DejaRelie == "1"
-    Abort
-  ${EndIf}
-  !insertmacro MUI_HEADER_TEXT "Relier cet ordinateur à SIGP" "Le jeton d’installation se crée dans SIGP, page « Agent SIGP »."
+  !insertmacro MUI_HEADER_TEXT "Jeton d’installation" "Collez le jeton donné par SIGP, comme une clé de licence."
   nsDialogs::Create 1018
   Pop $0
   ${If} $0 == error
     Abort
   ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 12u "Adresse de SIGP :"
+  ${If} $DejaRelie == "1"
+    ${NSD_CreateLabel} 0 0 100% 30u "Cet ordinateur est déjà relié à SIGP. Laissez la case vide pour simplement mettre l’agent à jour, ou collez un nouveau jeton pour le relier à nouveau (par exemple à une autre organisation)."
+  ${Else}
+    ${NSD_CreateLabel} 0 0 100% 30u "Dans SIGP : choisissez l’organisation en haut, ouvrez « Agent SIGP sur les ordinateurs », cliquez sur « Créer un jeton d’installation » puis « Copier le jeton ». L’ordinateur sera rattaché à cette organisation."
+  ${EndIf}
   Pop $0
-  ${NSD_CreateText} 0 13u 100% 13u "$Serveur"
-  Pop $ChampServeur
-  ${NSD_CreateLabel} 0 36u 100% 12u "Jeton d’installation (il commence par « sigpi_ ») :"
+  ${NSD_CreateLabel} 0 34u 100% 10u "Jeton d’installation (il commence par « sigpi_ ») :"
   Pop $0
-  ${NSD_CreateText} 0 49u 100% 13u "$Jeton"
+  ${NSD_CreateText} 0 46u 78% 16u "$Jeton"
   Pop $ChampJeton
-  ${NSD_CreateLabel} 0 74u 100% 48u "Dans SIGP : menu « Agent SIGP », bouton « Créer un jeton d’installation », puis « Copier le jeton seul ». Le jeton sert seulement à inscrire des ordinateurs : il n’ouvre aucun accès à vos biens."
+  CreateFont $PoliceJeton "Consolas" 11 400
+  SendMessage $ChampJeton ${WM_SETFONT} $PoliceJeton 1
+  ${NSD_CreateButton} 80% 45u 20% 18u "Coller"
   Pop $0
+  ${NSD_OnClick} $0 CollerJeton
+  ${NSD_CreateLabel} 0 68u 100% 20u "Le jeton sert seulement à inscrire des ordinateurs : il n’ouvre aucun accès à vos biens. Il ne s’affiche qu’une fois dans SIGP : gardez-le pour les autres ordinateurs."
+  Pop $0
+  ${NSD_CreateLabel} 0 96u 100% 10u "Adresse de SIGP (ne la changez que si votre service informatique le demande) :"
+  Pop $0
+  ${NSD_CreateText} 0 108u 100% 13u "$Serveur"
+  Pop $ChampServeur
   ${NSD_SetFocus} $ChampJeton
   nsDialogs::Show
+FunctionEnd
+
+; Bouton « Coller » : remplace le contenu de la case par le presse-papiers.
+Function CollerJeton
+  Pop $0
+  SendMessage $ChampJeton ${WM_SETTEXT} 0 "STR:"
+  SendMessage $ChampJeton ${WM_PASTE} 0 0
+  ${NSD_GetText} $ChampJeton $Jeton
+  Call NettoyerJeton
+  ${NSD_SetText} $ChampJeton $Jeton
+  ${NSD_SetFocus} $ChampJeton
+FunctionEnd
+
+; Retire les espaces et retours à la ligne collés avant ou après le jeton.
+Function NettoyerJeton
+  ${Do}
+    StrCpy $1 $Jeton 1
+    ${If} $1 == " "
+    ${OrIf} $1 == "$\t"
+    ${OrIf} $1 == "$\r"
+    ${OrIf} $1 == "$\n"
+      StrCpy $Jeton $Jeton "" 1
+    ${Else}
+      ${Break}
+    ${EndIf}
+  ${Loop}
+  ${Do}
+    StrCpy $1 $Jeton 1 -1
+    ${If} $1 == " "
+    ${OrIf} $1 == "$\t"
+    ${OrIf} $1 == "$\r"
+    ${OrIf} $1 == "$\n"
+      StrCpy $Jeton $Jeton -1
+    ${Else}
+      ${Break}
+    ${EndIf}
+  ${Loop}
 FunctionEnd
 
 Function PageJetonValider
   ${NSD_GetText} $ChampServeur $Serveur
   ${NSD_GetText} $ChampJeton $Jeton
+  Call NettoyerJeton
   ${If} $Serveur == ""
     MessageBox MB_ICONEXCLAMATION "Indiquez l’adresse de SIGP (elle commence par https://)."
     Abort
+  ${EndIf}
+  ${If} $DejaRelie == "1"
+  ${AndIf} $Jeton == ""
+    Return
   ${EndIf}
   StrCpy $0 $Jeton 6
   ${If} $0 != "sigpi_"
@@ -200,6 +254,7 @@ Section "Agent SIGP" SecAgent
   ${EndIf}
 
   ${If} $DejaRelie != "1"
+  ${OrIf} $Jeton != ""
     DetailPrint "Inscription de cet ordinateur auprès de SIGP…"
     ; Le jeton passe par l'environnement, pas par la ligne de commande (visible des autres comptes).
     System::Call 'kernel32::SetEnvironmentVariable(t "SIGP_JETON_INSTALLATION", t "$Jeton") i'
@@ -208,14 +263,20 @@ Section "Agent SIGP" SecAgent
     System::Call 'kernel32::SetEnvironmentVariable(t "SIGP_JETON_INSTALLATION", p 0) i'
     Call LireRapport
     ${If} $0 != "0"
+      ${If} $R9 == ""
+        StrCpy $R9 "SIGP n’a pas pu être joint."
+      ${EndIf}
+      ${If} $DejaRelie == "1"
+        ; Déjà relié : l'ancien lien n'a pas été touché (la clé n'est remplacée qu'après succès).
+        MessageBox MB_ICONEXCLAMATION "Le nouveau jeton n’a pas été accepté :$\r$\n$\r$\n$R9$\r$\n$\r$\nL’ordinateur reste relié à SIGP comme avant. Vérifiez le jeton, puis relancez l’installation." /SD IDOK
+        SetErrorLevel 2
+        Abort "Nouveau jeton refusé : l’ordinateur reste relié comme avant."
+      ${EndIf}
       ; Inscription refusée : on retire ce qui vient d'être posé.
       Delete "$INSTDIR\sigp-agent.exe"
       Delete "$INSTDIR\Agent SIGP.exe"
       RMDir "$INSTDIR"
       RMDir "$PROGRAMFILES64\SIGP"
-      ${If} $R9 == ""
-        StrCpy $R9 "SIGP n’a pas pu être joint."
-      ${EndIf}
       MessageBox MB_ICONSTOP "L’ordinateur n’a pas pu être relié à SIGP :$\r$\n$\r$\n$R9$\r$\n$\r$\nVérifiez l’adresse et le jeton d’installation, puis relancez l’installation." /SD IDOK
       SetErrorLevel 2
       Abort "Installation arrêtée : ordinateur non relié à SIGP."
